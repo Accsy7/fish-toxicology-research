@@ -1,0 +1,57 @@
+name: Windows 桌面版问题
+description: 反馈安装、资料接续、下载、查询、导出或卸载问题
+title: "[Desktop] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        此处内容公开。请勿附上实际资料、个人目录、文献名、账户信息、完整日志或管理备份。
+        软件可从「设置」另存诊断摘要。请先检查内容，再按需提供错误代码和相关任务一行。
+  - type: input
+    id: version
+    attributes:
+      label: 桌面版版本和 Windows 版本
+      placeholder: 例如 2.0.0-rc.1，Windows 11 x64
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: 出现问题的步骤
+      options:
+        - 安装、启动或退出
+        - 旧资料库接入或换机
+        - 下载、中断或续传
+        - 原件校验或建立索引
+        - 版本切换或备份恢复
+        - 查询或导出
+        - 卸载
+        - 其他
+    validations:
+      required: true
+  - type: input
+    id: code
+    attributes:
+      label: 错误代码或任务状态
+      description: 可以直接抄录短代码。没有代码时请填写界面显示的状态。
+      placeholder: network_timeout
+  - type: textarea
+    id: steps
+    attributes:
+      label: 你做了哪些操作，实际和预期结果分别是什么？
+      description: 可用示例库复现时，请优先描述示例库的操作。
+    validations:
+      required: true
+  - type: dropdown
+    id: impact
+    attributes:
+      label: 是否还能使用之前的资料？
+      options:
+        - 未知或不适用
+        - 可以
+        - 原件还在，但无法查询
+        - 发现文件或数据异常
+  - type: markdown
+    attributes:
+      value: |
+        如果发现数据异常，请保留原件、当前目录和回执，先暂停对同一组件的写入。请勿在公开问题中发布敏感信息。

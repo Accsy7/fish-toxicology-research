@@ -1,5 +1,6 @@
 // The only origin used by this test belongs to the freshly installed product.
 const {chromium}=require("playwright-core");
+const {gzipSync}=require("node:zlib");
 const fs=require("node:fs"),path=require("node:path"),assert=require("node:assert/strict");
 const [, ,base,location,folder]=process.argv;
 if(!/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(base)||process.env.RUNNER_ENVIRONMENT!=="github-hosted")throw Error("Expected hosted loopback");
@@ -11,7 +12,8 @@ async function main(){
   const page=await ctx.newPage(),errors=[];
   page.setDefaultTimeout(18000);
   page.on("pageerror",e=>{errors.push(e.message);console.error(e.message)});
-  page.on("console",m=>{if(m.type()==="error")console.log("Browser",m.text().slice(0,220))});
+  const failures=[];
+  page.on("response",r=>{if(r.status()>=400)failures.push([new URL(r.url()).pathname,r.status()])});
   page.on("request",req=>{if(!req.url().startsWith(base+"/")&&!req.url().startsWith("blob:"))errors.push("Unexpected request")});
   const click=(a,id)=>page.locator('[data-act="'+a+'"]'+(id==null?"":'[data-id="'+id+'"]')).first().click();
   const visible=text=>page.getByText(text,{exact:true}).first().waitFor({state:"visible"});
@@ -39,8 +41,35 @@ async function main(){
     await visible("当前资料库");
     await screenshot("library");
     await click("audit");
-    await page.locator(".task .badge.green").waitFor();
+    await visible("已检查 · 有待处理项");
     await screenshot("tasks");
+    const local=path.join(location,"虚构同义词.gz");
+    const startImport=async()=>{
+      await click("goto","library");
+      await click("import");
+      await page.fill("#location",local);
+      await click("connect","import");
+    };
+    fs.writeFileSync(local,"invalid-archive");
+    await startImport();
+    const issue=page.locator(".task .errorbox").first();
+    await issue.waitFor();
+    assert((await issue.innerText()).includes("检查同义词原件格式"));
+    assert((await issue.innerText()).includes("hash_mismatch"));
+    await screenshot("import-error");
+    const [privateReport]=await Promise.all([page.waitForEvent("download"),click("summary")]);
+    const reportText=fs.readFileSync(await privateReport.path(),"utf8");
+    assert(!/虚构同义词|资料库接收区|[a-z]:\\/i.test(reportText));
+    assert.equal(JSON.parse(reportText).tasks[0].error,"hash_mismatch");
+    fs.writeFileSync(local,gzipSync("682\tExampleName\n"));
+    await click("retry");
+    await page.locator(".task").first().locator(".badge.green").waitFor();
+    await click("goto","library");
+    await click("look","names");
+    await page.fill("#term","ExampleName");
+    await page.locator("#search-form button").click();
+    await page.locator("td").filter({hasText:"682"}).first().waitFor();
+    console.log("PASS: audit gaps, corrupt import, local stage, private diagnostics, retry and query");
     await click("switch");
     await click("example");
     await visible("查询示例");
@@ -80,6 +109,8 @@ async function main(){
     assert.equal(JSON.parse(body).example,true);
     assert(!/资料库接收区|Norfloxacin|Oryzias|[a-z]:\\/i.test(body));
     assert.deepEqual(errors,[]);
+    // Only the first deliberate attempt to attach a non-library should fail.
+    assert.deepEqual(failures,[["/api/connect",409]]);
     console.log("PASS: installed Chrome UI on loopback, mobile and desktop layouts, query, exports, diagnostics");
   }catch(e){
     await screenshot("failure");

@@ -56,6 +56,7 @@ class Desktop(unittest.TestCase):
         self.assertEqual(result["library"],self.key)
         self.assertFalse(self.service.state()["jobs"]["items"][0]["receipt"]["complete_library"])
         self.assertFalse(self.service.state()["versions"])
+        self.assertGreater(self.service.state()["jobs"]["items"][0]["receipt"]["issues"],0)
 
     def test_different_disk_same_path_never_inherits_a_library(self):
         root=self.parent/lib.LEAF
@@ -149,6 +150,23 @@ class Desktop(unittest.TestCase):
         self.assertEqual(self.service.state()["library"],self.key)
         self.assertEqual(self.service.store.db,recovered)
 
+    def test_local_error_stage_and_untrusted_diagnostic_fields(self):
+        source=self.root/"private-error.gz"
+        source.write_bytes(b"this archive is not compressed")
+        key=self.service.enqueue(self.key,"names_local",dict(path=str(source)),uid())
+        row=self.wait(key,"failed")
+        error=json.loads(row["error"])
+        self.assertEqual(error["code"],"hash_mismatch")
+        self.assertEqual(error["stage"],"检查同义词原件格式")
+        self.assertNotIn(error["stage"],str(self.service.summary()))
+        with self.service.store.connection(write=True) as db:
+            db.execute("UPDATE job SET status=?,kind=?,error=? WHERE id=?",
+                    ("private/status","private/kind",json.dumps(dict(code="private/code")),key))
+        summary=self.service.summary()
+        self.assertNotIn("private",str(summary))
+        self.assertEqual(summary["tasks"][0]["status"],"unknown")
+        self.assertIsNone(summary["tasks"][0]["error"])
+
     def test_cancel_active_no_publish(self):
         import threading
         started=threading.Event()
@@ -161,8 +179,17 @@ class Desktop(unittest.TestCase):
             initial=self.service.enqueue(self.key,"names_online",{},uid())
             self.assertTrue(started.wait(3))
             queued=self.service.enqueue(self.key,"audit",{},uid())
+            second=self.root/"资料盘2"
+            second.mkdir()
+            other=self.service.connect("new",str(second))["library"]
+            self.assertEqual(self.service.state()["jobs"]["elsewhere"],{self.key:2})
+            for key in (self.key,other):
+                with self.assertRaises(Fault) as invalid:
+                    self.service.cancel(initial,key)
+                self.assertEqual(invalid.exception.code,"version_conflict")
+            self.service.store.select(self.key)
             self.service.cancel(queued)
             self.service.cancel(initial)
-            self.wait(queued,"cancelled")
+            self.assertEqual(self.wait(queued,"cancelled")["stage"],"已停止")
             self.wait(initial,"cancelled")
             self.assertEqual(self.service.state()["versions"],[])

@@ -66,6 +66,7 @@ class DurableState(unittest.TestCase):
 
     def test_process_death_before_commit_and_reopen(self):
         task=self.add()
+        self.store.update(task,"校验断点",done=120,total=230)
         script="""import sqlite3,sys,os
 c=sqlite3.connect(sys.argv[1])
 c.execute("BEGIN IMMEDIATE")
@@ -76,6 +77,9 @@ os._exit(17)
         self.assertEqual(child.returncode,17)
         recovered=Store(self.home)
         self.assertEqual(recovered.get("job",task)["status"],"interrupted")
+        row=recovered.get("job",task)
+        self.assertEqual(json.loads(row["error"])["stage"],"校验断点")
+        self.assertEqual(json.loads(row["progress"])["done"],120)
         self.assertIsNone(recovered.claim())
         snapshot=recovered.backup()
         db=sqlite3.connect(snapshot)

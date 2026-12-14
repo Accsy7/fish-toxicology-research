@@ -87,8 +87,8 @@ def denied(host,path,headers=None):
 
 
 @contextlib.contextmanager
-def launch(exe=APP):
-    proc=subprocess.Popen([exe,"--headless","--port","18144"],stdin=subprocess.DEVNULL)
+def launch(exe=APP,*,tray=False):
+    proc=subprocess.Popen([exe,"--no-browser" if tray else "--headless","--port","18144"],stdin=subprocess.DEVNULL)
     try:
         until=time.monotonic()+65
         while time.monotonic()<until:
@@ -230,11 +230,11 @@ def main():
     before={p:hashof(p) for p in files}
     install()
     assert all(hashof(p)==sha for p,sha in before.items())
-    with launch() as (host,api):
+    with launch(tray=True) as (host,api):
         state=api("state")
         assert state["library"]==key and state["connections"]==2
         assert api("acceptance",library=key)["passed"]
-        print("PASS: in-place repair, restart, saved generation, settings, file readback")
+        print("PASS: in-place repair, notification-area startup, saved generation, settings, file readback")
     inspect_files()
     original=hashof(data)
     # Point only this disposable VM's profile at a malformed, generated file.

@@ -323,12 +323,17 @@ def names(ctx,online):
             src,sha=ctx.transfer.fetch(ctx.private/"sources"/version/filename,[syn.net.SYNONYM_URL],
                             md5=version,size=plan["bytes"],legacy_part=legacy.with_name(filename+".part"))
     else:
+        ctx.report("检查同义词原件格式")
         src=safe(ctx.args["path"],file=True)
         if src.suffix.lower()!=".gz":
             raise Fault("source_invalid","选择两列制表符分隔的 .gz 同义词文件。")
-        with gzip.open(src,"rb") as stream:
-            if not re.fullmatch(rb"[1-9][0-9]*\t[^\t\r\n]+",stream.readline(65537).rstrip(b"\r\n")):
-                raise Fault("source_invalid","首行应为正整数 CID、制表符和名称，无表头。")
+        try:
+            with gzip.open(src,"rb") as stream:
+                first=stream.readline(65537)
+        except (EOFError,gzip.BadGzipFile) as ex:
+            raise Fault("hash_mismatch","同义词压缩文件损坏或格式不匹配。") from ex
+        if len(first)>65536 or not re.fullmatch(rb"[1-9][0-9]*\t[^\t\r\n]+",first.rstrip(b"\r\n")):
+            raise Fault("source_invalid","首行应为正整数 CID、制表符和名称，无表头。")
         sha=ctx.store.hash(src,ctx.cancel,report=ctx.report)
         if not src.is_relative_to(ctx.root):
             src=copy_verified(ctx,src,safe(ctx.private/"sources"/sha/filename),sha)

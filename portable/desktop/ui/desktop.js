@@ -55,6 +55,8 @@ function message(t,hold=4000){
 function detail(err){
   const e=err?.error||err||{};
   return `<div class="errorbox" role="alert"><strong>${icon("warn")}${esc(e.title||e.message||"操作未完成")}</strong>
+    ${e.stage?`<p>发生步骤　${esc(e.stage)}</p>`:""}
+    ${e.retry_after_seconds>0?`<p>来源建议等待 ${esc(e.retry_after_seconds)} 秒后重试。</p>`:""}
     ${e.detail?`<p>${esc(e.detail)}</p>`:""}<p>${esc(e.action||"请检查本机程序是否仍在运行。")}</p>
     ${e.code?`<small>错误代码　${esc(e.code)}</small>`:""}</div>`;
 }
@@ -182,9 +184,10 @@ function taskRow(j){
       ${p.rate?`<span>${bytes(p.rate)}/s</span>`:""}${p.reused?`<span>复用 ${bytes(p.reused)}</span>`:""}
       ${p.connections?`<span>${esc(p.connections)} 个连接</span>`:""}${p.wait?`<span>等待 ${esc(p.wait)} 秒</span>`:""}</div>`;
   const retry=["cancelled","interrupted","failed","blocked"].includes(j.status);
+  const issues=ok&&j.kind==="audit"&&(r.issues||r.checked?.some(c=>c.error||c.partial||c.pending));
   const checks=r.checked?.map(c=>`<li><b>${esc(labels[c.component])}</b><span>${esc(c.label||c.error?.title)}${c.error?` · ${esc(c.error.detail||c.error.action)}`:""}</span></li>`).join("");
   return `<article class="panel task">
-    <div class="group"><h3>${esc(jobs[j.kind]||j.kind)} ${badge(states[j.status],ok?"green":b?"blue":"amber")}</h3><small>${stamp(j.updated)}</small></div>
+    <div class="group"><h3>${esc(jobs[j.kind]||j.kind)} ${badge(issues?"已检查 · 有待处理项":states[j.status],issues?"amber":ok?"green":b?"blue":"amber")}</h3><small>${stamp(j.updated)}</small></div>
     <p>${esc(r.message||j.stage)}</p>${extra}
     ${b?`<progress aria-label="完成进度" max="100" ${percent!=null?`value="${percent}"`:""}></progress>`:""}
     ${j.error&&j.status!=="cancelled"?detail(j.error):""}
@@ -195,8 +198,12 @@ function taskRow(j){
     </article>`
 }
 function tasks(){
-  const {items,total,legacy}=state.jobs;
+  const {items,total,legacy,elsewhere}=state.jobs;
+  const other=state.libraries.filter(r=>elsewhere[r.id]).map(r=>`<div class="notice">
+    ${icon("tasks")}<span>还有 ${nfmt(elsewhere[r.id])} 项任务在其他资料库执行或排队<br>${esc(r.location)}</span>
+    ${btn("select-tasks","查看任务","link",r.id)}</div>`).join("");
   return `${section("任务记录",`共 ${nfmt(total)} 项。${legacy?`另有 ${nfmt(legacy)} 项旧版历史记录。`:""}中断后可手动继续。`,btn("summary","保存诊断摘要","secondary","","download"))}
+    ${other}
     ${items.length?items.map(taskRow).join(""):empty("tasks","当前没有任务","接入资料或核验组件后，可在此查看进度和处理方法。")}
     ${paginator(offset,25,offset+items.length<total,"page",total)}`
 }
@@ -320,7 +327,10 @@ async function refresh(){
   try{
     const data=await api("state",{offset});
     if(ticket!==serial||stopped)return;
-    if(state?.library!==data.library)queryResult=null;
+    if(state?.library!==data.library){
+      queryResult=null;
+      if(offset){offset=0;return refresh()}
+    }
     state=data;
     $("#offline").hidden=true;
     render();
@@ -350,6 +360,7 @@ function pathDialog(mode){
 }
 function choose(){
   const rows=state.libraries.map(r=>`<li><span><strong>${r.mode==="example"?"示例库":"个人资料库"}</strong>
+    ${state.jobs.elsewhere[r.id]?badge(nfmt(state.jobs.elsewhere[r.id])+" 项任务","blue"):""}
     <small>${esc(r.location)}</small></span>${r.id===state.library?badge("当前","green"):btn("select","切换","secondary",r.id)}</li>`).join("");
   show("选择资料库",`${rows?`<ul class="picker">${rows}</ul>`:""}
     <div class="stack">${btn("attach","接入已有资料库","secondary","","link")}${btn("new","新建资料库","secondary","","plus")}
@@ -408,7 +419,10 @@ async function action(b){
     if(res.notice)failure(res.notice);else if(kind==="new")message("已创建空资料库。");
     return;
   }
-  if(a==="select"){await api("select",{library:id});go("library");return}
+  if(a==="select"||a==="select-tasks"){
+    await api("select",{library:id});
+    offset=0;go(a==="select-tasks"?"tasks":"library");return;
+  }
   if(a==="source"){consent(id);return}
   if(a==="confirm-task"){await task(id);return}
   if(a==="audit"){await task("audit");return}

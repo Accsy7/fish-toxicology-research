@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS job(
 CREATE INDEX IF NOT EXISTS bytime ON job(created DESC,id DESC);
 CREATE INDEX IF NOT EXISTS queue ON job(status,created);
 CREATE INDEX IF NOT EXISTS bylib ON job(library,updated DESC);
+CREATE INDEX IF NOT EXISTS history ON job(library,(status IN ('queued','running','cancelling')) DESC,created DESC);
 CREATE TABLE IF NOT EXISTS event(
  sequence INTEGER PRIMARY KEY, job TEXT REFERENCES job(id),
  kind TEXT NOT NULL, fields TEXT NOT NULL, created INTEGER NOT NULL);
@@ -164,9 +165,10 @@ class Store:
                 raise Fault("damaged_state","需要支持本机数据库事务的磁盘。")
             con.executescript(DDL)
         with self.connection(write=True) as con:
-            for row in con.execute("SELECT id FROM job WHERE status IN ('running','cancelling','queued')").fetchall():
-                con.execute("UPDATE job SET status='interrupted',error=?,updated=? WHERE id=?",
-                            (pack(Fault("interrupted").public()),tick(),row["id"]))
+            for row in con.execute("SELECT id,stage FROM job WHERE status IN ('running','cancelling','queued')").fetchall():
+                error=dict(Fault("interrupted").public(),stage=row["stage"])
+                con.execute("UPDATE job SET status='interrupted',stage='已中断',error=?,updated=? WHERE id=?",
+                            (pack(error),tick(),row["id"]))
                 self._event(con,row["id"],"interrupted",{})
 
     @contextmanager
@@ -336,18 +338,23 @@ class Store:
             self._event(con,row["id"],"running",{})
             return dict(row)
 
-    def cancel(self,job):
+    def cancel(self,job,library=None):
         with self.connection(write=True) as con:
-            row=con.execute("SELECT status FROM job WHERE id=?",(job,)).fetchone()
+            row=con.execute("SELECT status,library FROM job WHERE id=?",(job,)).fetchone()
             if not row:
                 raise Fault("missing")
+            if library is not None and (row["library"]!=library or not con.execute(
+                    "SELECT 1 FROM settings WHERE key='selected' AND value=?",(library,)).fetchone()):
+                raise Fault("version_conflict","资料库已切换。请到对应资料库的任务记录中操作。")
             if row[0]=="queued":
                 target="cancelled"
             elif row[0]=="running":
                 target="cancelling"
             else:
                 return row[0]
-            con.execute("UPDATE job SET status=?,updated=? WHERE id=?",(target,tick(),job))
+            con.execute("""UPDATE job SET status=?,updated=?,
+                        stage=CASE WHEN status='queued' THEN '已停止' ELSE stage END WHERE id=?""",
+                        (target,tick(),job))
             self._event(con,job,target,{})
             return target
 
@@ -379,7 +386,7 @@ class Store:
             if status=="complete":
                 for change in changes:
                     self._activate(con,item["library"],change,item["kind"])
-            details=pack(error.public(local=True)) if error else None
+            details=pack(dict(error.public(local=True),stage=item["stage"])) if error else None
             stage="已完成" if status=="complete" else (str(error) if error else "已停止")
             con.execute("UPDATE job SET status=?,stage=?,error=?,receipt=?,updated=? WHERE id=?",
                         (status,stage,details,pack(receipt) if receipt is not None else None,tick(),job))
@@ -428,10 +435,14 @@ class Store:
             raise Fault("invalid_request")
         with self.connection() as con:
             total=con.execute("SELECT count(*) FROM job WHERE library=?",(library,)).fetchone()[0]
-            active=con.execute("SELECT count(*) FROM job WHERE status IN ('queued','running','cancelling')").fetchone()[0]
+            pending=dict(con.execute("""SELECT library,count(*) FROM job
+                        WHERE status IN ('queued','running','cancelling') GROUP BY library"""))
+            active=sum(pending.values())
+            pending.pop(library,None)
             old=con.execute("SELECT count(*) FROM legacy WHERE library=?",(library,)).fetchone()[0]
             rows=con.execute("""SELECT id,kind,library,status,stage,progress,receipt,error,created,updated,parent_id
-                        FROM job WHERE library=? ORDER BY created DESC,rowid DESC LIMIT ? OFFSET ?""",
+                        FROM job WHERE library=? ORDER BY (status IN ('queued','running','cancelling')) DESC,
+                        created DESC,rowid DESC LIMIT ? OFFSET ?""",
                     (library,limit,offset)).fetchall()
         items=[]
         for row in rows:
@@ -440,7 +451,7 @@ class Store:
                 if data[field]:
                     data[field]=json.loads(data[field])
             items.append(data)
-        return dict(total=total,active=active,legacy=old,items=items)
+        return dict(total=total,active=active,elsewhere=pending,legacy=old,items=items)
 
     def hash(self,path,cancel=lambda:None,*,force=False,report=None,md5=None):
         path=safe(path,file=True)

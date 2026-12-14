@@ -1,5 +1,11 @@
 # Third-party notices / 第三方许可与署名
 
+## Windows Desktop 2 candidate / Windows 桌面候选版
+
+The candidate is built from a separate list of inputs in [runtime-lock.txt](portable/windows/runtime-lock.txt) and [the packager](portable/windows/package_desktop.py). It includes CPython 3.14.11 for Windows, DuckDB 1.5.6, indexed-gzip 1.10.3, urllib3 2.8.0, openpyxl 3.1.5 and et-xmlfile 2.0.0. The installed program includes upstream license files and the distribution digests under `software/app/licenses`. It uses [Inno Setup](https://jrsoftware.org/isinfo.php) for installation and original fish artwork. The software installer contains no research data. The broader research-package inventories below describe separately supplied material.
+
+Windows 桌面候选版仅附程序、依赖及说明。各依赖许可和文件摘要见安装目录下的 `software/app/licenses`。下文包含其他研究组件的来源说明。桌面程序联网取得、用户导入或已有的第三方资料仍按各自来源核对使用与分发条件。导出一页记录不会改变第三方原有权利。
+
 ## Software and icons / 软件与图标
 
 | Component / 组件 | Terms and attribution / 条款与署名 |

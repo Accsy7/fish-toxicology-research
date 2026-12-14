@@ -10,8 +10,8 @@ import time
 
 import assets_v2 as assets
 import sources_v2 as sources
-from diagnostics import Fault, classify
-from store_v2 import Store, VERSION, atomic, pack, read_object, safe, uid
+from diagnostics import Fault, MESSAGES, classify
+from store_v2 import COMPONENTS, KINDS, STATES, Store, VERSION, atomic, pack, read_object, safe, uid
 from transport import Transfer, Web
 
 MARKER=".fish-intake.json"
@@ -215,7 +215,9 @@ class Context:
             else:
                 if change:
                     changes.append(change)
-                    notes.append(dict(component=name,label=change["receipt"]["label"]))
+                    info=change["receipt"]
+                    notes.append(dict(component=name,label=info["label"],
+                                      partial=info.get("count",0)<info.get("required",0)))
 
         def single(folders,pattern):
             result=[]
@@ -251,7 +253,7 @@ class Context:
                 if safe(self.private/"catalog/sources/material_catalog.json").is_file() and not self.owner:
                     examine(component,lambda:assets.documents(self))
                 else:
-                    notes.append(dict(component=component,label="个人资料需单独确认导入"))
+                    notes.append(dict(component=component,label="个人资料需单独确认导入",pending=True))
             else:
                 sub=sources.FOLDERS[component]
                 def legacy():
@@ -271,8 +273,9 @@ class Context:
                                      count=1,path=assets.relative(self.root,path))
         if not self.store.current(self.key,"archive"):
             examine("archive",archive_hint)
-        return dict(message=f"已核对 {len(changes)} 类资料。仅限本机文件，未执行整库验收。",
-                    checked=notes,complete_library=False),changes
+        issues=sum(1 for c in notes if c.get("error") or c.get("partial") or c.get("pending"))
+        return dict(message=f"已核对 {len(changes)} 类资料。有 {issues} 类需处理或确认，未执行整库验收。",
+                    issues=issues,checked=notes,complete_library=False),changes
 
     def work(self):
         if self.kind in ("verify","rollback"):
@@ -447,6 +450,8 @@ class LibraryService:
         return job
 
     def retry(self,key,job,request_id):
+        if self.failure:
+            raise Fault("damaged_state","任务服务已停止，请先备份记录。")
         if key!=self.store.selected() or self.store.get("job",job)["library"]!=key:
             raise Fault("version_conflict")
         scoped(self,self.store.get("library",key))
@@ -454,9 +459,9 @@ class LibraryService:
         self.wake.set()
         return new
 
-    def cancel(self,job):
+    def cancel(self,job,key=None):
         with self.control:
-            status=self.store.cancel(job)
+            status=self.store.cancel(job,key if key is not None else self.store.selected())
             if self.active and self.active[0]==job:
                 self.active[1].set()
         return status
@@ -488,13 +493,15 @@ class LibraryService:
         key=self.store.selected()
         data=self.store.jobs(key,limit=50)
         count={}
+        jobs=[]
         for item in data["items"]:
             code=(item["error"] or {}).get("code")
-            status=item["status"]
+            status=item["status"] if item["status"] in STATES else "unknown"
             count[status]=count.get(status,0)+1
-        jobs=[dict(kind=i["kind"],status=i["status"],error=(i["error"] or {}).get("code"),
-                   elapsed_ms=max(0,i["updated"]-i["created"])) for i in data["items"]]
+            jobs.append(dict(kind=item["kind"] if item["kind"] in KINDS else "unknown",
+                             status=status,error=code if isinstance(code,str) and code in MESSAGES else None,
+                             elapsed_ms=max(0,item["updated"]-item["created"])))
         return dict(version=VERSION,example=bool(key and self.store.get("library",key)["mode"]=="example"),
                     recent=count,total_tasks=data["total"],tasks=jobs,
-                    active_components=[r["component"] for r in self.store.versions(key) if r["active"]],
+                    active_components=[r["component"] for r in self.store.versions(key) if r["active"] and r["component"] in COMPONENTS],
                     full_library_accepted=False)
