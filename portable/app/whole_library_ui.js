@@ -243,6 +243,7 @@ function WholeLibraryDownload() {
       job.result?.issues?.length>0&&h('ul',{},job.result.issues.map((reason,i)=>h('li',{key:i},reason))),
       job.result?.skipped?.length>0&&h('p',{className:'wl-caption'},'没有发现安装记录，本次未检查 '+job.result.skipped.join('、')+'。'),
       job.result?.restart_required&&h('p',{},'有新登记的资料需要重启。请完全退出软件后重新打开。')),
+    job&&!active&&scope==='repair'&&h(FishReadbackPanel,{job,key:job.job_id}),
     job&&!active&&scope==='repair'&&h('div',{className:'wl-repair-actions'},
       h('button',{type:'button',className:'data-text-action',onClick:()=>showTask('base')},'导入基础库文件'),
       h('button',{type:'button',className:'data-text-action',onClick:()=>showTask('reconnect')},'更换资料库')),

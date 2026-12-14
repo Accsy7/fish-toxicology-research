@@ -59,3 +59,16 @@ dialog.wl-running{width:min(620px,calc(100vw - 24px))}
 .wl-repair-actions {display:flex;flex-wrap:wrap;gap:8px 16px;margin:12px 0}
 .wl-dialog .wl-body button.data-text-action {max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}
 .wl-dialog .wl-body [role=status] {overflow-wrap:anywhere}
+
+.wl-checks{border-top:1px solid #e0e5e6;margin-top:14px;padding-top:12px}
+.wl-checks p{margin:0}
+.wl-checks small{font-size:12px;line-height:1.6;color:#526671}
+.wl-checks .wl-repair-actions{gap:8px;margin:10px 0}
+.wl-checks button{min-height:34px;border:1px solid #cad6d9;border-radius:5px;background:#fff;padding:5px 12px;font:inherit;font-weight:600;cursor:pointer}
+.wl-checks button:first-child{background:#00758a;color:#fff;border-color:#00758a}
+.wl-checks button:hover:not(:disabled){box-shadow:inset 0 0 0 30px #132d3810}
+.wl-checks dl{display:grid;gap:5px;margin:10px 0}
+.wl-checks dl div{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.wl-checks dd{margin:0;color:#9a4705;font-weight:600}
+.wl-checks [data-result=pass] dd{color:#17685a}
+.wl-checks [data-result=skipped] dd{color:#526671}

@@ -65,3 +65,22 @@ jobs:
           python -m pip install --only-binary=:all: -r toolkit/requirements.txt
       - run: python -B -X utf8 -m unittest discover -s maintenance -p "test_*.py" -v
       - run: python -B -X utf8 maintenance/validate_evidence_integration.py
+  browser:
+    name: Recovery UI and export readback
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prepare browser fixtures in the disposable runner
+        run: |
+          python3 -m venv "$RUNNER_TEMP/view"
+          "$RUNNER_TEMP/view/bin/pip" install --only-binary=:all: openpyxl==3.1.5
+          npm install --prefix "$RUNNER_TEMP" --no-package-lock --ignore-scripts react@19.2.8 react-dom@19.2.8 esbuild@0.27.4 playwright-core@1.58.2
+      - name: Exercise the dialog in Chrome using only fixture responses
+        run: |
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/view/bin/python" "$GITHUB_WORKSPACE/portable/tests/workbooks.py"
+          ln -s "$GITHUB_WORKSPACE/portable" portable
+          NODE_PATH="$RUNNER_TEMP/node_modules" node "$GITHUB_WORKSPACE/portable/tests/browser.cjs"

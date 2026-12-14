@@ -334,6 +334,7 @@ def run(adapter, spec, cancel, emit):
     return {'status':'blocked' if failures else 'complete',
             'business_status':'partial' if failures else 'checked',
             'scope':'repair','issues':issues,'skipped':skipped,
+            'component_status':{r['id']:r['status'] for r in rows if r['group']!='sources'},
             'reason':f'本次检查 {len(rows)} 项，已核验 {len(rows)-len(failures)} 项，仍缺 {len(failures)} 项。'
                      '整库查询与导出另行验收。',
             'whole_library_ready':False,'b_machine_acceptance':False,
