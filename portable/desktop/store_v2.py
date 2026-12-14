@@ -1,0 +1,473 @@
+"""Per-user transactional state. The research databases are never opened for writes."""
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import stat
+import threading
+import time
+import uuid
+
+from diagnostics import Fault, classify
+
+VERSION = "2.0.0-rc.1"
+SCHEMA = 2
+KINDS = {"audit","names_local","names_online","ecotox","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
+STATES = ("queued","running","cancelling","cancelled","complete","interrupted","failed","blocked")
+COMPONENTS = ("base","names","documents","pubchem","bioassay","ecotox","pathways","archive")
+DDL = """
+BEGIN IMMEDIATE;
+CREATE TABLE IF NOT EXISTS library(
+ id TEXT PRIMARY KEY, location TEXT NOT NULL, normalized TEXT UNIQUE NOT NULL,
+ owner TEXT, created INTEGER NOT NULL, mode TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS generation(
+ id TEXT PRIMARY KEY, library TEXT REFERENCES library(id), component TEXT NOT NULL,
+ revision TEXT NOT NULL, receipt TEXT NOT NULL, created INTEGER NOT NULL, checked INTEGER NOT NULL,
+ UNIQUE(library,component,revision));
+CREATE TABLE IF NOT EXISTS current(
+ library TEXT REFERENCES library(id), component TEXT, generation TEXT NOT NULL REFERENCES generation(id),
+ changed INTEGER NOT NULL, PRIMARY KEY(library,component));
+CREATE TABLE IF NOT EXISTS activation(
+ sequence INTEGER PRIMARY KEY, library TEXT NOT NULL, component TEXT NOT NULL,
+ before_id TEXT, after_id TEXT NOT NULL, reason TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS job(
+ id TEXT PRIMARY KEY, request_id TEXT UNIQUE NOT NULL, library TEXT REFERENCES library(id),
+ kind TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL, stage TEXT NOT NULL,
+ progress TEXT NOT NULL DEFAULT '{}', error TEXT, receipt TEXT, parent_id TEXT,
+ created INTEGER NOT NULL, updated INTEGER NOT NULL, attempts INTEGER DEFAULT 0);
+CREATE INDEX IF NOT EXISTS bytime ON job(created DESC,id DESC);
+CREATE INDEX IF NOT EXISTS queue ON job(status,created);
+CREATE INDEX IF NOT EXISTS bylib ON job(library,updated DESC);
+CREATE TABLE IF NOT EXISTS event(
+ sequence INTEGER PRIMARY KEY, job TEXT REFERENCES job(id),
+ kind TEXT NOT NULL, fields TEXT NOT NULL, created INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS byjob ON event(job,sequence);
+CREATE TABLE IF NOT EXISTS verified(
+ path TEXT PRIMARY KEY, identity TEXT NOT NULL, sha TEXT NOT NULL, updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS legacy(
+ library TEXT NOT NULL REFERENCES library(id), legacy_id TEXT NOT NULL, status TEXT NOT NULL,
+ imported INTEGER NOT NULL, PRIMARY KEY(library,legacy_id));
+CREATE TABLE IF NOT EXISTS checkpoint(
+ id TEXT PRIMARY KEY, library TEXT NOT NULL, data TEXT NOT NULL, updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS block(
+ id TEXT NOT NULL REFERENCES checkpoint(id) ON DELETE CASCADE,
+ start INTEGER NOT NULL, length INTEGER NOT NULL, sha TEXT NOT NULL, PRIMARY KEY(id,start));
+PRAGMA user_version=2;
+COMMIT;
+"""
+
+
+def pack(obj):
+    return json.dumps(obj, ensure_ascii=False, separators=(",",":"), sort_keys=True, allow_nan=False)
+
+
+def tick():
+    return time.time_ns()//1000000
+
+
+def uid():
+    return uuid.uuid4().hex
+
+
+def safe(value, *, file=False):
+    raw = os.fspath(value)
+    p = Path(raw)
+    if (not p.is_absolute() or p.parent==p or ".." in p.parts or raw.startswith(("//","\\\\"))
+            or "\x00" in raw or (os.name=="nt" and (":" in raw[2:] or re.search(r"~[0-9]+([.\\/]|$)",raw)))):
+        raise Fault("unsafe_path")
+    for member in reversed((p,*p.parents)):
+        try:
+            item=member.lstat()
+        except FileNotFoundError:
+            continue
+        if stat.S_ISLNK(item.st_mode) or getattr(item,"st_file_attributes",0)&0x400:
+            raise Fault("unsafe_path")
+        if member==p and not stat.S_ISDIR(item.st_mode):
+            if not stat.S_ISREG(item.st_mode) or item.st_nlink!=1:
+                raise Fault("unsafe_path")
+    if file and not p.is_file():
+        raise Fault("missing",p.name)
+    return p
+
+
+def identity(path):
+    p=safe(path,file=True)
+    if os.name=="nt":
+        from portable_common import ident
+        return pack(ident(p))
+    s=p.stat()
+    return pack([s.st_dev,s.st_ino,s.st_size,s.st_ctime_ns,s.st_mtime_ns,s.st_nlink])
+
+
+def read_object(path,limit=1024**2):
+    with safe(path,file=True).open("rb") as src:
+        data=src.read(limit+1)
+    if len(data)>limit:
+        raise Fault("source_invalid","登记文件超出大小限制。")
+    doc=json.loads(data)
+    if not isinstance(doc,dict):
+        raise Fault("source_invalid","登记文件格式错误。")
+    return doc
+
+
+def atomic(path,data):
+    path=safe(path)
+    path.parent.mkdir(parents=True,exist_ok=True)
+    temp=safe(path.with_name("."+uid()+".tmp"))
+    try:
+        with temp.open("xb") as out:
+            out.write(data)
+            out.flush()
+            os.fsync(out.fileno())
+        os.replace(temp,safe(path))
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+class Store:
+    def __init__(self,home):
+        self.home=safe(home)
+        self.home.mkdir(parents=True,exist_ok=True)
+        self.db=safe(self.home/"tasks.sqlite")
+        for suffix in ("-wal","-shm","-journal"):
+            safe(str(self.db)+suffix)
+        self._last={}
+        new=not self.db.exists()
+        with self.connection() as con:
+            rev=con.execute("PRAGMA user_version").fetchone()[0]
+            if rev>SCHEMA:
+                raise Fault("version_conflict","管理记录来自更新版本。请用相同版本打开。")
+            if not new and (con.execute("PRAGMA quick_check").fetchone()[0]!="ok" or
+                    (rev==0 and con.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone())):
+                raise Fault("damaged_state")
+            if 0<rev<SCHEMA:
+                self.backup()
+            if con.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower()!="wal":
+                raise Fault("damaged_state","需要支持本机数据库事务的磁盘。")
+            con.executescript(DDL)
+        with self.connection(write=True) as con:
+            for row in con.execute("SELECT id FROM job WHERE status IN ('running','cancelling','queued')").fetchall():
+                con.execute("UPDATE job SET status='interrupted',error=?,updated=? WHERE id=?",
+                            (pack(Fault("interrupted").public()),tick(),row["id"]))
+                self._event(con,row["id"],"interrupted",{})
+
+    @contextmanager
+    def connection(self,write=False):
+        con=sqlite3.connect(safe(self.db),isolation_level=None,timeout=10)
+        con.row_factory=sqlite3.Row
+        try:
+            con.execute("PRAGMA foreign_keys=ON")
+            con.execute("PRAGMA trusted_schema=OFF")
+            con.execute("PRAGMA synchronous=FULL")
+            if write:
+                con.execute("BEGIN IMMEDIATE")
+            yield con
+            if write:
+                con.execute("COMMIT")
+        except BaseException:
+            if con.in_transaction:
+                con.rollback()
+            raise
+        finally:
+            con.close()
+
+    def backup(self):
+        # SQLite's online backup captures committed pages, including any WAL.
+        folder=safe(self.home/"backups")
+        folder.mkdir(exist_ok=True)
+        path=safe(folder/("management-"+str(tick())+"-"+uid()[:8]+".sqlite"))
+        with self.connection() as src:
+            dest=sqlite3.connect(path)
+            try:
+                src.backup(dest)
+                if dest.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
+                    raise Fault("damaged_state")
+            finally:
+                dest.close()
+        return path
+
+    def get(self,table,key):
+        if table not in ("library","generation","job","checkpoint"):
+            raise Fault("invalid_request")
+        with self.connection() as con:
+            row=con.execute("SELECT * FROM "+table+" WHERE id=?",(key,)).fetchone()
+        if not row:
+            raise Fault("missing")
+        return dict(row)
+
+    @staticmethod
+    def _event(con,job,kind,fields):
+        con.execute("INSERT INTO event(job,kind,fields,created) VALUES(?,?,?,?)",(job,kind,pack(fields),tick()))
+
+    def event(self,job,kind,fields):
+        with self.connection(write=True) as con:
+            self._event(con,job,kind,fields)
+
+    def events(self,job):
+        with self.connection() as con:
+            rows=con.execute("SELECT * FROM event WHERE job=? ORDER BY sequence DESC LIMIT 100",(job,)).fetchall()
+        return [dict(kind=r["kind"],fields=json.loads(r["fields"]),created=r["created"]) for r in rows]
+
+    def connect(self,location,mode,owner=None,*,select=True):
+        root=safe(location)
+        if not root.is_dir() or mode not in ("attached","created","example"):
+            raise Fault("no_library")
+        if owner is not None:
+            owner=str(safe(owner))
+        normalized=os.path.normcase(str(root))
+        with self.connection(write=True) as con:
+            con.execute("""INSERT INTO library VALUES(?,?,?,?,?,?) ON CONFLICT(normalized)
+                DO UPDATE SET owner=coalesce(excluded.owner,library.owner)""",
+                (uid(),str(root),normalized,owner,tick(),mode))
+            key=con.execute("SELECT id FROM library WHERE normalized=?",(normalized,)).fetchone()[0]
+            if select:
+                con.execute("INSERT OR REPLACE INTO settings VALUES('selected',?)",(key,))
+        return key
+
+    def select(self,key):
+        record=self.get("library",key)
+        if not safe(record["location"]).is_dir():
+            raise Fault("missing","资料盘未接入。")
+        with self.connection(write=True) as con:
+            con.execute("INSERT OR REPLACE INTO settings VALUES('selected',?)",(key,))
+
+    def selected(self):
+        with self.connection() as con:
+            chosen=con.execute("SELECT value FROM settings WHERE key='selected'").fetchone()
+            return chosen[0] if chosen else None
+
+    def libraries(self):
+        with self.connection() as con:
+            return [dict(r) for r in con.execute("SELECT id,location,mode,created FROM library ORDER BY created DESC")]
+
+    def import_legacy(self,library,owner):
+        path=safe(Path(owner)/"runtime/data-preparation/state.json")
+        if not path.is_file():
+            return 0
+        doc=read_object(path,4*1024**2)
+        if not isinstance(doc.get("jobs"),dict):
+            raise Fault("source_invalid","旧版任务清单格式错误。")
+        location=Path(self.get("library",library)["location"])
+        count=0
+        with self.connection(write=True) as con:
+            for key,item in doc["jobs"].items():
+                if not re.fullmatch(r"[a-f0-9]{32}",key) or not isinstance(item,dict):
+                    continue
+                spec=item.get("spec")
+                directories=spec.get("directories") if isinstance(spec,dict) else None
+                target=directories.get("target") if isinstance(directories,dict) else None
+                if not isinstance(target,str) or Path(target)!=location:
+                    continue
+                status=item.get("status")
+                if status not in STATES:
+                    status="unknown"
+                count+=con.execute("INSERT OR IGNORE INTO legacy VALUES(?,?,?,?)",(library,key,status,tick())).rowcount
+        return count
+
+    def enqueue(self,library,kind,source,request_id,*,parent=None):
+        if kind not in KINDS or not isinstance(source,dict) or len(pack(source))>16384:
+            raise Fault("invalid_request")
+        if not isinstance(request_id,str) or not re.fullmatch("[0-9A-Za-z-]{8,80}",request_id):
+            raise Fault("invalid_request")
+        if not library:
+            raise Fault("no_library")
+        key=uid()
+        with self.connection(write=True) as con:
+            old=con.execute("SELECT * FROM job WHERE request_id=?",(request_id,)).fetchone()
+            if old:
+                if old["library"]!=library or old["kind"]!=kind or old["source"]!=pack(source):
+                    raise Fault("version_conflict","同一次点击的参数发生改变。")
+                return old["id"]
+            if not con.execute("SELECT id FROM library WHERE id=?",(library,)).fetchone():
+                raise Fault("no_library")
+            if parent:
+                original=con.execute("SELECT * FROM job WHERE id=?",(parent,)).fetchone()
+                if not original or original["library"]!=library or original["kind"]!=kind or original["status"] not in (
+                        "failed","blocked","cancelled","interrupted"):
+                    raise Fault("invalid_request","只能继续已停止、失败或中断的任务。")
+            match=con.execute("""SELECT id FROM job WHERE library=? AND kind=? AND source=?
+                AND status IN ('queued','running','cancelling') LIMIT 1""",(library,kind,pack(source))).fetchone()
+            if match:
+                return match["id"]
+            now=tick()
+            con.execute("""INSERT INTO job(id,request_id,library,kind,source,status,stage,parent_id,created,updated)
+                VALUES(?,?,?,?,?,'queued','等待执行',?,?,?)""",(key,request_id,library,kind,pack(source),parent,now,now))
+            self._event(con,key,"queued",{})
+        return key
+
+    def retry(self,job,request):
+        row=self.get("job",job)
+        return self.enqueue(row["library"],row["kind"],json.loads(row["source"]),request,parent=job)
+
+    def claim(self):
+        with self.connection(write=True) as con:
+            row=con.execute("SELECT * FROM job WHERE status='queued' ORDER BY created,rowid LIMIT 1").fetchone()
+            if row is None:
+                return None
+            con.execute("UPDATE job SET status='running',stage='准备资料',attempts=attempts+1,updated=? WHERE id=?",
+                        (tick(),row["id"]))
+            self._event(con,row["id"],"running",{})
+            return dict(row)
+
+    def cancel(self,job):
+        with self.connection(write=True) as con:
+            row=con.execute("SELECT status FROM job WHERE id=?",(job,)).fetchone()
+            if not row:
+                raise Fault("missing")
+            if row[0]=="queued":
+                target="cancelled"
+            elif row[0]=="running":
+                target="cancelling"
+            else:
+                return row[0]
+            con.execute("UPDATE job SET status=?,updated=? WHERE id=?",(target,tick(),job))
+            self._event(con,job,target,{})
+            return target
+
+    def update(self,job,stage,**fields):
+        # Only the running row changes. Commit at most twice a second per stage.
+        now=time.monotonic()
+        previous=self._last.get(job)
+        if previous and stage==previous[0] and now-previous[1]<.5 and fields.get("done",-1)!=fields.get("total"):
+            return
+        payload={k:v for k,v in fields.items() if k in (
+            "label","done","total","unit","retry","wait","rate","connections","received","reused","code","item","count")}
+        with self.connection(write=True) as con:
+            if not con.execute("UPDATE job SET progress=?,stage=?,updated=? WHERE id=? AND status='running'",
+                    (pack(payload),stage[:120],tick(),job)).rowcount:
+                raise Fault("cancelled")
+        self._last[job]=(stage,now)
+
+    def finish(self,job,status,receipt=None,*,error=None,changes=()):
+        if status not in ("complete","failed","blocked","interrupted","cancelled"):
+            raise Fault("invalid_request")
+        with self.connection(write=True) as con:
+            item=con.execute("SELECT * FROM job WHERE id=?",(job,)).fetchone()
+            if item is None or item["status"] not in ("running","cancelling"):
+                raise Fault("version_conflict")
+            if item["status"]=="cancelling":
+                status="cancelled"
+                receipt=None
+                error=Fault("cancelled")
+            if status=="complete":
+                for change in changes:
+                    self._activate(con,item["library"],change,item["kind"])
+            details=pack(error.public(local=True)) if error else None
+            stage="已完成" if status=="complete" else (str(error) if error else "已停止")
+            con.execute("UPDATE job SET status=?,stage=?,error=?,receipt=?,updated=? WHERE id=?",
+                        (status,stage,details,pack(receipt) if receipt is not None else None,tick(),job))
+            self._event(con,job,status,{"code":error.code} if error else {})
+        self._last.pop(job,None)
+
+    def _activate(self,con,library,change,reason):
+        component=change["component"]
+        revision=change["revision"]
+        if component not in COMPONENTS or not re.fullmatch("[0-9a-f]{64}",revision):
+            raise Fault("source_invalid")
+        key=hashlib.sha256(pack([library,component,revision]).encode()).hexdigest()
+        now=tick()
+        current=con.execute("SELECT generation FROM current WHERE library=? AND component=?",
+                            (library,component)).fetchone()
+        previous=current[0] if current else None
+        if "expected" in change and change["expected"]!=previous:
+            raise Fault("version_conflict")
+        con.execute("""INSERT INTO generation VALUES(?,?,?,?,?,?,?)
+            ON CONFLICT(library,component,revision) DO UPDATE SET checked=excluded.checked,receipt=excluded.receipt""",
+            (key,library,component,revision,pack(change["receipt"]),now,now))
+        if previous!=key:
+            con.execute("INSERT OR REPLACE INTO current VALUES(?,?,?,?)",(library,component,key,now))
+            con.execute("INSERT INTO activation(library,component,before_id,after_id,reason,created) VALUES(?,?,?,?,?,?)",
+                        (library,component,previous,key,reason,now))
+
+    def current(self,library,component):
+        with self.connection() as con:
+            row=con.execute("""SELECT g.* FROM generation g JOIN current c ON c.generation=g.id
+                WHERE c.library=? AND c.component=?""",(library,component)).fetchone()
+        if not row:
+            return None
+        return dict(dict(row),receipt=json.loads(row["receipt"]))
+
+    def versions(self,library):
+        with self.connection() as con:
+            data=con.execute("""SELECT g.id,g.component,g.revision,g.checked,g.created,c.changed,
+                    (c.generation IS NOT NULL) AS active,json_extract(g.receipt,'$.count') AS count
+                FROM generation g LEFT JOIN current c ON c.generation=g.id
+                WHERE g.library=? ORDER BY active DESC,g.checked DESC LIMIT 250""",(library,)).fetchall()
+        return [dict(row) for row in data]
+
+    def jobs(self,library,offset=0,limit=25):
+        if not 0<=offset<=10000000 or not 1<=limit<=100:
+            raise Fault("invalid_request")
+        with self.connection() as con:
+            total=con.execute("SELECT count(*) FROM job WHERE library=?",(library,)).fetchone()[0]
+            active=con.execute("SELECT count(*) FROM job WHERE status IN ('queued','running','cancelling')").fetchone()[0]
+            old=con.execute("SELECT count(*) FROM legacy WHERE library=?",(library,)).fetchone()[0]
+            rows=con.execute("""SELECT id,kind,library,status,stage,progress,receipt,error,created,updated,parent_id
+                        FROM job WHERE library=? ORDER BY created DESC,rowid DESC LIMIT ? OFFSET ?""",
+                    (library,limit,offset)).fetchall()
+        items=[]
+        for row in rows:
+            data=dict(row)
+            for field in ("progress","receipt","error"):
+                if data[field]:
+                    data[field]=json.loads(data[field])
+            items.append(data)
+        return dict(total=total,active=active,legacy=old,items=items)
+
+    def hash(self,path,cancel=lambda:None,*,force=False,report=None):
+        path=safe(path,file=True)
+        before=identity(path)
+        if not force:
+            with self.connection() as con:
+                cached=con.execute("SELECT sha FROM verified WHERE path=? AND identity=?",(str(path),before)).fetchone()
+            if cached:
+                return cached[0]
+        sha=hashlib.sha256()
+        total=path.stat().st_size
+        with path.open("rb") as src:
+            while data:=src.read(4*1024**2):
+                cancel()
+                sha.update(data)
+                if report:
+                    report("核对文件摘要",label=path.name,done=src.tell(),total=total,unit="bytes")
+        if identity(path)!=before:
+            raise Fault("source_changed",path.name)
+        value=sha.hexdigest()
+        with self.connection(write=True) as con:
+            con.execute("INSERT OR REPLACE INTO verified VALUES(?,?,?,?)",(str(path),before,value,tick()))
+        return value
+
+    def count_cache(self):
+        with self.connection() as con:
+            return con.execute("SELECT count(*) FROM verified").fetchone()[0]
+
+    def clear_cache(self):
+        with self.connection(write=True) as con:
+            count=con.execute("DELETE FROM verified").rowcount
+        return count
+
+    def checkpoint(self,key,library,metadata):
+        text=pack(metadata)
+        with self.connection(write=True) as con:
+            old=con.execute("SELECT * FROM checkpoint WHERE id=?",(key,)).fetchone()
+            if old and (old["library"]!=library or old["data"]!=text):
+                raise Fault("source_changed")
+            if not old:
+                con.execute("INSERT INTO checkpoint VALUES(?,?,?,?)",(key,library,text,tick()))
+            return [dict(r) for r in con.execute("SELECT * FROM block WHERE id=? ORDER BY start",(key,))]
+
+    def pin(self,key,rows):
+        with self.connection(write=True) as con:
+            con.executemany("INSERT OR REPLACE INTO block VALUES(?,?,?,?)",[(key,*r) for r in rows])
+
+    def discard_block(self,key,start):
+        with self.connection(write=True) as con:
+            con.execute("DELETE FROM block WHERE id=? AND start=?",(key,start))
+
+    def close_checkpoint(self,key):
+        with self.connection(write=True) as con:
+            con.execute("DELETE FROM checkpoint WHERE id=?",(key,))

@@ -1,0 +1,103 @@
+"""Hosted synthetic persistence and crash tests."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(ROOT/'desktop'),str(ROOT/'app')]
+
+from diagnostics import Fault, classify
+from store_v2 import Store, uid, atomic, pack
+
+
+class DurableState(unittest.TestCase):
+    def setUp(self):
+        folder=tempfile.TemporaryDirectory(dir=os.environ.get('RUNNER_TEMP'))
+        self.addCleanup(folder.cleanup)
+        self.top=Path(folder.name)
+        self.root=self.top/"接续库"
+        self.root.mkdir()
+        self.home=self.top/"config"
+        self.store=Store(self.home)
+        self.lib=self.store.connect(self.root,"attached")
+
+    def add(self):
+        key=self.store.enqueue(self.lib,'audit',{},uid())
+        self.assertEqual(self.store.claim()['id'],key)
+        return key
+
+    def test_mixed_history_has_no_32_task_ceiling(self):
+        for i in range(105):
+            key=self.add()
+            self.store.finish(key,("failed","cancelled","interrupted","complete","blocked")[i%5])
+        self.assertEqual(self.store.jobs(self.lib)["total"],105)
+        self.assertEqual(len(self.store.jobs(self.lib,100)["items"]),5)
+        self.assertIsNotNone(self.add())
+
+    def test_retry_is_idempotent_and_version_conflicts_rollback(self):
+        first=self.add()
+        self.store.finish(first,'failed',error=Fault("network_timeout"))
+        request=uid()
+        second=self.store.retry(first,request)
+        self.assertEqual(self.store.retry(first,request),second)
+        with self.assertRaises(Fault):
+            self.store.enqueue(self.lib,'example',{},request)
+        self.store.claim()
+        self.store.finish(second,'complete',changes=[dict(component="names",revision="0"*64,receipt={"count":12})])
+        prior=self.store.current(self.lib,"names")
+        third=self.add()
+        with self.assertRaises(Fault):
+            self.store.finish(third,'complete',changes=[
+                dict(component="names",revision="1"*64,receipt={}),
+                dict(component="base",revision="2"*64,receipt={},expected="unknown")])
+        self.assertEqual(self.store.current(self.lib,"names"),prior)
+        self.assertIsNone(self.store.current(self.lib,"base"))
+        self.assertEqual(len(self.store.versions(self.lib)),1)
+        self.store.cancel(third)
+        self.store.finish(third,'complete',changes=[dict(component="base",revision="1"*64,receipt={})])
+        self.assertEqual(self.store.get('job',third)['status'],'cancelled')
+        self.assertIsNone(self.store.current(self.lib,"base"))
+
+    def test_process_death_before_commit_and_reopen(self):
+        task=self.add()
+        script="""import sqlite3,sys,os
+c=sqlite3.connect(sys.argv[1])
+c.execute("BEGIN IMMEDIATE")
+c.execute("UPDATE job SET status='complete' WHERE id=?",(sys.argv[2],))
+os._exit(17)
+"""
+        child=subprocess.run([sys.executable,"-I","-B","-c",script,str(self.store.db),task])
+        self.assertEqual(child.returncode,17)
+        recovered=Store(self.home)
+        self.assertEqual(recovered.get("job",task)["status"],"interrupted")
+        self.assertIsNone(recovered.claim())
+        snapshot=recovered.backup()
+        db=sqlite3.connect(snapshot)
+        try:
+            self.assertEqual(db.execute("PRAGMA integrity_check").fetchone()[0],"ok")
+            self.assertEqual(db.execute("SELECT count(*) FROM job").fetchone()[0],1)
+        finally:
+            db.close()
+
+    def test_legacy_import_scoped_readonly_and_hash_cache(self):
+        history=self.top/"runtime/data-preparation/state.json"
+        raw=pack({"jobs":{uid():{"spec":{"directories":{"target":str(p)}},"status":"failed"}
+                          for p in [self.root,self.top]}}).encode()
+        atomic(history,raw)
+        self.assertEqual(self.store.import_legacy(self.lib,self.top),1)
+        self.assertEqual(self.store.import_legacy(self.lib,self.top),0)
+        self.assertEqual(history.read_bytes(),raw)
+        src=self.root/'source'
+        src.write_bytes(b'first')
+        self.assertEqual(self.store.hash(src),hashlib.sha256(b'first').hexdigest())
+        src.write_bytes(b'other')
+        self.assertEqual(self.store.hash(src),hashlib.sha256(b'other').hexdigest())
+        self.assertEqual(self.store.clear_cache(),1)
+        self.assertTrue(src.is_file())
+        self.assertEqual(classify(TimeoutError()).code,"network_timeout")

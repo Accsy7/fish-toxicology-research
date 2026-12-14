@@ -1,0 +1,114 @@
+"""Bounded, stable error codes. Raw exceptions never go in shareable receipts."""
+import errno
+import http.client
+import socket
+import sqlite3
+import ssl
+import urllib.error
+import zipfile
+
+# title, action, whether an unassisted network retry is appropriate
+MESSAGES = {
+    "permission": ("没有读取或写入权限", "确认该文件夹可用，或改选本人可写的本机目录。", False),
+    "network_access": ("来源拒绝访问", "确认该版本允许下载。有获准原件时请使用本地导入。", False),
+    "not_found": ("来源已移除该版本", "核对发布清单。换版前先保留现有文件。", False),
+    "rate_limited": ("来源限制请求频率", "软件会按来源的等待时间重试。长时间限流可稍后继续。", True),
+    "temporarily_unavailable": ("来源暂时不可用", "稍后继续，已核对的文件和断点会保留。", True),
+    "network_timeout": ("连接或读取超时", "检查网络后继续。已确认的数据块无需重下。", True),
+    "disconnected": ("传输中断", "检查网络后继续。未完成的数据块将重新取得。", True),
+    "tls": ("无法验证安全连接", "核对系统时间和官方地址，保持证书校验开启。", False),
+    "source_changed": ("来源版本已改变", "原版本与断点已保留。请重新核对清单并另建版本。", False),
+    "source_invalid": ("来源不符合下载清单", "核对文件名、登记地址、长度与摘要。", False),
+    "range": ("来源不接受分块续传", "已有断点不会被覆盖。请从同版可续传的来源继续。", False),
+    "hash_mismatch": ("文件校验不通过", "保留原件，核对同一版本的完整归档后重试。", False),
+    "space": ("可用空间不足", "腾出足够空间或选择其他资料盘，再继续任务。", False),
+    "busy": ("文件正被使用", "先退出占用该资料库的程序，再重试。", False),
+    "missing": ("缺少所需原件或清单", "确认资料盘已经接入，必要时重新选定原资料位置。", False),
+    "unsafe_path": ("无法确认目录归属", "请选择本机原始目录，避开软链接、联接、网络盘和盘符根目录。", False),
+    "version_conflict": ("当前版本已改变", "刷新后重新选择。当前接入与旧版本均已保留。", False),
+    "locked": ("资料库正在处理其他任务", "等当前任务结束或停止后再继续。", False),
+    "damaged_state": ("管理数据库未通过检查", "保留现有资料和管理文件，使用最近一次备份恢复。", False),
+    "bad_index": ("索引无法回读", "用已核对的原件建立新索引，原索引会保留。", False),
+    "no_library": ("尚未接入资料库", "请选择带有原资料的文件夹，或创建空资料库。", False),
+    "unsupported": ("此来源暂不支持自动恢复", "请使用本人获准的原件和对应版本清单。", False),
+    "invalid_request": ("输入无效", "检查查询内容、选择的组件和文件格式。", False),
+    "cancelled": ("已停止", "已保存完成的步骤。可从任务记录继续。", False),
+    "interrupted": ("程序在完成前退出", "可从任务记录继续。接续前会重新核对原版本和已落盘数据。", False),
+    "internal": ("操作未能完成", "请保留本机任务记录，按错误代码和失败步骤排查。", False),
+}
+
+
+class Fault(Exception):
+    def __init__(self, code, detail="", *, retry_after=None):
+        self.code = code if code in MESSAGES else "internal"
+        self.detail = str(detail)[:360]
+        self.retry_after = retry_after
+        self.retryable = MESSAGES[self.code][2]
+        super().__init__(MESSAGES[self.code][0])
+
+    def public(self, local=False):
+        title, action, _ = MESSAGES[self.code]
+        result = dict(code=self.code, title=title, action=action, retryable=self.retryable)
+        if local and self.detail:
+            result["detail"] = self.detail
+        if self.retry_after is not None:
+            result["retry_after_seconds"] = int(self.retry_after)
+        return result
+
+
+def http_error(status, retry_after=None):
+    if status in (401,403):
+        code = "network_access"
+    elif status in (404,410):
+        code = "not_found"
+    elif status == 429:
+        code = "rate_limited"
+    elif status in (408,500,502,503,504):
+        code = "temporarily_unavailable"
+    elif status in (412,416):
+        code = "source_changed"
+    else:
+        code = "source_invalid"
+    return Fault(code,"HTTP "+str(status),retry_after=retry_after)
+
+
+def classify(exc):
+    if isinstance(exc,Fault):
+        return exc
+    if isinstance(exc,urllib.error.HTTPError):
+        return http_error(exc.code)
+    if isinstance(exc,urllib.error.URLError):
+        return classify(exc.reason) if isinstance(exc.reason,Exception) else Fault("disconnected")
+    if isinstance(exc,ssl.SSLError):
+        return Fault("tls")
+    if isinstance(exc,(TimeoutError,socket.timeout)):
+        return Fault("network_timeout")
+    if isinstance(exc,(ConnectionError,socket.gaierror,EOFError,http.client.IncompleteRead)):
+        return Fault("disconnected")
+    if getattr(exc,"errno",None) in (errno.ENOSPC,getattr(errno,"EDQUOT",-1)) or getattr(exc,"winerror",None)==112:
+        return Fault("space")
+    if getattr(exc,"winerror",None) in (32,33):
+        return Fault("busy")
+    if isinstance(exc,FileNotFoundError):
+        return Fault("missing")
+    if isinstance(exc,PermissionError):
+        return Fault("permission")
+    if isinstance(exc,sqlite3.DatabaseError):
+        code=getattr(exc,"sqlite_errorcode",0)
+        if code in (sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED):
+            return Fault("busy")
+        if code==sqlite3.SQLITE_FULL:
+            return Fault("space")
+        return Fault("damaged_state")
+    if isinstance(exc,zipfile.BadZipFile):
+        return Fault("hash_mismatch")
+    if isinstance(exc,(ValueError,RuntimeError,OSError)):
+        message=str(exc)
+        for words, code in [(("空间不足","磁盘空间","工作空间"),"space"),
+                           (("MD5","摘要不","校验失败","校验未通过"),"hash_mismatch"),
+                           (("版本已","清单变化","版本发生"),"source_changed"),
+                           (("索引","分桶"),"bad_index")]:
+            if any(word in message for word in words):
+                return Fault(code, message)
+        return Fault("invalid_request" if isinstance(exc,ValueError) else "internal",message)
+    return Fault("internal",type(exc).__name__)
