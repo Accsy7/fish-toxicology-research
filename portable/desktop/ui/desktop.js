@@ -157,7 +157,7 @@ function library(){
     return `<li class="item"><span class="glyph small">${icon(symbol)}</span><div class="copy"><h3>${esc(labels[k])} ${badge(v?(partial?"部分接入":s?"示例":"已接入"):"未接入",v?(partial?"amber":"green"):"")}</h3>
       <p>${esc(v?v.label:blurb)}</p></div><div class="actions">${bs}</div></li>`
   }).join("");
-  return `${section(s?"示例库":"当前资料库",item.location,actions(s?btn("switch","切换资料库","secondary"):btn("open","打开目录","secondary","library","library"),s?btn("look","查询示例","primary","species","queries"):btn("audit","检查已有资料","primary","","shield"))}
+  return `${section(s?"示例库":"当前资料库",item.location,actions(s?btn("switch","切换资料库","secondary"):btn("open","打开目录","secondary","library","library"),s?btn("look","查询示例","primary","species","queries"):btn("audit","检查已有资料","primary","","shield")))}
     ${s?`<div class="notice">${icon("sample")}<span>仅用于体验。示例编号和结果不能用于研究或整库验收。</span>${btn("new","新建资料库","link")}</div>`:""}
     <div class="stats">
       <div>${icon("db")}<span>已接入组件</span><strong>${vs.filter(v=>v.component!=="archive").length} <small>/ ${s?2:7} 类</small></strong></div>
