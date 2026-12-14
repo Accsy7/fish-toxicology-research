@@ -1,0 +1,220 @@
+"""Exercise all shipped component parsers and readers with tiny synthetic inputs.
+
+Use the *installed* embedded runtime on a disposable Windows VM. The mock layer
+replaces the internet, not the file transfer, worker, SQL or application code.
+"""
+import contextlib
+import gzip
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+import zipfile
+
+if os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted" or os.environ.get("FISH_ISOLATED_LIBRARY_QA")!="1":
+    raise SystemExit("Disposable hosted test only")
+APP=Path(sys.executable).parents[3]
+sys.path.insert(0,str(APP))
+
+import assets_v2 as assets
+import current_pathways as pathways
+import current_synonyms as syn
+import public_ecotox as eco
+from components import current_pubchem_sdf as sdf, current_bioassay as bio
+from diagnostics import Fault
+from library_v2 import LibraryService, LEAF
+from queries_v2 import Queries
+from store_v2 import uid, pack
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def gz(text):
+    return gzip.compress(text.encode(),mtime=0)
+
+
+class MockSource:
+    def __init__(self):
+        self.data={}
+        self.calls=0
+
+    def open(self,url,headers,cancel):
+        cancel()
+        self.calls+=1
+        body=self.data[url]
+        start,stop=map(int,re.findall("[0-9]+",headers["Range"]))
+        stop=min(stop,len(body)-1)
+        reply=io.BytesIO(body[start:stop+1])
+        reply.status=206
+        reply.headers={"Content-Range":f"bytes {start}-{stop}/{len(body)}","ETag":'"sample"',
+                       "Content-Length":str(stop-start+1)}
+        return reply
+
+    def close(self,reply):
+        reply.close()
+
+
+class Adapters(unittest.TestCase):
+    def setUp(self):
+        t=tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"])
+        self.addCleanup(t.cleanup)
+        self.top=Path(t.name)
+        self.app=LibraryService(self.top/"profile")
+        self.addCleanup(self.app.close)
+        self.web=self.app.web=MockSource()
+        self.folder=self.top/"本机资料"
+        self.folder.mkdir()
+        self.key=self.app.connect("new",str(self.folder))["library"]
+        self.root=self.folder/LEAF
+        self.reader=Queries(self.app)
+
+    def wait(self,job,status="complete"):
+        until=time.monotonic()+85
+        while time.monotonic()<until:
+            info=self.app.store.get("job",job)
+            if info["status"] not in ("queued","running","cancelling"):
+                self.assertEqual(info["status"],status,info.get("error"))
+                return info
+            time.sleep(.1)
+        self.fail(self.app.failure or "Worker did not finish")
+
+    def build(self,kind,mod,plan):
+        with patch.object(mod,"inspect",return_value=plan):
+            self.wait(self.app.enqueue(self.key,kind,{},uid()))
+            n=self.web.calls
+            self.assertGreater(n,0)
+            self.wait(self.app.enqueue(self.key,kind,{},uid()))
+            self.assertEqual(self.web.calls,n,"Same generation downloaded a second time")
+
+    def query(self,kind,term):
+        return self.reader.query(self.key,dict(kind=kind,term=term))["rows"]
+
+    def test_ecotox(self):
+        name="ecotox_ascii_01_01_2025.zip"
+        values=dict(species_number="2",ecotox_group="Fish",latin_name="Species Test",chemical_name="Fixture",
+                    test_id="42",test_cas="101",cas_number="101",result_id="23",reference_number="3")
+        payload=io.BytesIO()
+        with zipfile.ZipFile(payload,"w") as z:
+            for table,filename,key in eco.TABLES:
+                columns=[key,*sorted(eco.REQUIRED[table])]
+                if table=="chemical":
+                    columns.append("dtxsid")
+                body="|".join(columns)+"\n"+"|".join(values.get(col,"test") for col in columns)+"\n"
+                z.writestr(name[:-4]+"/"+filename,body)
+        self.web.data[eco.INDEX+name]=payload.getvalue()
+        plan=dict(name=name,date="2025-01-01",url=eco.INDEX+name,estimated_bytes=len(payload.getvalue()),
+                  etag='"sample"',validator='"sample"',last_modified="")
+        self.build("ecotox",eco,plan)
+        self.assertEqual(self.query("ecotox","Fixture")[0]["species"],values["latin_name"])
+
+    def test_pubchem_projections_and_seek(self):
+        body=gz("4539\nFixture\nM  END\n> <PUBCHEM_COMPOUND_CID>\n4539\n\n"
+                "> <PUBCHEM_IUPAC_NAME>\nTest name\n\n> <PUBCHEM_MOLECULAR_FORMULA>\nC2H4\n\n$$$$\n")
+        name="Compound_000000001_000500000.sdf.gz"
+        self.web.data[sdf.BASE+name]=body
+        entries=[dict(name=name,md5=hashlib.md5(body).hexdigest())]
+        self.build("pubchem",sdf,dict(entries=entries,snapshot_id=sdf._identity(entries)))
+        self.assertEqual(self.query("pubchem","4539")[0]["formula"],"C2H4")
+        key=self.app.store.current(self.key,"pubchem")["id"]
+        rec=self.reader.sdf(self.key,dict(term="4539",generation=key))
+        self.assertEqual(rec,gzip.decompress(body))
+
+    def test_bioassay(self):
+        def table(header,values):
+            return gz("\t".join(header)+"\n"+"\t".join(values.get(x,"sample") for x in header)+"\n")
+        values={"CID":"4539","AID":"8","BioAssay Types":"In vitro"}
+        entries=[]
+        for name,data in zip(sdf.BIO_NAMES,[table(bio.ACTIVITY_FIELDS,values),table(bio.ASSAY_FIELDS,values),
+                                           gz("BioAssay AID\n12\n")]):
+            self.web.data[sdf.BIO_BASE+name]=data
+            entries.append(dict(name=name,md5=hashlib.md5(data).hexdigest(),bytes=len(data)))
+        self.build("bioassay",bio,dict(entries=entries,bytes=sum(r["bytes"] for r in entries),
+                                      snapshot_id=sdf._identity(entries)))
+        self.assertEqual(self.query("cid","4539")[0]["AID"],"8")
+        self.assertEqual(self.query("aid","8")[0]["CID"],"4539")
+
+    def test_pathways_and_goa(self):
+        ann="\t".join(["X","T","ABC","enables","GO:0000001","X:1","IEA","","F","Example","","protein",
+                       "taxon:7955","20250101","X","",""])
+        data={"directory":("ReactomePathways.txt",b"R-DRE-1\tOne\tDanio rerio\nR-DRE-2\tTwo\tDanio rerio\n"),
+              "hierarchy":("ReactomePathwaysRelation.txt",b"R-DRE-1\tR-DRE-2\n"),
+              "goa":("",gz("!gaf-version: 2.2\n"+ann+"\n"))}
+        inputs={}
+        for key,(name,body) in data.items():
+            url=pathways.GO_URL if key=="goa" else "https://download.reactome.org/97/"+name
+            self.web.data[url]=body
+            inputs[key]=dict(url=url,bytes=len(body),etag='"sample"',modified=None)
+        plan=dict(release="97",inputs=inputs,snapshot_id=assets.signature(inputs))
+        self.build("pathways",pathways,plan)
+        self.assertEqual(self.query("reactome","One")[0]["pathway_id"],"R-DRE-1")
+        self.assertEqual(self.query("hierarchy","R-DRE-1")[0]["child_id"],"R-DRE-2")
+        self.assertEqual(self.query("goa","ABC")[0]["go_id"],"GO:0000001")
+
+    def test_public_names(self):
+        # One synthetic row per bucket and a known key for a read-back query.
+        by_bucket={}
+        n=0
+        while len(by_bucket)<256:
+            value="fixture"+str(n)
+            by_bucket[hashlib.md5(value.encode()).hexdigest()[:2]]=value
+            n+=1
+        body=gz("4539\tNorfloxacin\n"+"".join("1\t"+v+"\n" for v in by_bucket.values()))
+        self.web.data[sdf.SYNONYM_URL]=body
+        self.build("names_online",syn,dict(bytes=len(body),md5=hashlib.md5(body).hexdigest()))
+        self.assertEqual(self.query("names","Norfloxacin")[0]["cid"],4539)
+
+    def test_private_checklists_without_private_inputs(self):
+        owner=self.top/"legacy"
+        kit=owner/"software/app"
+        (kit/"sources").mkdir(parents=True)
+        (kit/"recipient-materials").mkdir()
+        docs=[]
+        for i in range(66):
+            name="test-"+str(i)
+            data=b"%PDF-1.7\n"+name.encode()
+            (kit/"recipient-materials"/name).write_bytes(data)
+            docs.append(dict(kind="pdf",id=name,filename=name+".pdf",sha256=sha(data),bytes=len(data),paths=[]))
+        cat=pack(dict(objects=docs)).encode()
+        (kit/"sources/material_catalog.json").write_bytes(cat)
+        base=self.root/"base-data/data"
+        base.mkdir(parents=True)
+        db=base/"fish.sqlite3"
+        with contextlib.closing(sqlite3.connect(db)) as con:
+            con.execute("CREATE TABLE taxa(taxon_id,ncbi_taxid,scientific_name,common_name)")
+            con.execute("INSERT INTO taxa VALUES(512,1,?,?)",(assets.SCIENTIFIC,"fixture"))
+            con.commit()
+        entries=[]
+        for i in range(400):
+            p=db if not i else base/("obj-"+str(i))
+            if i:
+                p.write_bytes(str(i).encode())
+            entries.append([None,"data/"+p.name,None,["base"],p.stat().st_size,sha(p.read_bytes())])
+        manifest=gz(pack(entries))
+        (kit/"reader-files.json.gz").write_bytes(manifest)
+        with patch.multiple(assets,BASE_SIZE=db.stat().st_size,BASE_SHA=sha(db.read_bytes()),
+                            BASE_LIST=sha(manifest),DOC_LIST=sha(cat)):
+            result=self.app.connect("attach",str(self.root),str(owner))
+            self.wait(result["job"])
+            self.assertEqual(self.app.store.current(self.key,"base")["receipt"]["count"],400)
+            self.assertEqual(self.query("species","Oryzias")[0]["taxon_id"],512)
+            self.assertIsNone(self.app.store.current(self.key,"documents"))
+            self.wait(self.app.enqueue(self.key,"documents",{},uid()))
+            self.assertEqual(self.reader.document(self.key,"test-3"),b"%PDF-1.7\ntest-3")
+            self.assertEqual(len(self.app.state()["documents"]),66)
+            self.assertFalse(self.web.calls)
+            self.assertNotIn("test-",str(self.app.summary()))
+            self.assertTrue((kit/"recipient-materials/test-3").is_file())
+
+
+if __name__=="__main__":
+    unittest.main(verbosity=2)

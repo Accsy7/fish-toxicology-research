@@ -147,6 +147,9 @@ def main():
     untouched=LIBRARY/"自有文件.txt"
     untouched.write_bytes(b"preserved")
     install()
+    embedded=INSTALLED/"software/app/software/runtime/python/python.exe"
+    subprocess.run([embedded,"-I","-B","-X","utf8",HERE/"check_components.py"],timeout=300,check=True)
+    print("PASS: installed component parsers, indexes, queries, origin readback, repeat adoption")
     retained=INSTALLED/"custom-note.txt"
     retained.write_text("custom")
     with launch() as (host,api):
