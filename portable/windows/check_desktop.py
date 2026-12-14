@@ -266,7 +266,16 @@ def main():
     assert all(hashof(p)==sha for p,sha in after.items())
     print("PASS: silent uninstall removed registered program and retained source bytes, state, custom files")
     verify_rollback(key)
-    print("APPROVED_TESTED_BYTES",SETUP.name,hashof(SETUP))
+    digest=hashof(SETUP)
+    print("APPROVED_TESTED_BYTES",SETUP.name,digest)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf8") as report:
+            print("### Windows 桌面候选版",VERSION,file=report)
+            print("\n已检查的安装包为",SETUP.name,"，共",SETUP.stat().st_size,"字节。",file=report)
+            print("\nSHA-256 `"+digest+"`\n",file=report)
+            print("- 当前账户安装、同版修复、托盘启动、异常恢复、静默卸载及保留资料均通过。",file=report)
+            print("- 同结构的模拟旧版可并存、回退。安装后的浏览器操作及组件读取使用合成资料。",file=report)
+            print("- 未签名。尚需接收机验收、实际规模验证及独立发布复核。",file=report)
 
 
 if __name__=="__main__":
