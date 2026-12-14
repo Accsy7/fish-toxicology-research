@@ -266,3 +266,32 @@ class Downloads(unittest.TestCase):
         self.assertGreater(measured[1]["peak"],1)
         self.assertLessEqual(measured[1]["peak"],4)
         print("LOOPBACK_METRICS "+json.dumps(dict(bytes=len(PAYLOAD),server_delay_ms=45,runs=measured)))
+
+    def test_production_size_blocks_integrity_and_elapsed(self):
+        from unittest.mock import patch
+        # Use the actual block size. Do not make a timing ratio a pass criterion.
+        payload=bytes(range(256))*(48*4096)+b"tail"
+        expected=hashlib.sha256(payload).hexdigest()
+        self.net.delay=.045
+        runs=[]
+        with patch.object(sys.modules[__name__],"PAYLOAD",payload):
+            for limit in (1,4):
+                destination=self.root/("larger-"+str(limit))
+                self.net.count.clear()
+                self.net.peak=0
+                obj=transport.Transfer(self.store,self.lib,self.root,self.net,lambda:None,
+                        lambda *a,**k:None,lambda *a:None,workers=limit,floor=0)
+                start=time.perf_counter()
+                out,got=obj.fetch(destination,[SOURCE],sha256=expected)
+                duration=round(time.perf_counter()-start,4)
+                calls=sum(self.net.count.values())
+                self.assertEqual(calls,1+(len(payload)-256*1024+obj.block-1)//obj.block)
+                self.assertEqual(got,expected)
+                self.assertEqual(out.stat().st_size,len(payload))
+                self.assertGreater(self.net.peak,0 if limit==1 else 1)
+                self.assertLessEqual(self.net.peak,limit)
+                # The second request should use verified local bytes without HTTP.
+                self.assertEqual(obj.fetch(destination,[SOURCE],sha256=expected)[1],expected)
+                self.assertEqual(sum(self.net.count.values()),calls)
+                runs.append(dict(limit=limit,peak=self.net.peak,requests=calls,repeat_requests=0,seconds=duration))
+        print("BLOCK_METRICS "+json.dumps(dict(bytes=len(payload),block=obj.block,server_delay_ms=45,runs=runs)))

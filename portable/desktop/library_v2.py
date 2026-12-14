@@ -318,6 +318,7 @@ class LibraryService:
         self.stopping=threading.Event()
         self.wake=threading.Event()
         self.control=threading.RLock()
+        self.probing=threading.Lock()
         self.active=None
         self.failure=None
         self.worker=threading.Thread(target=self._loop,daemon=True,name="Desktop2")
@@ -428,6 +429,28 @@ class LibraryService:
             raise Fault("invalid_request")
         with self.store.connection(write=True) as con:
             con.execute("INSERT OR REPLACE INTO settings VALUES('connections',?)",(str(limit),))
+
+    def estimate(self,key,kind):
+        if not key or key!=self.store.selected() or kind not in PUBLIC:
+            raise Fault("invalid_request")
+        item=self.store.get("library",key)
+        if item["mode"]=="example":
+            raise Fault("invalid_request")
+        scoped(self,item)
+        if not self.probing.acquire(blocking=False):
+            raise Fault("busy","正在读取一份公开清单，请稍后再查。")
+        try:
+            def cancel():
+                if self.stopping.is_set():
+                    raise Fault("interrupted")
+                if key!=self.store.selected():
+                    raise Fault("version_conflict")
+            result=sources.estimate(kind,cancel)
+            cancel()
+            result["free"]=shutil.disk_usage(scoped(self,item)).free
+            return result
+        finally:
+            self.probing.release()
 
     def enqueue(self,key,kind,args,request_id):
         if self.failure:

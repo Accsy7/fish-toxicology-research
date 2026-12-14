@@ -40,6 +40,23 @@ async function main(){
     await click("connect","new");
     await visible("当前资料库");
     await screenshot("library");
+    // Stub this single API only. A browser regression check never contacts a publisher.
+    let estimateCalls=0;
+    await page.route(base+"/api/estimate",async route=>{
+      estimateCalls++;
+      assert.equal(route.request().postDataJSON().kind,"pubchem");
+      await route.fulfill({json:{files:100,bytes:100*2**30,budget:115*2**30,
+                               free:30*2**30,rounded:true,indexes_extra:true}});
+    });
+    await click("source","pubchem");
+    await visible("联网估算空间");
+    assert.equal(estimateCalls,0);
+    await click("estimate","pubchem");
+    await page.locator("#estimate .amber").waitFor();
+    assert.match(await page.locator("#estimate").innerText(),/85\.0 GiB/);
+    assert.equal(estimateCalls,1);
+    await screenshot("estimate");
+    await click("close");
     await click("audit");
     await visible("已检查 · 有待处理项");
     await screenshot("tasks");

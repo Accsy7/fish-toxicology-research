@@ -111,6 +111,28 @@ class Adapters(unittest.TestCase):
         self.wait(result["job"])
         self.reader=Queries(self.app)
 
+    def test_estimation_is_explicit_and_does_not_create_jobs_or_downloads(self):
+        gib=1024**3
+        cases=[
+            ("pubchem",sdf,"preview",dict(estimated_bytes=9*gib,files=12),24*gib),
+            ("names_online",syn,"inspect",dict(bytes=3*gib,files=1),36*gib),
+            ("bioassay",bio,"inspect",dict(bytes=2*gib,files=3),27*gib),
+            ("pathways",pathways,"inspect",dict(estimated_bytes=3*1024**2,files=3),16*gib),
+            ("ecotox",eco,"inspect",dict(estimated_bytes=gib),25*gib)]
+        initial=list(self.root.rglob("*"))
+        for kind,mod,method,estimate,budget in cases:
+            with patch.object(mod,method,return_value=estimate) as endpoints:
+                item=self.app.estimate(self.key,kind)
+                endpoints.assert_called_once()
+                self.assertEqual(item["budget"],budget)
+                self.assertEqual(item["indexes_extra"],kind=="pubchem")
+                self.assertGreater(item["free"],0)
+        self.assertFalse(self.web.calls)
+        self.assertEqual(self.app.state()["jobs"]["total"],0)
+        self.assertEqual(list(self.root.rglob("*")),initial)
+        with self.assertRaises(Fault):
+            self.app.estimate(self.key,"archive")
+
     def test_ecotox(self):
         name="ecotox_ascii_01_01_2025.zip"
         values=dict(species_number="2",ecotox_group="Fish",latin_name="Species Test",chemical_name="Fixture",
@@ -246,6 +268,28 @@ class Adapters(unittest.TestCase):
         self.assertEqual(self.query("names","Norfloxacin")[0]["cid"],4539)
         self.fresh_profile()
         self.assertEqual(self.query("names","Norfloxacin")[0]["cid"],4539)
+
+    def test_generated_names_cache_readback_and_scale(self):
+        # Generated rows only. This is a bounded baseline for future changes.
+        size=250000
+        source=self.top/"generated.gz"
+        with gzip.open(source,"wt",encoding="utf8",compresslevel=1) as f:
+            for n in range(1,size+1):
+                f.write(f"{n}\tItem{n}\n")
+        start=time.perf_counter()
+        self.wait(self.app.enqueue(self.key,"names_local",dict(path=str(source)),uid()))
+        built=round(time.perf_counter()-start,3)
+        args=dict(kind="names",term="ITEM213467")
+        before=self.reader.query(self.key,args)
+        after=self.reader.query(self.key,args)
+        self.assertEqual(before["rows"][0]["cid"],213467)
+        self.assertEqual(before["rows"],after["rows"])
+        self.assertFalse(before["cached"])
+        self.assertTrue(after["cached"])
+        self.reader.reset()
+        self.assertFalse(self.reader.query(self.key,args)["cached"])
+        print("NAMES_METRICS "+json.dumps(dict(rows=size,build_seconds=built,
+              first_ms=before["elapsed_ms"],repeat_ms=after["elapsed_ms"])),flush=True)
 
     def test_private_checklists_without_private_inputs(self):
         owner=self.top/"legacy"

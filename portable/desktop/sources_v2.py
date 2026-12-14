@@ -12,6 +12,28 @@ from store_v2 import atomic, pack, read_object, safe
 from transport import allowed, digests, GIB, check_room
 
 
+def estimate(kind,cancel):
+    """Optional fresh-install estimate. No transfer, snapshot, or task is created."""
+    import current_pathways as paths
+    import current_synonyms as synonyms
+    import public_ecotox as eco
+    from components import current_pubchem_sdf as sdf, current_bioassay as bio
+    inspectors={"pubchem":sdf.preview,"bioassay":bio.inspect,"pathways":paths.inspect,
+                "ecotox":eco.inspect,"names_online":synonyms.inspect}
+    if kind not in inspectors:
+        raise Fault("invalid_request")
+    info=inspectors[kind](cancel)
+    size=int(info.get("estimated_bytes") or info["bytes"])
+    if not 0<size<2**55:
+        raise Fault("source_invalid")
+    # Follow the installers' free-space checks. For SDF the listing is rounded,
+    # and building/retaining projections and locators needs additional space.
+    work={"names_online":size*7,"bioassay":size*6,"ecotox":size*10,
+          "pathways":GIB,"pubchem":size}[kind]
+    return dict(bytes=size,files=int(info.get("files",1)),budget=work+15*GIB,
+                indexes_extra=kind=="pubchem",rounded=kind=="pubchem")
+
+
 def archive(ctx):
     sha=ctx.args.get("sha256","").lower().strip()
     urls=ctx.args.get("urls")

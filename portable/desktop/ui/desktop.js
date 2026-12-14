@@ -80,7 +80,10 @@ function failure(e){
 function go(next){
   if(modal.open)modal.close();
   if(!views[next])return;
-  if(view!==next){offset=0;queryResult=null;window.scrollTo(0,0)}
+  if(view!==next){
+    offset=0;queryResult=null;window.scrollTo(0,0);
+    clearTimeout(toastTimer);$("#toast").hidden=true;
+  }
   view=next;renderKey="";refresh();
 }
 function file(blob,name){
@@ -185,15 +188,21 @@ function taskRow(j){
       ${p.connections?`<span>${esc(p.connections)} 个连接</span>`:""}${p.wait?`<span>等待 ${esc(p.wait)} 秒</span>`:""}</div>`;
   const retry=["cancelled","interrupted","failed","blocked"].includes(j.status);
   const issues=ok&&j.kind==="audit"&&(r.issues||r.checked?.some(c=>c.error||c.partial||c.pending));
-  const checks=r.checked?.map(c=>`<li><b>${esc(labels[c.component])}</b><span>${esc(c.label||c.error?.title)}${c.error?` · ${esc(c.error.detail||c.error.action)}`:""}</span></li>`).join("");
+  const actionFor=c=>{
+    if(c.error?.code!=="missing"||c.error.detail)return c.error?.action;
+    const help={names:"可从资料库页导入原件或获取公开版。",documents:"请确认旧版软件目录中的资料清单。",ecotox:"可从资料库页获取，或导入获准的日期归档。"};
+    return help[c.component]||"已有文件请确认资料盘和版本目录，也可以按需获取。";
+  };
+  const checks=r.checked?.map(c=>`<li><b>${esc(labels[c.component])}</b><span>${esc(c.label||c.error?.title)}${c.error?` · ${esc(c.error.detail||actionFor(c))}`:""}</span></li>`).join("");
   return `<article class="panel task">
     <div class="group"><h3>${esc(jobs[j.kind]||j.kind)} ${badge(issues?"已检查 · 有待处理项":states[j.status],issues?"amber":ok?"green":b?"blue":"amber")}</h3><small>${stamp(j.updated)}</small></div>
-    <p>${esc(r.message||j.stage)}</p>${extra}
+    ${j.error&&j.status!=="cancelled"?"":`<p>${esc(r.message||j.stage)}</p>`}${extra}
     ${b?`<progress aria-label="完成进度" max="100" ${percent!=null?`value="${percent}"`:""}></progress>`:""}
     ${j.error&&j.status!=="cancelled"?detail(j.error):""}
     ${checks?`<ul class="checks">${checks}</ul>`:""}
     <div class="task-footer"><small>${esc(j.id.slice(0,8))} ${j.parent_id?" · 接续任务":""}</small>
     ${actions(btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
+        issues&&!sample()?btn("goto","前往资料库","secondary","library"):"",
         retry?btn("retry","继续任务","secondary",j.id,"right"):"")}</div>
     </article>`
 }
@@ -328,6 +337,10 @@ async function refresh(){
     const data=await api("state",{offset});
     if(ticket!==serial||stopped)return;
     if(state?.library!==data.library){
+      if(state&&modal.open){
+        modal.close();
+        message("资料库已切换，请核对目录后再操作。");
+      }
       queryResult=null;
       if(offset){offset=0;return refresh()}
     }
@@ -392,9 +405,10 @@ function consent(kind){
     bioassay:"连接 NCBI，下载官方测定目录、活动表和撤销清单，并在本机建立索引。"};
   const online=!["base","documents"].includes(kind);
   show(jobs[kind],`<p>${copy[kind]}</p><p class="path">${esc(current().location)}</p>
-    ${online?`<p>当前可用 ${bytes(state.space?.free)}。下载保留 15 GiB 运行空间。请在具备使用权限时继续。</p>`:""}
+    ${online?`<p>当前可用 ${bytes(state.space?.free)}。下载保留 15 GiB 运行空间。请在具备使用权限时继续。</p>
+      <div id="estimate" aria-live="polite"><p class="muted">估算时只联网读取官方目录、版本或文件头，不启动下载任务。</p></div>`:""}
     ${!online&&!state.owner?`<div class="notice amber">未选择旧版软件目录。可通过「接入已有资料库」补充配套清单。</div>`:""}`,
-    btn("close","取消")+btn("confirm-task",online?"开始获取":"开始核对","primary",kind))
+    btn("close","取消")+(online?btn("estimate","联网估算空间","secondary",kind):"")+btn("confirm-task",online?"开始获取":"开始核对","primary",kind))
 }
 async function action(b){
   const a=b.dataset.act,id=b.dataset.id||"";
@@ -424,6 +438,25 @@ async function action(b){
     offset=0;go(a==="select-tasks"?"tasks":"library");return;
   }
   if(a==="source"){consent(id);return}
+  if(a==="estimate"){
+    const target=$("#estimate"),key=state.library;
+    const confirm=$('[data-act="confirm-task"]',modal);
+    confirm.disabled=true;
+    target.textContent="正在读取来源清单…";
+    try{
+      const p=await api("estimate",{kind:id});
+      if(!target.isConnected||!modal.open||key!==state.library)return;
+      const need=p.budget-p.free;
+      target.innerHTML=`<p>公开原件共 ${nfmt(p.files)} 份，${p.rounded?"约 ":""}${bytes(p.bytes)}。</p>
+        <p>按新库估算，${p.indexes_extra?"仅原件与运行余量约需":"含建库和运行余量约需"} ${bytes(p.budget)}。
+        ${p.indexes_extra?"还要另外准备索引和临时空间。":""}</p>
+        ${need>0?`<p class="notice amber">按此估算，当前空间还差 ${bytes(need)}。</p>`:""}
+        <p class="muted">现有文件复用可能减少用量，实际占用随版本与索引变化。开始任务时会重新核对。</p>`;
+    }catch(error){
+      if(target.isConnected&&modal.open&&key===state.library)target.innerHTML=detail(error);
+    }finally{confirm.disabled=false}
+    return;
+  }
   if(a==="confirm-task"){await task(id);return}
   if(a==="audit"){await task("audit");return}
   if(a==="import-epa"){

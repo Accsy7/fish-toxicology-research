@@ -112,6 +112,8 @@ def api(s,action,data):
         raise Fault("version_conflict","请重新选择当前资料库。")
     if action=="cancel":
         return dict(status=app.cancel(data["job"],key))
+    if action=="estimate":
+        return app.estimate(key,data["kind"])
     if action=="task":
         return dict(job=app.enqueue(key,data["kind"],data.get("args",{}),data["request_id"]))
     if action=="retry":
