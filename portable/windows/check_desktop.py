@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -86,8 +87,8 @@ def denied(host,path,headers=None):
 
 
 @contextlib.contextmanager
-def launch():
-    proc=subprocess.Popen([APP,"--headless","--port","18144"],stdin=subprocess.DEVNULL)
+def launch(exe=APP):
+    proc=subprocess.Popen([exe,"--headless","--port","18144"],stdin=subprocess.DEVNULL)
     try:
         until=time.monotonic()+65
         while time.monotonic()<until:
@@ -116,7 +117,7 @@ def launch():
     finally:
         if proc.poll() is None:
             try:
-                subprocess.run([APP,"--headless","--quit"],check=True,timeout=28)
+                subprocess.run([exe,"--headless","--quit"],check=True,timeout=28)
                 assert proc.wait(timeout=5)==0
                 final=json.loads(SESSION.read_text("utf-8-sig"))
                 assert final["status"]=="stopped" and not final["token"]
@@ -140,13 +141,65 @@ def uninstall():
         raise AssertionError("Stale uninstall registration")
 
 
+SIMULATED="2.0.0-qa-prior"
+PRIOR=INSTALLED.parent/SIMULATED
+OLDER=PRIOR/"FishToxicology.exe"
+
+
+def install_fixture_release():
+    # A different version identity, same schema. Never publish this fixture.
+    # This tests side-by-side installation and fallback, not a version in the
+    # field or a database schema migration from a user's machine.
+    assert not PRIOR.exists()
+    staging=WORK/"simulated-previous"
+    staging.mkdir()
+    product=staging/"app"
+    shutil.copytree(WORK/"product",product)
+    store=product/"software/app/store_v2.py"
+    old=store.read_text("utf8")
+    source=old.replace('VERSION = "'+VERSION+'"','VERSION = "'+SIMULATED+'"')
+    assert old!=source
+    store.write_text(source,"utf8")
+    stamp=staging/"BuildVersion.cs"
+    stamp.write_text('internal static class BuildVersion {public const string Value="'+SIMULATED+'";}',"ascii")
+    compiler=Path(os.environ["SystemRoot"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+    subprocess.run([compiler,"/nologo","/target:winexe","/codepage:65001","/out:"+str(product/"Uninstall.exe"),
+                    HERE/"DesktopRemoval.cs",stamp],check=True)
+    previous={**MANIFEST,"version":SIMULATED,"commit":"disposable simulation",
+              "files":[dict(path=row["path"],bytes=(product/row["path"]).stat().st_size,
+                            sha256=hashof(product/row["path"])) for row in MANIFEST["files"]]}
+    (product/"distribution.json").write_text(json.dumps(previous),"utf8")
+    compiler=Path(os.environ["ProgramFiles(x86)"])/"Inno Setup 6/ISCC.exe"
+    subprocess.run([compiler,"/Qp","/DBuildVersion="+SIMULATED,"/DBuildRoot="+str(product),
+                    "/DBuildOutput="+str(staging),WORK/"setup.iss"],check=True,timeout=90)
+    setup=next(staging.glob("FishToxicology-Setup-*.exe"))
+    subprocess.run([setup,"/VERYSILENT","/SUPPRESSMSGBOXES","/SP-","/NORESTART"],timeout=100,check=True)
+    subprocess.run([PRIOR/"Uninstall.exe","--check-registration"],timeout=20,check=True)
+    with launch(OLDER) as (_,api):
+        assert api("state")["version"]==SIMULATED
+        api("configure",connections=3)
+
+
+def verify_rollback(key):
+    with launch(OLDER) as (_,api):
+        state=api("state")
+        assert state["version"]==SIMULATED and state["library"]==key
+        assert api("acceptance",library=key)["passed"]
+    subprocess.run([PRIOR/"maintenance/unins000.exe","/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"],
+                   timeout=90,check=True)
+    assert not OLDER.exists()
+    print("PASS: simulated same-schema side-by-side upgrade, previous launcher retained and usable after rollback")
+
+
 def main():
     assert not INSTALLED.exists() and not STATE.exists()
     LIBRARY.mkdir()
     VENUE.mkdir()
     untouched=LIBRARY/"自有文件.txt"
     untouched.write_bytes(b"preserved")
+    install_fixture_release()
     install()
+    assert OLDER.is_file()
     embedded=INSTALLED/"software/app/software/runtime/python/python.exe"
     subprocess.run([embedded,"-I","-B","-X","utf8",HERE/"check_components.py"],timeout=300,check=True)
     print("PASS: installed component parsers, indexes, queries, origin readback, repeat adoption")
@@ -155,6 +208,9 @@ def main():
     with launch() as (host,api):
         state=api("state")
         assert state["libraries"]==[] and state["jobs"]["total"]==0
+        assert state["connections"]==3 and state["version"]==VERSION
+        duplicate=subprocess.run([OLDER,"--headless"],timeout=12)
+        assert duplicate.returncode==2 and api("state")["version"]==VERSION
         subprocess.run(["node",str(HERE/"desktop.cjs"),host,str(LIBRARY),str(VENUE)],
                        check=True,timeout=155)
         state=api("state")
@@ -196,6 +252,7 @@ def main():
     uninstall()
     assert all(hashof(p)==sha for p,sha in after.items())
     print("PASS: silent uninstall removed registered program and retained source bytes, state, custom files")
+    verify_rollback(key)
     print("APPROVED_TESTED_BYTES",SETUP.name,hashof(SETUP))
 
 

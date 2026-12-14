@@ -1,5 +1,7 @@
 """Bounded, stable error codes. Raw exceptions never go in shareable receipts."""
 import errno
+import gzip
+import zlib
 import http.client
 import socket
 import sqlite3
@@ -28,6 +30,8 @@ MESSAGES = {
     "version_conflict": ("当前版本已改变", "刷新后重新选择。当前接入与旧版本均已保留。", False),
     "locked": ("资料库正在处理其他任务", "等当前任务结束或停止后再继续。", False),
     "damaged_state": ("管理数据库未通过检查", "保留现有资料和管理文件，使用最近一次备份恢复。", False),
+    "data_schema": ("来源字段或格式发生变化", "核对发布说明和数据版本。请保留原件，在读取器支持该格式后再建库。", False),
+    "memory": ("可用内存不足", "关闭占用内存较多的程序，再继续任务。已经接入的版本会保留。", False),
     "bad_index": ("索引无法回读", "用已核对的原件建立新索引，原索引会保留。", False),
     "no_library": ("尚未接入资料库", "请选择带有原资料的文件夹，或创建空资料库。", False),
     "unsupported": ("此来源暂不支持自动恢复", "请使用本人获准的原件和对应版本清单。", False),
@@ -77,13 +81,18 @@ def classify(exc):
     if isinstance(exc,Fault):
         return exc
     if isinstance(exc,urllib.error.HTTPError):
-        return http_error(exc.code)
+        retry=exc.headers.get("Retry-After","") if exc.headers else ""
+        return http_error(exc.code,int(retry) if retry.isdigit() and len(retry)<10 else None)
     if isinstance(exc,urllib.error.URLError):
         return classify(exc.reason) if isinstance(exc.reason,Exception) else Fault("disconnected")
     if isinstance(exc,ssl.SSLError):
         return Fault("tls")
     if isinstance(exc,(TimeoutError,socket.timeout)):
         return Fault("network_timeout")
+    if isinstance(exc,(gzip.BadGzipFile,zipfile.BadZipFile,zlib.error)):
+        return Fault("hash_mismatch","压缩文件损坏或格式不匹配。")
+    if isinstance(exc,MemoryError):
+        return Fault("memory")
     if isinstance(exc,(ConnectionError,socket.gaierror,EOFError,http.client.IncompleteRead)):
         return Fault("disconnected")
     if getattr(exc,"errno",None) in (errno.ENOSPC,getattr(errno,"EDQUOT",-1)) or getattr(exc,"winerror",None)==112:
@@ -101,13 +110,13 @@ def classify(exc):
         if code==sqlite3.SQLITE_FULL:
             return Fault("space")
         return Fault("damaged_state")
-    if isinstance(exc,zipfile.BadZipFile):
-        return Fault("hash_mismatch")
     if isinstance(exc,(ValueError,RuntimeError,OSError)):
         message=str(exc)
-        for words, code in [(("空间不足","磁盘空间","工作空间"),"space"),
+        for words, code in [(("空间不足","磁盘空间","工作空间","磁盘运行余量","No space left","disk full"),"space"),
+                           (("Out of Memory","OutOfMemory","内存不足"),"memory"),
+                           (("表头","字段","格式不符","字段变化","GAF requires","Missing column","Invalid Input Error"),"data_schema"),
                            (("MD5","摘要不","校验失败","校验未通过"),"hash_mismatch"),
-                           (("版本已","清单变化","版本发生"),"source_changed"),
+                           (("版本已","清单变化","版本发生","期间更新","期间 PubChem 正在更新","原料发生变化"),"source_changed"),
                            (("索引","分桶"),"bad_index")]:
             if any(word in message for word in words):
                 return Fault(code, message)
