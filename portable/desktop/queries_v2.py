@@ -1,0 +1,370 @@
+"""Version-bound, read-only page queries and independently readable exports."""
+from collections import OrderedDict
+from contextlib import closing
+import csv
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import tempfile
+import threading
+import time
+
+import current_synonyms as syn
+import public_ecotox
+import current_pathways
+import current_sdf_reader as sdf
+from components import current_bioassay as bio
+from software.toolkit.tools.export_jobs import ExportJobs, native, safe_cell
+
+from assets_v2 import member, relative, signature, SCIENTIFIC, LEDGER
+from diagnostics import Fault, classify
+from library_v2 import scoped
+from store_v2 import identity, pack, read_object, safe
+from transport import check_room, MIB
+
+KINDS={"species":"base","names":"names","ecotox":"ecotox","pubchem":"pubchem","aid":"bioassay",
+       "cid":"bioassay","reactome":"pathways","hierarchy":"pathways","goa":"pathways"}
+MAX_PAGE=200
+
+
+def rdonly(path):
+    db=sqlite3.connect(path.as_uri()+"?mode=ro&immutable=1",uri=True)
+    db.row_factory=sqlite3.Row
+    db.execute("PRAGMA trusted_schema=OFF")
+    db.execute("PRAGMA query_only=ON")
+    db.execute("PRAGMA temp_store=MEMORY")
+    return db
+
+
+def integer(term):
+    if not re.fullmatch("[1-9][0-9]{0,11}",term):
+        raise Fault("invalid_request","请输入正整数编号。")
+    return int(term)
+
+
+def parse_args(args):
+    kind=args.get("kind")
+    term=args.get("term","")
+    limit=args.get("limit",25)
+    offset=args.get("offset",0)
+    if (kind not in KINDS or not isinstance(term,str) or len(term)>512 or "\x00" in term
+            or type(limit) is not int or not 1<=limit<=MAX_PAGE or type(offset) is not int or not 0<=offset<=10**8):
+        raise Fault("invalid_request")
+    term=term.strip()
+    if kind=="names" and not term:
+        raise Fault("invalid_request","请输入需要精确匹配的名称。")
+    return kind,term,limit,offset
+
+
+class Pin:
+    """Validate only files read by the requested partition, including cache hits."""
+    def __init__(self,service,key,component,expected):
+        self.service=service
+        self.store=service.store
+        self.key=key
+        self.component=component
+        self.root=scoped(service,self.store.get("library",key))
+        self.g=self.store.current(key,component)
+        if not self.g:
+            raise Fault("missing","请先在「资料库」中接入对应组件。")
+        if expected is not None and expected!=self.g["id"]:
+            raise Fault("version_conflict")
+        self.data=self.g["receipt"]
+        if signature([component,self.data])!=self.g["revision"]:
+            raise Fault("damaged_state")
+        self.seen={}
+
+    def file(self,path):
+        path=safe(path,file=True)
+        rel=relative(self.root,path)
+        sha=self.data["files"].get(rel)
+        stamp=identity(path)
+        if not sha or self.store.hash(path)!=sha or stamp!=identity(path):
+            raise Fault("hash_mismatch",path.name)
+        self.seen[path]=stamp
+        return path
+
+    def get(self,key):
+        return self.file(member(self.root,self.data[key]))
+
+    def ensure(self):
+        for path,stamp in self.seen.items():
+            if identity(path)!=stamp:
+                raise Fault("source_changed",path.name)
+        now=self.store.current(self.key,self.component)
+        if self.key!=self.store.selected() or not now or now["id"]!=self.g["id"]:
+            raise Fault("version_conflict")
+
+
+def species(pin,term,limit,offset):
+    with closing(rdonly(pin.get("database"))) as db:
+        sql="""SELECT taxon_id,ncbi_taxid,scientific_name,common_name FROM taxa
+          WHERE instr(lower(scientific_name),lower(?)) OR instr(lower(common_name),lower(?))
+          OR CAST(ncbi_taxid AS TEXT)=? OR CAST(taxon_id AS TEXT)=?
+          ORDER BY scientific_name,taxon_id LIMIT ? OFFSET ?"""
+        return [dict(row) for row in db.execute(sql,(term,term,term,term,limit,offset))]
+
+
+def pathway(pin,kind,term,limit,offset):
+    folder=member(pin.root,pin.data["folder"])
+    db_path=pin.file(folder/("goa/data.sqlite3" if kind=="goa" else "reactome/component.sqlite3"))
+    sql,values=current_pathways._query(kind,term)
+    with closing(rdonly(db_path)) as db:
+        return [dict(row) for row in db.execute(sql+" LIMIT ? OFFSET ?",(*values,limit,offset))]
+
+
+def activity(pin,kind,value,limit,offset):
+    import duckdb
+    info=pin.get("proof")
+    data=read_object(info,64*1024**2)
+    base="activities/" if kind=="aid" else f"activities/cid_bucket={value%bio.BUCKETS}/"
+    names=[k for k in data["indexes"] if k.startswith(base)]
+    if not names:
+        names=[next(k for k in data["indexes"] if k.startswith("activities/"))]
+    for rel in names+["assays.parquet","revoked.parquet"]:
+        p=pin.file(member(info.parent,rel))
+        data["indexes"][rel]["identity"]=bio.identity(p)
+    with duckdb.connect(config={"threads":2,"memory_limit":"512MB","autoinstall_known_extensions":False,
+                                "autoload_known_extensions":False,"temp_directory":""}) as db:
+        cursor=bio.query(db,info.parent,data,kind,value,offset,limit)
+        fields=[d[0] for d in cursor.description]
+        return [dict(zip(fields,row)) for row in cursor.fetchall()]
+
+
+def molecule(pin,cid,raw=False):
+    d=member(pin.root,pin.data["folder"])
+    for stem in pin.data["bands"]:
+        start,end=map(int,sdf.STEM.fullmatch(stem).groups())
+        if start<=cid<=end:
+            break
+    else:
+        return None
+    items={}
+    for kind in (("raw","locator","gzidx") if raw else ("projection","raw")):
+        path=sdf.member(d,stem,kind)
+        digest=pin.data["files"][relative(pin.root,path)]
+        if not raw and kind=="raw":
+            items[kind]=dict(sha256=digest)
+        else:
+            items[kind]=dict(sha256=digest,identity=sdf.stamp(pin.file(path)))
+    conf=dict(schema=1,snapshot=d.name,root=str(d),shards={stem:items})
+    return sdf.read_entry(conf,cid,raw)
+
+
+def match_names(pin,term,limit,offset):
+    bp=pin.get("binding")
+    pin.file(bp.parent/LEDGER)
+    bucket=hashlib.md5(term.lower().encode()).hexdigest()[:2]
+    prefix=relative(pin.root,bp.parent/"index"/("bucket="+bucket))+"/"
+    for rel in pin.data["files"]:
+        if rel.startswith(prefix):
+            pin.file(member(pin.root,rel))
+    answer=syn.invoke(bp,"query",dict(term=term,limit=limit,offset=offset),interpreter=sys.executable)
+    return answer["matches"],answer["total_matching_derived_rows"]
+
+
+def _execute(pin,kind,term,limit,offset):
+    total=None
+    if kind=="species":
+        rows=species(pin,term,limit+1,offset)
+    elif kind=="names":
+        rows,total=match_names(pin,term,limit,offset)
+    elif kind in ("goa","reactome","hierarchy"):
+        rows=pathway(pin,kind,term,limit+1,offset)
+    elif kind=="ecotox":
+        answer=public_ecotox.search(pin.get("database"),term,offset=offset,limit=limit)
+        rows,total=answer["items"],answer["total"]
+    elif kind=="pubchem":
+        item=molecule(pin,integer(term))
+        rows=[item] if item and not offset else []
+        total=int(bool(item))
+    else:
+        rows=activity(pin,kind,integer(term),limit+1,offset)
+    more=len(rows)>limit if total is None else offset+len(rows)<total
+    if total is None and not more and (rows or not offset):
+        total=offset+len(rows)
+    return dict(kind=kind,term=term,rows=rows[:limit],total=total,offset=offset,has_more=more,
+                limit=limit,generation=pin.g["id"],version=pin.g["revision"][:12],
+                example=bool(pin.data.get("example")))
+
+
+class PageWriter(ExportJobs):
+    """Reuse the shipped SQL/XLSX writers without a second task database."""
+    def __init__(self,folder,page):
+        self.root=native(folder)
+        self.page=page
+        self.reserve=lambda n:dict(used_upper_bytes=0,limit_bytes=128*MIB,peak_headroom_factor=2)
+
+    def _rows(self,job):
+        for r in self.page["rows"]:
+            row={**r,"_version":self.page["version"],"_example":self.page["example"]}
+            yield self.page["kind"],row
+            job["records"]+=1
+
+    def render(self,fmt):
+        job=dict(format=fmt,records=0)
+        path=self.root/("records."+fmt)
+        if fmt=="csv":
+            stream=io.StringIO(newline="")
+            rows=[r for kind,r in self._rows(job)]
+            fields=list(dict.fromkeys(k for row in rows for k in row))
+            writer=csv.DictWriter(stream,fields,lineterminator="\r\n")
+            writer.writeheader()
+            for row in rows:
+                writer.writerow({k:protect(v) for k,v in row.items()})
+            data=stream.getvalue().encode("utf-8-sig")
+            if len(list(csv.DictReader(io.StringIO(data.decode("utf-8-sig")))))!=len(rows):
+                raise Fault("export")
+            return data
+        if fmt not in ("sql","xlsx"):
+            raise Fault("invalid_request")
+        getattr(self,"_write_"+fmt)(job,path)
+        self._verify(job,path)
+        if job["records"]!=len(self.page["rows"]) or path.stat().st_size>64*MIB:
+            raise Fault("export")
+        return path.read_bytes()
+
+
+def protect(value):
+    if isinstance(value,str) and (value.lstrip().startswith(("=","+","-","@")) or
+                                  value.startswith(("\t","\r","\n"))):
+        return "'"+value
+    return safe_cell(value)
+
+
+def readback(data,fmt):
+    if fmt=="sql":
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(data.decode())
+            return [json.loads(r[0]) for r in db.execute("SELECT record_json FROM catalog_records")]
+    if fmt=="xlsx":
+        from openpyxl import load_workbook
+        book=load_workbook(io.BytesIO(data),read_only=True)
+        try:
+            return [json.loads(row[-1]) for row in list(book.active.values)[1:]]
+        finally:
+            book.close()
+    return list(csv.DictReader(io.StringIO(data.decode("utf-8-sig"))))
+
+
+class Queries:
+    def __init__(self,service):
+        self.service=service
+        self.cache=OrderedDict()
+        self.lock=threading.RLock()
+        self.slots=threading.BoundedSemaphore(2)
+
+    def reset(self):
+        with self.lock:
+            self.cache.clear()
+
+    def query(self,key,args):
+        if not key or key!=self.service.store.selected():
+            raise Fault("version_conflict")
+        if not self.slots.acquire(timeout=2):
+            raise Fault("busy")
+        try:
+            start=time.monotonic()
+            kind,term,limit,offset=parse_args(args)
+            pin=Pin(self.service,key,KINDS[kind],args.get("generation"))
+            identity_key=(key,pin.g["id"],kind,term,limit,offset)
+            with self.lock:
+                old=self.cache.get(identity_key)
+                if old:
+                    self.cache.move_to_end(identity_key)
+            if old:
+                data,pin.seen=old
+                try:
+                    pin.ensure()
+                except Fault:
+                    with self.lock:
+                        self.cache.pop(identity_key,None)
+                    raise
+            else:
+                data=_execute(pin,kind,term,limit,offset)
+                pin.ensure()
+                size=len(pack(data).encode())
+                if size>8*MIB:
+                    raise Fault("invalid_request","返回内容过大，请减少每页行数。")
+                if size<=512*1024:
+                    with self.lock:
+                        self.cache[identity_key]=(data,pin.seen)
+                        while len(self.cache)>32:
+                            self.cache.popitem(last=False)
+            return dict(data,cached=bool(old),elapsed_ms=round((time.monotonic()-start)*1000,1))
+        finally:
+            self.slots.release()
+
+    def export(self,key,args,fmt):
+        if not args.get("generation"):
+            raise Fault("version_conflict","请先查询再导出。")
+        result=self.query(key,args)
+        if not result["rows"]:
+            raise Fault("missing","当前页没有记录。")
+        check_room(self.service.home,64*MIB,64*MIB)
+        with tempfile.TemporaryDirectory(dir=self.service.home,prefix=".export-") as folder:
+            return PageWriter(Path(folder),result).render(fmt)
+
+    def document(self,key,item):
+        if not key or key!=self.service.store.selected():
+            raise Fault("version_conflict")
+        pin=Pin(self.service,key,"documents",None)
+        doc=next((row for row in pin.data["items"] if row["id"]==item and row["kind"]=="pdf"),None)
+        if not doc:
+            raise Fault("missing")
+        path=pin.file(member(pin.root,doc["path"]))
+        if path.stat().st_size>128*MIB:
+            raise Fault("invalid_request","PDF 过大，请直接从个人资料库打开。")
+        content=path.read_bytes()
+        pin.ensure()
+        if not content.startswith(b"%PDF-"):
+            raise Fault("source_invalid")
+        return content
+
+    def sdf(self,key,args):
+        if not key or key!=self.service.store.selected() or not args.get("generation"):
+            raise Fault("version_conflict")
+        pin=Pin(self.service,key,"pubchem",args["generation"])
+        result=molecule(pin,integer(args["term"]),raw=True)
+        pin.ensure()
+        if not result:
+            raise Fault("missing")
+        return result
+
+    def acceptance(self,key):
+        # Independent readback of actual writer bytes. No tests, downloads or
+        # acceptance claims are run on startup or without an explicit request.
+        checks=[]
+        lookups=[("species",SCIENTIFIC,("xlsx","sql")),("names","Norfloxacin",("csv",))]
+        for kind,term,formats in lookups:
+            try:
+                args=dict(kind=kind,term=term,limit=100)
+                data=self.query(key,args)
+                args["generation"]=data["generation"]
+                if kind=="species":
+                    hits=[x["taxon_id"] for x in data["rows"] if x["scientific_name"]==term]
+                    if not hits or hits[0] is None:
+                        raise Fault("bad_index","没有找到目标物种的内部标识。")
+                    value=str(hits[0])
+                    def matches(r):
+                        return r["scientific_name"]==term and str(r["taxon_id"])==value
+                else:
+                    value="4539"
+                    def matches(r):
+                        return r["synonym"].casefold()==term.casefold() and str(r["cid"])==value
+                if not any(matches(x) for x in data["rows"]):
+                    raise Fault("bad_index","未找到可核对的目标记录。")
+                for fmt in formats:
+                    rows=readback(self.export(key,args,fmt),fmt)
+                    if len(rows)!=len(data["rows"]) or not any(matches(r) for r in rows):
+                        raise Fault("export")
+                checks.append(dict(kind=kind,ok=True,identifier=value,formats=formats,version=data["version"]))
+            except Exception as ex:
+                checks.append(dict(kind=kind,ok=False,error=classify(ex).public(local=True)))
+        return dict(checks=checks,passed=all(x["ok"] for x in checks),
+                    example=self.service.store.get("library",key)["mode"]=="example",
+                    full_library_accepted=False)
