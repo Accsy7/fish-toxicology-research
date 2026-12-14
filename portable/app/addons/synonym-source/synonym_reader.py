@@ -1,11 +1,9 @@
-import pathlib, stat, re
-import pathlib,stat
 """Read-only candidate: explicit existing derived synonym index binding.
 
 No default download, restore, index build or chemical-identity merge. A returned
 row is one source synonym-to-CID claim with a derived-file occurrence locator.
 """
-import os,pathlib,json,gzip,hashlib,sqlite3,argparse,time
+import os,pathlib,json,gzip,hashlib,argparse,time,stat,re
 HERE=pathlib.Path(__file__).absolute().parent
 def lexical_reject(s):
  if '\x00' in s:raise ValueError('NUL in local material path')
@@ -64,11 +62,22 @@ def query(term,limit=50,offset=0,normalization='legacy_python_lower',binding_pat
  # Preserve both explicit modes so an engine-dependent Unicode difference is visible.
  key=term.lower() if normalization=='legacy_python_lower' else c.execute('select lower(?)',[term]).fetchone()[0]
  bucket=hashlib.md5(key.encode('utf8')).hexdigest()[:2];prefix='bucket='+bucket+'/';selected=[]
+ declared=m.get('bucket_rows')
+ present=set();files=0
  with gzip.open(ledger,'rt',encoding='utf8') as f:
   for line in f:
-   r=json.loads(line)
+   r=json.loads(line);files+=1
+   if declared is not None:
+    match=re.fullmatch(r'bucket=([a-f0-9]{2})/data_[0-9]+\.parquet',r['relative_path'])
+    if not match:raise ValueError('Invalid local index ledger')
+    present.add(match[1])
    if r['relative_path'].startswith(prefix):selected.append(r)
- if not selected:raise ValueError('Bound bucket missing')
+ if declared is not None:
+  if (m.get('public_source') is not None or not isinstance(declared,dict) or not declared or
+      any(type(n) is not int or n<=0 for n in declared.values()) or
+      files!=m['files'] or set(declared)!=present or sum(declared.values())!=m['source_rows']):
+   raise ValueError('Incomplete local index partition inventory')
+ elif not selected:raise ValueError('Bound bucket missing')
  start=time.monotonic();matches=[];total=0;verified_bytes=0
  for r in sorted(selected,key=lambda r:r['relative_path']):
   rel=pathlib.PurePosixPath(r['relative_path'])

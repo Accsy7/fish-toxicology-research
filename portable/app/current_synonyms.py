@@ -1,5 +1,7 @@
 """Install current public PubChem name/CID claims and reuse the shipped synonym reader."""
 import concurrent.futures
+import csv
+import io
 import gzip
 import hashlib
 import html
@@ -130,6 +132,9 @@ def build(source,sha,output,*,public_source=net.SYNONYM_URL):
     binding={'schema':'rebuilt-source-synonym-index-binding-v1','index_root':'index','files':len(paths),
              'source_rows':rows,'bytes':size,'file_ledger':ledger.name,'file_ledger_sha256':digest(ledger),
              'source_original_sha256':sha,'public_source':public_source}
+    if public_source is None:
+        # Small user-supplied datasets need not occupy all 256 partitions.
+        binding['bucket_rows']={bucket:count for bucket,count,_ in checks}
     atomic(output/'synonym-binding.json',binding)
     return binding
 
@@ -261,6 +266,15 @@ def invoke(bp,action,payload,*,interpreter=None):
     return reply['value']
 
 
+def spreadsheet_csv(data):
+    """Keep JSON claims verbatim and protect spreadsheet cells in exported CSV."""
+    output=io.StringIO(newline='')
+    writer=csv.writer(output,lineterminator='\r\n')
+    for row in csv.reader(io.StringIO(data,newline='')):
+        writer.writerow(["'"+s if s.lstrip().startswith(('=','+','-','@')) else s for s in row])
+    return output.getvalue()
+
+
 def serve(h,home):
     u=urlsplit(h.path)
     action=u.path.removeprefix(PREFIX)
@@ -301,9 +315,11 @@ def serve(h,home):
             return True
         if action=='lookup.csv':
             value=invoke(bp,'export',payload)
-            h.send(200,value['csv'].encode('utf-8-sig'),'text/csv; charset=utf-8',download='synonym-records.csv')
+            h.send(200,spreadsheet_csv(value['csv']).encode('utf-8-sig'),'text/csv; charset=utf-8',download='synonym-records.csv')
             return True
         data=invoke(bp,action,payload)
+        if action=='export':
+            data['csv']=spreadsheet_csv(data['csv'])
     else:return False
     h.send(200,json.dumps(data,ensure_ascii=False).encode(),'application/json; charset=utf-8')
     return True

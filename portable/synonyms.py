@@ -1,7 +1,5 @@
 """Use the portable synonym index and read-only worker without a Windows package."""
 import argparse
-import csv
-import io
 import json
 from pathlib import Path
 import sys
@@ -46,9 +44,7 @@ def save_csv(path, data):
     # Keep the raw value in the JSON response and escape only spreadsheet output.
     path = synonyms.files.safe(path)
     with path.open('x',encoding='utf-8-sig',newline='') as stream:
-        writer=csv.writer(stream)
-        for row in csv.reader(io.StringIO(data)):
-            writer.writerow(["'"+s if s.lstrip().startswith(('=','+','-','@')) else s for s in row])
+        stream.write(synonyms.spreadsheet_csv(data))
 
 
 def main():
