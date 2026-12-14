@@ -64,7 +64,7 @@ class Launcher {
  static void Publish() {
   Atomic(State,new {schema="fish-portable-session-v2",run_id=Run,home=Home,launcher_pid=Process.GetCurrentProcess().Id,
    launcher_started_ticks=Process.GetCurrentProcess().StartTime.ToUniversalTime().Ticks.ToString(),backend_pid=Child==null?0:Child.Id,
-   port=Port,token=Token,stop_event=StopName,status=Phase,reason=Reason,ready=Ready,exit_code=Outcome,
+   port=Port,token=(Phase=="failed"||Phase=="stopped")?null:Token,stop_event=StopName,status=Phase,reason=Reason,ready=Phase=="ready"&&Ready,exit_code=Outcome,
    cleanup=Cleanup,updated_utc=DateTime.UtcNow.ToString("o")});
  }
  static string Request(string method,string route,int port,string token) {
@@ -177,7 +177,7 @@ class Launcher {
   var words=new List<string>();words.Add("-I -B -X utf8");words.Add(Q(Path.Combine(app,"portable_tools.py")));for(int i=1;i<args.Length;i++)words.Add(Q(args[i]));
   var info=new ProcessStartInfo(py,String.Join(" ",words));info.UseShellExecute=false;info.CreateNoWindow=true;info.WorkingDirectory=app;info.RedirectStandardOutput=true;info.RedirectStandardError=true;info.StandardOutputEncoding=Encoding.UTF8;info.StandardErrorEncoding=Encoding.UTF8;
   Directory.CreateDirectory(Path.Combine(Home,"runtime","tmp"));info.EnvironmentVariables["TEMP"]=Path.Combine(Home,"runtime","tmp");info.EnvironmentVariables["TMP"]=info.EnvironmentVariables["TEMP"];info.EnvironmentVariables["PYTHONDONTWRITEBYTECODE"]="1";
-  var child=Process.Start(info);var output=child.StandardOutput.ReadToEndAsync();var error=child.StandardError.ReadToEndAsync();child.WaitForExit();Console.Write(output.Result);Console.Error.Write(error.Result);Log("tool exit="+child.ExitCode+" "+output.Result+" "+error.Result);return child.ExitCode;
+  var child=Process.Start(info);var output=child.StandardOutput.ReadToEndAsync();var error=child.StandardError.ReadToEndAsync();child.WaitForExit();Console.Write(output.Result);Console.Error.Write(error.Result);Log("tool exit="+child.ExitCode);return child.ExitCode;
  }
  static int RunMain(string[] args){
   bool quit=Array.IndexOf(args,"--quit")>=0;string config=null;int preferred=8810;
@@ -252,6 +252,7 @@ class Launcher {
      if(Job!=IntPtr.Zero){if(!CloseHandle(Job)){Outcome=2;Reason="作业句柄关闭失败。";}Job=IntPtr.Zero;}
      Phase=Outcome==0?"stopped":"failed";
      try{if(Run!=null){Publish();Atomic(Path.Combine(Home,"runtime","logs","result-"+Run+".json"),ReadState());Log("finished run="+Run+" exit="+Outcome+" reason="+Reason);}}catch(Exception e){Outcome=2;report=e;}
+     if(Run!=null){try{File.Delete(Path.Combine(Home,"runtime","discovery-"+Run+".progress"));}catch(IOException){}catch(UnauthorizedAccessException){}}
      if(StopSignal!=null)StopSignal.Dispose();
      Single.ReleaseMutex();
     }
