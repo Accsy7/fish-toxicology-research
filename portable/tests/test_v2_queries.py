@@ -1,5 +1,6 @@
 """End-to-end checks of the versioned query layer, cache and actual output bytes."""
 import json
+import io
 import os
 from pathlib import Path
 import sys
@@ -67,6 +68,25 @@ class QueryAcceptance(unittest.TestCase):
         for _ in range(30):
             self.reader.query(self.key,args)
         print("QUERY_METRICS",json.dumps(dict(cached_reads=30,elapsed_ms=round((time.perf_counter()-t0)*1000,2))))
+
+    def test_workbook_shows_original_columns_and_no_active_formulas(self):
+        from openpyxl import load_workbook
+        for kind,term,expected in [("species","Oryzias",["taxon_id","scientific_name"]),
+                                   ("names","=demo",["cid","synonym"])]:
+            args=dict(kind=kind,term=term)
+            result=self.reader.query(self.key,args)
+            data=self.reader.export(self.key,dict(args,generation=result["generation"]),"xlsx")
+            book=load_workbook(io.BytesIO(data),read_only=True)
+            try:
+                cols,row,*_=list(book.active.rows)
+                header=[col.value for col in cols]
+                for field in expected:
+                    cell=row[header.index(field)]
+                    self.assertEqual(cell.value,result["rows"][0][field])
+                    self.assertNotEqual(cell.data_type,"f")
+                self.assertTrue(row[header.index("_example")].value)
+            finally:
+                book.close()
 
     def test_tamper_invalidates_cache(self):
         args=dict(kind="species",term="Oryzias")

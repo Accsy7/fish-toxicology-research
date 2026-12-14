@@ -197,6 +197,8 @@ class PageWriter(ExportJobs):
     def __init__(self,folder,page):
         self.root=native(folder)
         self.page=page
+        self.page_fields=list(dict.fromkeys(k for row in page["rows"] for k in row if k!="record_json"))
+        self.page_fields+=["_version","_example"]
         self.reserve=lambda n:dict(used_upper_bytes=0,limit_bytes=128*MIB,peak_headroom_factor=2)
 
     def _rows(self,job):

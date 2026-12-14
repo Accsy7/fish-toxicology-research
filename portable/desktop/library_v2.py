@@ -140,7 +140,7 @@ class Context:
         return self._transfer
 
     def plan(self,inspect):
-        self.report("核对官方发布版本")
+        self.report("核对本地归档版本" if self.kind=="ecotox_local" else "核对官方发布版本")
         return self.store.plan(self.job,self.row["parent_id"],inspect)
 
     def verify_previous(self):
@@ -289,6 +289,8 @@ class Context:
             change=assets.base(self)
         elif self.kind=="documents":
             change=assets.documents(self)
+        elif self.kind=="ecotox_local":
+            change=sources.frozen_source(self,"ecotox")
         elif self.kind in sources.FOLDERS:
             change=sources.frozen_source(self,self.kind)
         elif self.kind=="archive":
@@ -434,11 +436,11 @@ class LibraryService:
         if (kind=="example" and record["mode"]!="example") or (
                 record["mode"]=="example" and kind not in ("example","verify","rollback","audit")):
             raise Fault("invalid_request","示例与个人资料必须分开管理。")
-        fields={"names_local":{"path"},"verify":{"generation","expected"},"rollback":{"generation","expected"},
+        fields={"ecotox_local":{"path","sha256"},"names_local":{"path"},"verify":{"generation","expected"},"rollback":{"generation","expected"},
                 "archive":{"urls","sha256"}}
         if not isinstance(args,dict) or set(args)!=fields.get(kind,set()):
             raise Fault("invalid_request")
-        if kind=="names_local":
+        if kind in ("names_local","ecotox_local"):
             safe(args["path"],file=True)
         job=self.store.enqueue(key,kind,args,request_id)
         self.wake.set()

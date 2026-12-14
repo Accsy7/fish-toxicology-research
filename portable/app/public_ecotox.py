@@ -287,7 +287,10 @@ def install(home, target, cancel_check, emit_progress, *, release=None, fetch=No
             or not 0 < release['estimated_bytes'] <= 8 * 1024**3
             or release.get('date') != datetime.datetime.strptime(match[1], '%m_%d_%Y').date().isoformat()
             or not release.get('validator')
-            or release['validator'] not in (release.get('etag'), release.get('last_modified'))):
+            or (not release.get('local_sha256') and
+                release['validator'] not in (release.get('etag'), release.get('last_modified')))
+            or (release.get('local_sha256') and (fetch is None or release['local_sha256']!=release['validator']
+                or not re.fullmatch('[a-f0-9]{64}',release['local_sha256'])))):
         raise ValueError('所选 EPA 版本的地址、日期、长度或 HTTP 校验标记无效。')
     identity = hashlib.sha256(json.dumps(release, sort_keys=True).encode()).hexdigest()
     folder = safe(Path(target).absolute() / 'current-ecotox' / identity)

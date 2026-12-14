@@ -127,6 +127,15 @@ class Adapters(unittest.TestCase):
         plan=dict(name=name,date="2025-01-01",url=eco.INDEX+name,estimated_bytes=len(payload.getvalue()),
                   etag='"sample"',validator='"sample"',last_modified="")
         self.build("ecotox",eco,plan)
+        before=self.web.calls
+        original=self.top/name
+        original.write_bytes(payload.getvalue())
+        bad=dict(path=str(original),sha256="0"*64)
+        self.wait(self.app.enqueue(self.key,"ecotox_local",bad,uid()),"failed")
+        self.assertEqual(self.query("ecotox","Fixture")[0]["species"],values["latin_name"])
+        self.wait(self.app.enqueue(self.key,"ecotox_local",dict(path=str(original),sha256=sha(payload.getvalue())),uid()))
+        self.assertEqual(self.web.calls,before)
+        self.assertEqual(original.read_bytes(),payload.getvalue())
         self.assertEqual(self.query("ecotox","Fixture")[0]["species"],values["latin_name"])
         self.fresh_profile()
         self.assertEqual(self.query("ecotox","Fixture")[0]["species"],values["latin_name"])

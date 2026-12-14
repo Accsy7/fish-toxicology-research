@@ -1,4 +1,5 @@
 """Desktop source adapters. Publishers' metadata stays separate from the transfer queue."""
+import datetime
 import hashlib
 import json
 from pathlib import Path
@@ -40,6 +41,8 @@ def index_receipt(ctx,d,kind):
         arc=safe(d/name,file=True)
         db=safe(d/"fish-results.sqlite3",file=True)
         pin=eco.KNOWN.get((name,release["estimated_bytes"],release["validator"]))
+        if release.get("local_sha256"):
+            pin=release["local_sha256"]
         if pin and pin!=data["archive_sha256"]:
             raise Fault("hash_mismatch")
         files={arc:verify(ctx,arc,data["archive_sha256"],release["estimated_bytes"]),
@@ -48,7 +51,8 @@ def index_receipt(ctx,d,kind):
         if not n or not eco.search(db,limit=1)["items"]:
             raise Fault("bad_index")
         return generation(ctx,kind,files,count=n,database=relative(ctx.root,db),
-                          label=f"ECOTOX · {release['date']} · {n:,} 条鱼类结果")
+                          label=("本地 " if release.get("local_sha256") else "")+
+                          f"ECOTOX · {release['date']} · {n:,} 条鱼类结果")
     if kind=="pathways":
         info=safe(d/"generation.json",file=True)
         data=read_object(info)
@@ -122,13 +126,33 @@ def sdf_receipt(ctx,d,rows=None):
                       count=sum(bands.values()),label=f"PubChem · {count:,} 个 SDF 分片")
 
 
+def local_eco_plan(ctx):
+    import public_ecotox as eco
+    src=safe(ctx.args["path"],file=True)
+    match=eco.NAME.fullmatch(src.name)
+    if not match:
+        raise Fault("source_invalid","原归档名称应为 ecotox_ascii_MM_DD_YYYY.zip。")
+    n=src.stat().st_size
+    known={digest for (name,size,tag),digest in eco.KNOWN.items() if name==src.name and size==n}
+    given=ctx.args.get("sha256","").strip().lower()
+    if not given and len(known)==1:
+        given=next(iter(known))
+    if not re.fullmatch("[a-f0-9]{64}",given):
+        raise Fault("invalid_request","该版本未内置摘要，请从可信记录提供同一文件的 SHA-256。")
+    if known and given not in known:
+        raise Fault("hash_mismatch","所填摘要与已登记的版本冲突。")
+    day=datetime.datetime.strptime(match[1],"%m_%d_%Y").date().isoformat()
+    return dict(name=src.name,url=eco.INDEX+src.name,date=day,estimated_bytes=n,
+                validator=given,local_sha256=given)
+
+
 def frozen_source(ctx,kind):
     import current_pathways as paths
     import public_ecotox as eco
     from components import current_bioassay as bio, current_pubchem_sdf as sdf
     inspectors={"pubchem":lambda:sdf.inspect(ctx.cancel,ctx.emit),"bioassay":lambda:bio.inspect(ctx.cancel),
                 "pathways":lambda:paths.inspect(ctx.cancel),"ecotox":lambda:eco.inspect(ctx.cancel)}
-    plan=ctx.plan(inspectors[kind])
+    plan=ctx.plan((lambda:local_eco_plan(ctx)) if ctx.kind=="ecotox_local" else inspectors[kind])
     key=(hashlib.sha256(json.dumps(plan,sort_keys=True).encode()).hexdigest()
          if kind=="ecotox" else plan["snapshot_id"])
     if not re.fullmatch("[0-9a-f]{64}",key):
@@ -171,6 +195,10 @@ def frozen_source(ctx,kind):
         name=release["name"]
         size=release["estimated_bytes"]
         tag=release["validator"]
+        if release.get("local_sha256"):
+            path=safe(ctx.args["path"],file=True)
+            verify(ctx,path,tag,size)
+            return copy_verified(ctx,path,folder/name,tag),tag
         known=eco.KNOWN.get((name,size,tag))
         return ctx.transfer.fetch(folder/name,[release["url"]],size=size,sha256=known,validator=tag)
 

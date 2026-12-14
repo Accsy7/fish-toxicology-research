@@ -330,6 +330,10 @@ class ExportJobs:
                 return None
         workbook = Workbook(write_only=True)
         fields = ['record_id', 'source_id', 'name', 'chemical_name', 'property_name', 'value', 'value_text', 'unit', 'species', 'scientific_name', 'support_type', 'source_url', 'record_json']
+        # A versioned page can supply native, named source fields. The legacy
+        # catalog writer retains its established layout when no schema is set.
+        if getattr(self,'page_fields',None):
+            fields=list(self.page_fields)+['record_json']
         sheets = {}
         temporary = path.parent / 'worksheet-parts'
         self._mkdir(temporary)

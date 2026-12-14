@@ -32,7 +32,7 @@ PICKER=threading.Lock()
 
 
 def pick(kind):
-    if kind not in ("folder","names") or os.name!="nt":
+    if kind not in ("folder","names","ecotox") or os.name!="nt":
         raise Fault("unsupported")
     if not PICKER.acquire(blocking=False):
         raise Fault("busy","已有文件选择窗口。")

@@ -27,7 +27,7 @@ const btn=(act,label,cls="",data="",symbol="")=>`<button type="button" class="${
 const views={library:"资料库",queries:"查询与导出",tasks:"任务记录",versions:"数据版本",settings:"设置"};
 const labels={base:"基础库",names:"PubChem 同义词",documents:"个人文献",pubchem:"PubChem 分子结构",
   bioassay:"PubChem BioAssay",ecotox:"EPA ECOTOX",pathways:"Reactome 与 GOA",archive:"独立归档文件"};
-const jobs={...labels,audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
+const jobs={...labels,ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
   rollback:"切换数据版本",verify:"重新核验版本",example:"建立示例库"};
 const states={queued:"排队中",running:"执行中",cancelling:"正在停止",complete:"已完成",cancelled:"已停止",
   failed:"失败",blocked:"需要处理",interrupted:"已中断"};
@@ -148,10 +148,11 @@ function library(){
     const partial=v&&v.required&&v.required>v.count;
     const use=k==="documents"?btn("docs","查看资料","link"):btn("look","查询","link",kindFor[k]);
     const task=k==="names"?"names_online":k;
-    const running=state.jobs.items.find(j=>busy(j)&&(j.kind===task||(k==="names"&&j.kind==="names_local")));
+    const running=state.jobs.items.find(j=>busy(j)&&(j.kind===task||(k==="names"&&j.kind==="names_local")||(k==="ecotox"&&j.kind==="ecotox_local")));
     let bs=v?use:"";
     if(!s){
       if(k==="names")bs+=btn("import","本地导入","link");
+      if(k==="ecotox")bs+=btn("import-epa","本地导入","link");
       bs+=running?btn("goto","查看任务","secondary","tasks"):btn("source",v&&["base","documents"].includes(k)?"重新核对":v?"检查更新":label,"secondary",task);
     }
     return `<li class="item"><span class="glyph small">${icon(symbol)}</span><div class="copy"><h3>${esc(labels[k])} ${badge(v?(partial?"部分接入":s?"示例":"已接入"):"未接入",v?(partial?"amber":"green"):"")}</h3>
@@ -411,6 +412,16 @@ async function action(b){
   if(a==="source"){consent(id);return}
   if(a==="confirm-task"){await task(id);return}
   if(a==="audit"){await task("audit");return}
+  if(a==="import-epa"){
+    show("导入本地 ECOTOX 归档",`<p>使用已获准的原始日期归档。保留 ecotox_ascii_MM_DD_YYYY.zip 文件名。导入过程不会联网。</p>
+      ${pathField("eco-path","ECOTOX 归档","请选择 .zip 文件","ecotox")}
+      <label>归档 SHA-256<input id="eco-sha" placeholder="内置登记的版本可以留空" maxlength="64"></label>
+      <p class="muted">请使用可信清单的摘要。未登记的版本必须提供摘要。通过核对后，程序会保留一份副本并建立查询索引。</p>`,
+      btn("close","取消")+btn("eco-build","导入并建库","primary"));return;
+  }
+  if(a==="eco-build"){
+    await task("ecotox_local",{path:$("#eco-path").value.trim().replace(/^"(.*)"$/,"$1"),sha256:$("#eco-sha").value.trim()});return
+  }
   if(a==="archive"){
     show("添加独立归档",`<p>仅支持登记来源的 HTTPS 固定地址。请从可信清单获取 SHA-256。归档不会自动执行或解压。</p>
       <label>主来源<input type="url" id="primary-url" placeholder="https://…"></label>

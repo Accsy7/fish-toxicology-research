@@ -17,10 +17,10 @@ internal static class Picker {
                 dialog.ShowNewFolderButton=true;
                 if (dialog.ShowDialog()==DialogResult.OK) result=dialog.SelectedPath;
             }
-        } else if (args[0]=="names") {
+        } else if (args[0]=="names"||args[0]=="ecotox") {
             using (var dialog=new OpenFileDialog()) {
-                dialog.Filter="同义词原件 (*.gz)|*.gz";
-                dialog.Title="选择以制表符分隔的同义词原件";
+                dialog.Filter=args[0]=="names"?"同义词原件 (*.gz)|*.gz":"ECOTOX 归档 (*.zip)|*.zip";
+                dialog.Title=args[0]=="names"?"选择以制表符分隔的同义词原件":"选择已获准使用的 ECOTOX 日期归档";
                 dialog.CheckFileExists=true;
                 dialog.Multiselect=false;
                 dialog.RestoreDirectory=true;

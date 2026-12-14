@@ -228,7 +228,11 @@ dt{color:var(--sub)}
   .checks li{grid-template-columns:1fr;gap:3px}
   .actions button{padding:6px 10px}
   .exportbar{padding:13px;gap:7px}
-  th,td{padding:10px 13px}
+  th,td{padding:10px 9px}
+  td{min-width:60px;overflow-wrap:normal;word-break:normal}
+  td:last-child{min-width:56px}
+  td:last-child button{padding:5px 2px}
+  .tablewrap{overscroll-behavior-x:contain}
   .d-body p{font-size:13px}
   .d-head h2{font-size:16px}
   #toast,#offline{width:max-content;text-align:center}
