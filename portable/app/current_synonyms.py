@@ -327,4 +327,5 @@ def serve(h,home):
 
 if __name__=='__main__':
     sys.path.insert(0,str(APP/'addons/originals/vendor'))
-    build(Path(sys.argv[1]),sys.argv[2],Path(sys.argv[3]))
+    build(Path(sys.argv[1]),sys.argv[2],Path(sys.argv[3]),
+          public_source=None if sys.argv[4:]==['--local'] else net.SYNONYM_URL)

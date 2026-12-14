@@ -56,6 +56,10 @@ CREATE TABLE IF NOT EXISTS checkpoint(
 CREATE TABLE IF NOT EXISTS block(
  id TEXT NOT NULL REFERENCES checkpoint(id) ON DELETE CASCADE,
  start INTEGER NOT NULL, length INTEGER NOT NULL, sha TEXT NOT NULL, PRIMARY KEY(id,start));
+CREATE TABLE IF NOT EXISTS plan(
+ job TEXT PRIMARY KEY REFERENCES job(id), sha TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS download(
+ id TEXT PRIMARY KEY, sha TEXT NOT NULL, updated INTEGER NOT NULL);
 PRAGMA user_version=2;
 COMMIT;
 """
@@ -394,7 +398,8 @@ class Store:
     def versions(self,library):
         with self.connection() as con:
             data=con.execute("""SELECT g.id,g.component,g.revision,g.checked,g.created,c.changed,
-                    (c.generation IS NOT NULL) AS active,json_extract(g.receipt,'$.count') AS count
+                    (c.generation IS NOT NULL) AS active,json_extract(g.receipt,'$.count') AS count,
+                    json_extract(g.receipt,'$.label') AS label,json_extract(g.receipt,'$.required') AS required
                 FROM generation g LEFT JOIN current c ON c.generation=g.id
                 WHERE g.library=? ORDER BY active DESC,g.checked DESC LIMIT 250""",(library,)).fetchall()
         return [dict(row) for row in data]
@@ -449,6 +454,34 @@ class Store:
         with self.connection(write=True) as con:
             count=con.execute("DELETE FROM verified").rowcount
         return count
+
+    def plan(self,job,parent,inspect):
+        with self.connection() as con:
+            row=con.execute("""WITH RECURSIVE lineage(id,depth) AS (
+                SELECT ?,0 UNION ALL SELECT j.parent_id,l.depth+1 FROM job j JOIN lineage l ON j.id=l.id
+                WHERE j.parent_id IS NOT NULL AND l.depth<256)
+                SELECT data,sha FROM plan JOIN lineage ON plan.job=lineage.id ORDER BY depth LIMIT 1""",
+                (parent or job,)).fetchone()
+        if row:
+            text,sha=row
+            if hashlib.sha256(text.encode()).hexdigest()!=sha:
+                raise Fault("damaged_state")
+        else:
+            text=pack(inspect())
+            sha=hashlib.sha256(text.encode()).hexdigest()
+        with self.connection(write=True) as con:
+            con.execute("INSERT OR IGNORE INTO plan VALUES(?,?,?)",(job,sha,text))
+            self._event(con,job,"plan",{"reused":bool(row),"version":sha[:12]})
+        return json.loads(text)
+
+    def download_pin(self,key,sha=None):
+        with self.connection(write=bool(sha)) as con:
+            row=con.execute("SELECT sha FROM download WHERE id=?",(key,)).fetchone()
+            if sha:
+                if row and row[0]!=sha:
+                    raise Fault("source_changed","相同的来源版本返回了不同的内容。")
+                con.execute("INSERT OR REPLACE INTO download VALUES(?,?,?)",(key,sha,tick()))
+            return row[0] if row else None
 
     def checkpoint(self,key,library,metadata):
         text=pack(metadata)

@@ -1,0 +1,413 @@
+"""One durable queue for each desktop profile. No network on startup."""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import threading
+import time
+
+import assets_v2 as assets
+import sources_v2 as sources
+from diagnostics import Fault, classify
+from store_v2 import Store, VERSION, atomic, pack, read_object, safe, uid
+from transport import Transfer, Web
+
+MARKER=".fish-intake.json"
+OWNER="fish-whole-library-intake-v1"
+LEAF="FishToxicology-Library"
+APP=Path(__file__).resolve().parent
+APP_ROOT=APP.parent.parent if APP.name=="app" else APP.parent
+BLOCKED={"missing","unsupported","no_library","permission","network_access","not_found","space","locked"}
+PUBLIC={"pubchem","bioassay","ecotox","pathways","names_online"}
+LIMITATIONS=["base","epa-toxval","fulltext","kegg-local","molecular-sources","originals",
+             "rebuilt-sources","source-catalogs","toxref"]
+
+
+@contextmanager
+def lease(path):
+    with safe(path).open("a+b") as f:
+        if not f.seek(0,2):
+            f.write(b"1")
+            f.flush()
+        f.seek(0)
+        try:
+            if os.name=="nt":
+                import msvcrt
+                msvcrt.locking(f.fileno(),msvcrt.LK_NBLCK,1)
+            else:
+                import fcntl
+                fcntl.flock(f.fileno(),fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except OSError as exc:
+            raise Fault("locked") from exc
+        yield
+
+
+def recognized(root):
+    marker=safe(root/MARKER)
+    return marker.is_file() and read_object(marker,65536).get("schema")==OWNER
+
+
+def new_root(parent,*,sample=False):
+    root=safe(parent/LEAF)
+    if not root.exists():
+        root.mkdir()
+        atomic(root/MARKER,pack(dict(schema=OWNER,desktop=VERSION,example=sample)).encode())
+    if not recognized(root):
+        raise Fault("no_library","同名子目录已有其他内容，请换一个位置。")
+    if bool(read_object(root/MARKER).get("example"))!=sample:
+        raise Fault("unsafe_path","示例区和研究资料必须分开。")
+    return root
+
+
+def scoped(service,record):
+    root=safe(record["location"])
+    if not root.is_dir() or not recognized(root):
+        raise Fault("missing","原资料盘未接入，或资料库标记不存在。")
+    sample=record["mode"]=="example"
+    if (sample!=bool(read_object(root/MARKER).get("example"))
+            or sample!=(root==service.home/"sample"/LEAF)
+            or (not sample and (root.is_relative_to(service.home) or root.is_relative_to(APP_ROOT)))):
+        raise Fault("unsafe_path")
+    return root
+
+
+class Context:
+    def __init__(self,service,row,stop):
+        self.service=service
+        self.store=service.store
+        self.row=row
+        self.args=json.loads(row["source"])
+        self.job=row["id"]
+        self.key=row["library"]
+        self.library=self.store.get("library",self.key)
+        self.kind=row["kind"]
+        self.root=scoped(service,self.library)
+        self.owner=safe(self.library["owner"]) if self.library.get("owner") else None
+        self.private=safe(self.root/".fish-v2")
+        self.stop=stop
+        self.family=self.job
+        with self.store.connection() as con:
+            while True:
+                parent=con.execute("SELECT parent_id FROM job WHERE id=?",(self.family,)).fetchone()
+                if not parent or not parent[0]:
+                    break
+                self.family=parent[0]
+        self._transfer=None
+
+    def cancel(self):
+        if self.service.stopping.is_set():
+            raise Fault("interrupted")
+        if self.stop.is_set():
+            raise Fault("cancelled")
+
+    def report(self,stage,**fields):
+        self.cancel()
+        self.store.update(self.job,stage,**fields)
+
+    def emit(self,fields):
+        if fields.get("phase"):
+            self.report(fields["phase"],done=fields.get("completed"),total=fields.get("total"),
+                        unit="files",label=fields.get("object"))
+
+    def event(self,name,data):
+        self.store.event(self.job,name,data)
+
+    @property
+    def transfer(self):
+        if self._transfer is None:
+            if self.service.web is None:
+                self.service.web=Web()
+            self._transfer=Transfer(self.store,self.key,self.root,self.service.web,self.cancel,
+                                    self.report,self.event,workers=self.service.connections())
+        return self._transfer
+
+    def plan(self,inspect):
+        self.report("核对官方发布版本")
+        return self.store.plan(self.job,self.row["parent_id"],inspect)
+
+    def verify_previous(self):
+        row=self.store.get("generation",self.args["generation"])
+        if row["library"]!=self.key:
+            raise Fault("invalid_request")
+        component=row["component"]
+        current=self.store.current(self.key,component)
+        expected=current["id"] if current else None
+        if self.args.get("expected")!=expected:
+            raise Fault("version_conflict")
+        receipt=json.loads(row["receipt"])
+        n=assets.recheck(self,component,row["revision"],receipt)
+        if self.kind=="verify" and row["id"]!=expected:
+            raise Fault("version_conflict","只能在当前使用的版本上执行核验。")
+        change=dict(component=component,receipt=receipt,revision=row["revision"],expected=expected)
+        text="已切换到选定版本" if self.kind=="rollback" else "文件校验通过"
+        return dict(message=f"{text}，核对 {n:,} 项。"),[change]
+
+    def audit(self):
+        notes=[]
+        changes=[]
+        def examine(name,fn):
+            self.cancel()
+            try:
+                change=fn()
+            except Exception as ex:
+                err=classify(ex)
+                if err.code in ("cancelled","interrupted","damaged_state","internal","space"):
+                    raise
+                notes.append(dict(component=name,error=err.public(local=True)))
+            else:
+                if change:
+                    changes.append(change)
+                    notes.append(dict(component=name,label=change["receipt"]["label"]))
+
+        def single(folders,pattern):
+            result=[]
+            for folder in folders:
+                if safe(folder).is_dir():
+                    result.extend(p for p in folder.iterdir() if re.fullmatch(pattern,p.name) and safe(p).is_dir())
+            if len(result)>1:
+                raise Fault("version_conflict","找到多个版本，请保留当前接入并在版本页选择。")
+            if not result:
+                raise Fault("missing")
+            return result[0]
+
+        for component in ("base","names","documents",*sources.FOLDERS):
+            self.report("检查资料库",label=component)
+            current=self.store.current(self.key,component)
+            if current:
+                def check():
+                    assets.recheck(self,component,current["revision"],current["receipt"],force=False)
+                    return dict(component=component,revision=current["revision"],receipt=current["receipt"],
+                                expected=current["id"])
+                examine(component,check)
+            elif component=="base":
+                examine(component,lambda:assets.base(self))
+            elif component=="names":
+                def legacy_names():
+                    d=single([self.root/"current-pubchem-synonyms"],"[a-f0-9]{32}")
+                    return assets.names_receipt(self,d/"query"/assets.BINDING)
+                examine(component,legacy_names)
+            elif component=="documents":
+                notes.append(dict(component=component,label="个人资料需单独确认导入"))
+            else:
+                sub=sources.FOLDERS[component]
+                def legacy():
+                    d=single([self.root/sub,self.private/"versions"/sub],"[a-f0-9]{64}")
+                    return sources.index_receipt(self,d,component)
+                examine(component,legacy)
+        return dict(message=f"已核对 {len(changes)} 类资料。仅限本机文件，未执行整库验收。",
+                    checked=notes,complete_library=False),changes
+
+    def work(self):
+        if self.kind in ("verify","rollback"):
+            return self.verify_previous()
+        if self.kind=="audit":
+            return self.audit()
+        if self.kind=="example":
+            return dict(message="示例库可用，仅供熟悉操作。"),assets.example(self)
+        if self.library["mode"]=="example":
+            raise Fault("no_library","请先创建或选择正式资料库。")
+        if self.kind in ("names_local","names_online"):
+            change=assets.names(self,self.kind=="names_online")
+        elif self.kind=="base":
+            change=assets.base(self)
+        elif self.kind=="documents":
+            change=assets.documents(self)
+        elif self.kind in sources.FOLDERS:
+            change=sources.frozen_source(self,self.kind)
+        elif self.kind=="archive":
+            change=sources.archive(self)
+        else:
+            raise Fault("unsupported")
+        return dict(message=change["receipt"]["label"]),[change]
+
+
+class LibraryService:
+    def __init__(self,home):
+        self.home=safe(home)
+        self.home.mkdir(parents=True,exist_ok=True)
+        self.lock=lease(self.home/".service.lock")
+        self.lock.__enter__()
+        try:
+            self.store=Store(self.home/"manager")
+        except BaseException:
+            self.lock.__exit__(None,None,None)
+            raise
+        self.web=None
+        self.stopping=threading.Event()
+        self.wake=threading.Event()
+        self.control=threading.RLock()
+        self.active=None
+        self.failure=None
+        self.worker=threading.Thread(target=self._loop,daemon=True,name="Desktop2")
+        self.worker.start()
+
+    def close(self):
+        self.stopping.set()
+        self.wake.set()
+        self.worker.join(timeout=6)
+        if not self.worker.is_alive():
+            self.lock.__exit__(None,None,None)
+
+    def _loop(self):
+        while not self.stopping.is_set():
+            self.wake.wait()
+            self.wake.clear()
+            while not self.stopping.is_set():
+                try:
+                    with self.control:
+                        row=self.store.claim()
+                        if row is None:
+                            break
+                        cancel=threading.Event()
+                        self.active=(row["id"],cancel)
+                    self._run(row,cancel)
+                except Exception as exc:
+                    self.failure=classify(exc).public(local=True)
+                    return
+                finally:
+                    with self.control:
+                        self.active=None
+
+    def _run(self,row,cancel):
+        job=row["id"]
+        try:
+            ctx=Context(self,row,cancel)
+            with lease(ctx.root/".fish-intake.lock"):
+                ctx.cancel()
+                receipt,changes=ctx.work()
+                ctx.cancel()
+                self.store.finish(job,"complete",receipt,changes=changes)
+        except Exception as ex:
+            err=classify(ex)
+            status=("blocked" if err.code in BLOCKED else err.code if err.code in (
+                    "cancelled","interrupted") else "failed")
+            self.store.finish(job,status,error=err)
+
+    def connect(self,kind,location="",owner="",request_id=None):
+        if kind=="example":
+            folder=safe(self.home/"sample")
+            folder.mkdir(exist_ok=True)
+            root=new_root(folder,sample=True)
+            key=self.store.connect(root,"example")
+            job=self.enqueue(key,"example",{},request_id or uid())
+            return dict(library=key,job=job)
+        if kind not in ("new","attach") or not isinstance(location,str):
+            raise Fault("invalid_request")
+        loc=safe(location.strip())
+        if not loc.is_dir():
+            raise Fault("missing","请选择本机已存在的文件夹。")
+        if loc.is_relative_to(self.home) or loc.is_relative_to(APP_ROOT):
+            raise Fault("unsafe_path","请选择独立于程序和管理记录的资料目录。")
+        if any(recognized(p) for p in loc.parents if p!=p.parent):
+            raise Fault("unsafe_path","请直接选择资料库，避免嵌套创建。")
+        if kind=="new":
+            if recognized(loc) or safe(loc/LEAF).exists():
+                raise Fault("version_conflict","资料库已存在，请改用「接入旧库」。")
+            root=new_root(loc)
+        else:
+            root=loc if recognized(loc) else safe(loc/LEAF)
+            if not recognized(root) or read_object(root/MARKER).get("example"):
+                raise Fault("no_library","请选择带有 .fish-intake.json 的原资料库或它的上级目录。")
+        bundle=safe(owner.strip()) if owner else None
+        if bundle and not safe(bundle/"software/app").is_dir():
+            raise Fault("missing","请选择已解压的旧版 FishToxicology 软件目录。")
+        if not bundle:
+            for p in (root.parent,root.parent/"FishToxicology"):
+                if safe(p/"software/app/reader-files.json.gz").is_file():
+                    bundle=p
+                    break
+        key=self.store.connect(root,"created" if kind=="new" else "attached",owner=bundle)
+        notice=None
+        if bundle:
+            try:
+                self.store.import_legacy(key,bundle)
+            except Exception as ex:
+                notice=classify(ex).public(local=True)
+        job=self.enqueue(key,"audit",{},request_id or uid()) if kind=="attach" else None
+        return dict(library=key,job=job,notice=notice)
+
+    def connections(self):
+        with self.store.connection() as con:
+            row=con.execute("SELECT value FROM settings WHERE key='connections'").fetchone()
+        return int(row[0]) if row else 4
+
+    def configure(self,limit):
+        if type(limit) is not int or not 1<=limit<=4:
+            raise Fault("invalid_request")
+        with self.store.connection(write=True) as con:
+            con.execute("INSERT OR REPLACE INTO settings VALUES('connections',?)",(str(limit),))
+
+    def enqueue(self,key,kind,args,request_id):
+        if self.failure:
+            raise Fault("damaged_state","任务服务已停止，请先备份记录。")
+        if not key or key!=self.store.selected():
+            raise Fault("version_conflict","资料库已切换，请刷新。")
+        record=self.store.get("library",key)
+        scoped(self,record)
+        if (kind=="example" and record["mode"]!="example") or (
+                record["mode"]=="example" and kind not in ("example","verify","rollback","audit")):
+            raise Fault("invalid_request","示例与个人资料必须分开管理。")
+        fields={"names_local":{"path"},"verify":{"generation","expected"},"rollback":{"generation","expected"},
+                "archive":{"urls","sha256"}}
+        if not isinstance(args,dict) or set(args)!=fields.get(kind,set()):
+            raise Fault("invalid_request")
+        if kind=="names_local":
+            safe(args["path"],file=True)
+        job=self.store.enqueue(key,kind,args,request_id)
+        self.wake.set()
+        return job
+
+    def retry(self,key,job,request_id):
+        if key!=self.store.selected() or self.store.get("job",job)["library"]!=key:
+            raise Fault("version_conflict")
+        scoped(self,self.store.get("library",key))
+        new=self.store.retry(job,request_id)
+        self.wake.set()
+        return new
+
+    def cancel(self,job):
+        with self.control:
+            status=self.store.cancel(job)
+            if self.active and self.active[0]==job:
+                self.active[1].set()
+        return status
+
+    def state(self,offset=0):
+        key=self.store.selected()
+        result=dict(version=VERSION,library=key,libraries=self.store.libraries(),
+                    jobs=self.store.jobs(key,offset),versions=self.store.versions(key) if key else [],
+                    home=str(self.home),connections=self.connections(),cache=self.store.count_cache(),
+                    unavailable=LIMITATIONS,health=self.failure,space=None,online=False,documents=[])
+        if key:
+            item=self.store.get("library",key)
+            result["owner"]=item.get("owner")
+            try:
+                root=scoped(self,item)
+                disk=shutil.disk_usage(root)
+                result.update(online=True,space=dict(free=disk.free,total=disk.total))
+                doc=self.store.current(key,"documents")
+                if doc:
+                    result["documents"]=[{k:v for k,v in d.items() if k in ("id","kind","name")}
+                                         for d in doc["receipt"]["items"]]
+            except Exception as ex:
+                result["location_error"]=classify(ex).public(local=True)
+        return result
+
+    def summary(self):
+        # Explicit allowlist. Never export provider URLs, paths, queries, raw
+        # events, error detail, workstation identifiers, filenames or row data.
+        key=self.store.selected()
+        data=self.store.jobs(key,limit=50)
+        count={}
+        for item in data["items"]:
+            code=(item["error"] or {}).get("code")
+            status=item["status"]
+            count[status]=count.get(status,0)+1
+        jobs=[dict(kind=i["kind"],status=i["status"],error=(i["error"] or {}).get("code"),
+                   elapsed_ms=max(0,i["updated"]-i["created"])) for i in data["items"]]
+        return dict(version=VERSION,example=bool(key and self.store.get("library",key)["mode"]=="example"),
+                    recent=count,total_tasks=data["total"],tasks=jobs,
+                    active_components=[r["component"] for r in self.store.versions(key) if r["active"]],
+                    full_library_accepted=False)

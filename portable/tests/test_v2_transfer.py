@@ -168,6 +168,23 @@ class Downloads(unittest.TestCase):
         self.download()
         self.assertEqual(sum(self.net.count.values()),count)
 
+    def test_validator_only_recovery_after_publish_before_registration(self):
+        for mode in ("ranged","whole"):
+            self.net.mode=mode
+            obj=transport.Transfer(self.store,self.lib,self.root,self.net,lambda:None,lambda *a,**k:None,
+                                   lambda *a:None,block=BLOCK,floor=0)
+            target=self.root/mode
+            options=dict(validator='"v1"',size=len(PAYLOAD))
+            self.assertEqual(obj.fetch(target,[SOURCE],**options)[1],EXPECTED)
+            obj.store=Store(self.store.home)
+            count=sum(self.net.count.values())
+            self.assertEqual(obj.fetch(target,[SOURCE],**options)[1],EXPECTED)
+            self.assertEqual(sum(self.net.count.values()),count)
+            target.write_bytes(b"!"*len(PAYLOAD))
+            with self.assertRaises(Fault) as err:
+                obj.fetch(target,[SOURCE],**options)
+            self.assertEqual(err.exception.code,"hash_mismatch")
+
     def test_http_fallback_version_and_permissions(self):
         for mode,code in [("denied","network_access"),("changed","source_changed"),
                           ("wrong-offset","source_changed"),("corrupt","hash_mismatch")]:

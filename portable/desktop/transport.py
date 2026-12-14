@@ -220,14 +220,18 @@ class Transfer:
         if not target.is_relative_to(self.root):
             raise Fault("unsafe_path")
         target.parent.mkdir(parents=True,exist_ok=True)
-        key=hashlib.sha256(pack([self.library,str(target),sha256,md5,validator]).encode()).hexdigest()
+        key=hashlib.sha256(pack([self.library,str(target),sha256,md5,validator,urls[0] if not (sha256 or md5) else None]).encode()).hexdigest()
         part=safe(target.parent/(".ft-"+key[:24]+".part"))
         if target.exists():
             sha,check=digests(target,self.cancel,self.report)
             if ((size and size!=target.stat().st_size) or (sha256 and sha256!=sha) or (md5 and md5!=check)):
                 raise Fault("hash_mismatch","已有同名文件与清单不符，原件已保留。")
             if not (sha256 or md5):
-                raise Fault("version_conflict","已有文件须先对照本机保存的摘要核验。")
+                pinned=self.store.download_pin(key)
+                if not pinned:
+                    raise Fault("version_conflict","已有文件须先对照本机保存的摘要核验。")
+                if pinned!=sha:
+                    raise Fault("hash_mismatch")
             self.store.close_checkpoint(key)
             self.event("reused",{"bytes":target.stat().st_size})
             return target,sha
@@ -253,7 +257,7 @@ class Transfer:
         if first is None:
             if part.exists() and part.stat().st_size:
                 raise Fault("range")
-            return self._whole(target,urls,sha256,md5,size,validator,max_size)
+            return self._whole(target,urls,sha256,md5,size,validator,max_size,key)
         metadata=dict(size=total,block=self.block,version=None if sha256 else version,
                       pinned=sha256 or md5 or validator)
         if part.exists():
@@ -399,11 +403,12 @@ class Transfer:
             self.store.close_checkpoint(key)
             raise Fault("hash_mismatch","未接入。错误版本已单独保留。")
         self.cancel()
+        self.store.download_pin(key,sha)
         publish(part,target)
         self.store.close_checkpoint(key)
         return target,sha
 
-    def _whole(self,target,urls,sha256,md5,size,validator,max_size):
+    def _whole(self,target,urls,sha256,md5,size,validator,max_size,key):
         self.event("whole_file",{"resume_supported":False})
         def transfer(url):
             response=self.web.open(url,{},self.cancel)
@@ -435,6 +440,7 @@ class Transfer:
                 if ((sha256 and sha.hexdigest()!=sha256) or (md5 and check.hexdigest()!=md5)
                         or digests(temp,self.cancel)[0]!=sha.hexdigest()):
                     raise Fault("hash_mismatch")
+                self.store.download_pin(key,sha.hexdigest())
                 publish(temp,target)
                 return target,sha.hexdigest()
             finally:
