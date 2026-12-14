@@ -120,7 +120,8 @@ def library_roots(owner, cfg):
             reports = sorted(history.glob('*.json'), key=lambda p:p.stat().st_mtime_ns, reverse=True)[:12]
             for report in reports:
                 doc = optional(report)
-                for value in (doc.get('target'),doc.get('directories',{}).get('target')):
+                directories = doc.get('directories')
+                for value in (doc.get('target'),directories.get('target') if isinstance(directories,dict) else None):
                     if isinstance(value,str) and Path(value).is_absolute():
                         roots.append(Path(value))
     except ERRORS:
@@ -279,6 +280,26 @@ def libraries(home):
 
 def remember_choice(home, root):
     save(home/'user/config/library-source.json', {'directory':str(root)})
+
+
+def component_active(home, key):
+    """Check which installation the reader pointer belongs to, without reading its data."""
+    from library_repair import FOLDERS
+    pointers={'pubchem':'pubchem-current-reader.json','pathways':'pathways-current-reader.json',
+              'ecotox':'ecotox-current-reader.json','bioassay':'pubchem-bioassay-current.json'}
+    doc = optional(home/'user/config'/pointers[key])
+    try:
+        root = Path(doc['folder' if key=='ecotox' else 'root'])
+        if not root.is_absolute() or root.parent.name!=FOLDERS[key] or not re.fullmatch('[a-f0-9]{64}',root.name):
+            return False
+        selected = preference(home)
+        if selected and root.parent.parent not in library_roots(selected,{}):
+            return False
+        required={'pubchem':'snapshot.json','ecotox':'receipt.json',
+                  'bioassay':'query-v1/receipt.json','pathways':'generation.json'}
+        return C.safe(root/required[key]).is_file()
+    except ERRORS:
+        return False
 
 
 def selected_pin(home):

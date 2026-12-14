@@ -290,12 +290,46 @@ class TaskEngine:
  @staticmethod
  def _fixed(spec):
   return {k:v for k,v in spec.items() if k not in ('ready','preview','space','blockers','warnings','observed_at','job_id','_job_id')}
+ def _compact_history(self,d):
+  """Bound the active journal, leaving completed library receipts in place."""
+  reserve=min(self.max_state//3,160*1024)
+  def full():
+   return (len(d['jobs'])>=self.max_jobs or len(d['plans'])>=self.max_plans
+           or len(_json(d))+reserve>self.max_state)
+  if not full():return
+  # Older previews that were never executable hold no job or receipt.
+  for pid,plan in sorted(d['plans'].items(),key=lambda item:item[1]['created_at']):
+   if not full():return
+   if not plan.get('job_id') and not plan['spec'].get('ready'):
+    del d['plans'][pid]
+  for jid,job in sorted(d['jobs'].items(),key=lambda item:item[1]['created_at']):
+   if not full():return
+   if job['adapter']!='whole-library' or job['status'] in ACTIVE or job['status']=='awaiting-restart':
+    continue
+   thread=self._threads.get(jid)
+   if thread and thread.is_alive():continue
+   # Only retire tasks with a durable final receipt. Partly written or
+   # cancelled tasks must retain their state until recovery.
+   report=self.home/'runtime/whole-library-reports'/(jid+'.json')
+   try:
+    if job['status'] not in ('blocked','complete') or not _safe(report,False).is_file():continue
+    receipt=_decode(_read(report,32*1024**2))
+    if (not isinstance(receipt,dict) or receipt.get('job_id')!=jid
+        or not isinstance(receipt.get('items'),list) or not isinstance(receipt.get('groups'),list)):
+     continue
+   except (TaskError,OSError,ValueError):
+    continue
+   d['plans'].pop(job['plan_id'],None)
+   del d['jobs'][jid]
+   d['idempotency']={k:v for k,v in d['idempotency'].items() if v.get('job_id')!=jid}
+   self._threads.pop(jid,None);self._events.pop(jid,None);self._last_progress.pop(jid,None)
  def create_plan(self,adapter,request):
   if not isinstance(request,dict) or len(_json(request))>self.max_request:_fail('request_bound','Bounded request object required',400)
   with self._lock:
    spec,revisions=self._inspect(adapter,request)
    now=time.time();d=copy.deepcopy(self._doc)
-   d['plans']={k:v for k,v in d['plans'].items() if v.get('job_id') or v['expires_at']>now}
+   d['plans']={k:v for k,v in d['plans'].items() if v.get('job_id') or (v['expires_at']>now and v['session_id']==self._session)}
+   self._compact_history(d)
    if len(d['plans'])>=self.max_plans:_fail('plan_capacity','Plan capacity reached')
    pid=uuid.uuid4().hex
    plan={'plan_id':pid,'adapter':adapter,'request':copy.deepcopy(request),'spec':spec,'context_revisions':revisions,
@@ -526,7 +560,9 @@ class TaskEngine:
   with self._lock:
    if jid not in self._doc['jobs']:_fail('unknown_job','Unknown job',404)
   if reconcile:self.reconcile_pending()
-  with self._lock:return self._job_view(self._doc['jobs'][jid])
+  with self._lock:
+   if jid not in self._doc['jobs']:_fail('unknown_job','Job left the active history',404)
+   return self._job_view(self._doc['jobs'][jid])
  def capabilities(self):
   self.reconcile_pending()
   with self._lock:

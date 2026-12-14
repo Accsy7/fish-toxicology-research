@@ -239,3 +239,66 @@ class Recovery(unittest.TestCase):
             self.assertEqual(rows[-1]['status'],'verified',str(rows[-1]))
             self.assertEqual(rows[-1]['id'],'synonyms')
             self.assertEqual(sum(r['status']=='blocked' for r in rows),67)
+
+    def test_journal_rotates_only_completed_receipts(self):
+        receipts=[]
+        def complete(spec,cancel,emit):
+            path=self.adapter.history/(spec['job_id']+'.json')
+            discovery.save(path,dict(job_id=spec['job_id'],items=[],groups=[]))
+            receipts.append(path)
+            return dict(status='complete',receipt=str(path))
+        with patch.object(self.adapter,'run',side_effect=complete), \
+             TaskEngine(self.home,self.home/'runtime/history',{'whole-library':self.adapter},
+                        origin='http://127.0.0.1:8022',max_jobs=2,max_plans=3) as engine:
+            for i in range(5):
+                plan=engine.create_plan('whole-library',{'scope':'repair'})
+                body={k:plan[k] for k in ('plan_digest','confirmation_token')}
+                job=engine.execute(plan['plan_id'],body,'request-'+str(i))['job']
+                engine._threads[job['job_id']].join(8)
+                self.assertEqual(engine.job(job['job_id'])['status'],'complete')
+            self.assertEqual(engine.capabilities()['total_jobs'],2)
+        self.assertEqual(len(receipts),5)
+        for path in receipts:
+            self.assertEqual(discovery.load(path)['job_id'],path.stem)
+
+    def test_cross_library_components_are_not_advertised(self):
+        other=marked(self.top/'other'/discovery.NAME)
+        root=other/'current-ecotox'/('1'*64)
+        discovery.save(root/'receipt.json',{'format':1})
+        discovery.save(self.home/'user/config/ecotox-current-reader.json',dict(folder=str(root)))
+        discovery.remember_choice(self.home,self.root)
+        self.assertFalse(self.adapter.capabilities()['current_ecotox_installed'])
+        discovery.remember_choice(self.home,other)
+        self.assertTrue(self.adapter.capabilities()['current_ecotox_installed'])
+
+    def test_two_valid_repair_runs_with_real_local_documents(self):
+        from sources import material_sources
+        catalog=[]
+        bundled=self.top/'bundle'/'recipient-materials'
+        bundled.mkdir(parents=True)
+        for number in range(66):
+            data=('synthetic record '+str(number)).encode()
+            sha=hashlib.sha256(data).hexdigest()
+            name='item-'+str(number)
+            (bundled/name).write_bytes(data)
+            catalog.append(dict(id=name,kind='html',required=True,optional=False,blocked_reason=None,
+                                label=name,urls=[],filename=name+'.html',bytes=len(data),sha256=sha))
+        self.make_raw()
+        with patch.object(host,'APP',bundled.parent), \
+             patch.object(material_sources,'catalog',return_value={'objects':catalog,'allowed_hosts':[]}), \
+             patch.object(repair,'repair_base',return_value=('synthetic base',False)):
+            before=None
+            for digit in ('1','2'):
+                spec=repair.inspect(self.adapter,{})
+                result=repair.run(self.adapter,dict(spec,job_id=digit*32),noop,noop)
+                rows=self.adapter.detail(digit*32)['items']
+                self.assertEqual(len(rows),68,str(rows[:1]))
+                self.assertEqual(result['status'],'complete',str(result['issues']))
+                self.assertEqual(result['business_status'],'checked')
+                self.assertFalse(result['whole_library_ready'])
+                self.assertEqual(len([row for row in rows if row['group']=='sources']),66)
+                files={p:p.stat().st_mtime_ns for p in (self.root/'materials').rglob('*.html')}
+                self.assertEqual(len(files),66)
+                if before is not None:
+                    self.assertEqual(before,files)
+                before=files

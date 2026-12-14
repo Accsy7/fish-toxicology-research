@@ -23,8 +23,10 @@ def forward(h,home,service):
             raise ValueError('不支持的本地资料查询请求。')
     elif path.startswith(SYN):
         if path[len(SYN):] not in ('lookup','lookup.csv','query','export','status'):return False
-        from local_library_discovery import selected_pin
-        if not selected_pin(home):return False
+        # External material reads belong to the preparation process. The browser
+        # runtime can only consult its own local pointer before forwarding.
+        from local_library_discovery import optional
+        if not optional(home/'user/config/discovered-synonyms.json').get('binding'):return False
         if h.command not in ('GET','POST'):raise ValueError('不支持的同义词请求。')
     else:return False
     for key in ('Content-Length','Transfer-Encoding','Host','Origin'):
@@ -110,6 +112,12 @@ class Reply:
 
 def dispatch(h,home):
     path=urlsplit(h.path).path
+    for prefix,key in ((SDF,'pubchem'),(BIOASSAY,'bioassay'),(ECOTOX,'ecotox'),(PATHWAYS,'pathways')):
+        if path.startswith(prefix):
+            from local_library_discovery import component_active
+            if not component_active(home,key):
+                raise ValueError('该组件尚未接入所选资料库，请先检查并补齐。')
+            break
     if path.startswith(SDF):
         import current_sdf_reader
         return current_sdf_reader.serve(Reply(h),home)

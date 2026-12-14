@@ -28,7 +28,7 @@ SERVER = "software/toolkit/tools/serve_workspace.py"
 FRONT = "frontend-r10/index.html"
 # Only explicit product files. Never walk a working directory into the package.
 OVERLAY = (
-    "portable_boot.py", "local_library_discovery.py", "library_repair.py",
+    "data_preparation.py", "portable_boot.py", "local_library_discovery.py", "library_repair.py",
     "whole_library.py", "current_reader_http.py", "current_synonyms.py",
     "components/current_pubchem_sdf.py", "public_current_base.py",
 )

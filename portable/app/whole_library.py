@@ -221,11 +221,9 @@ class WholeLibrary:
         return result
 
     def capabilities(self):
-        pointers={"pubchem":"pubchem-current-reader.json","synonyms":"pubchem-synonyms-current.json",
-                  "ecotox":"ecotox-current-reader.json","bioassay":"pubchem-bioassay-current.json",
-                  "pathways":"pathways-current-reader.json"}
-        installed={"current_"+k+"_installed":(self.home/"user/config"/name).is_file() for k,name in pointers.items()}
         import local_library_discovery as discovery
+        installed={"current_"+key+"_installed":discovery.component_active(self.home,key)
+                   for key in PUBLIC_COMPONENTS if key!="synonyms"}
         installed["current_synonyms_installed"]=bool(discovery.selected_pin(self.home))
         libraries=[str(root) for root in discovery.libraries(self.home)]
         return {"implemented":True,"enabled":True,"supported_actions":["obtain"],"groups":GROUPS,**installed,
@@ -449,7 +447,7 @@ class WholeLibrary:
             cancel_check()
             discovery.remember_choice(self.home,target)
             detail=self.history/(spec["job_id"]+".json")
-            discovery.save(detail,{"items":[],"groups":[],"target":str(target)})
+            discovery.save(detail,{"job_id":spec["job_id"],"items":[],"groups":[],"target":str(target)})
             return {"status":"complete","business_status":"awaiting-restart","scope":"reconnect","restart_required":True,
                     "reason":"已记住资料位置。重新打开本版后自动校验并接入可用组件。","receipt":str(detail),"groups":[]}
         source=spec["directories"].get("source_dir")
