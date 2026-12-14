@@ -289,6 +289,9 @@ dt{color:var(--secondary)}
   .search>button{align-self:start}
   .ws-browser-layout{display:block}
   .collection{display:none}
+  th,td{min-width:54px;padding:10px 7px}
+  th:last-child,td:last-child{min-width:46px}
+  td{overflow-wrap:break-word;max-width:230px}
   .exportbar .actions{gap:8px}
   .exportbar button{padding:5px 10px;font-size:13px}
   .notice{gap:8px;flex-wrap:wrap}
@@ -341,5 +344,6 @@ dt{color:var(--secondary)}
   .data-support-section h2{font-size:18px}
   .section h2{font-size:19px}
   .exportbar button{padding-inline:7px}
+  th,td{font-size:12px;min-width:44px;padding-inline:5px}
   .d-foot button{font-size:12px;padding:6px}
 }

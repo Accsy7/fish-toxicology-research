@@ -166,6 +166,19 @@ async function main(){
     assert(fs.readFileSync(await csv.path(),"utf8").includes("4539"));
     await screenshot("names");
     await page.setViewportSize({width:390,height:840});
+    // Compact table padding should keep both sample spellings intact.
+    for(const width of [320,390]){
+      await page.setViewportSize({width,height:840});
+      const table=await page.locator(".tablewrap").evaluate(el=>{
+        const cells=[...el.querySelectorAll("td:nth-child(2),td:nth-child(3)")];
+        return {fits:el.scrollWidth<=el.clientWidth+1,unbroken:cells.length===4&&cells.every(cell=>{
+          const text=document.createRange();
+          text.selectNodeContents(cell);
+          return text.getClientRects().length===1;
+        })};
+      });
+      assert(table.fits&&table.unbroken,"Synonym table wrap at "+width+" "+JSON.stringify(table));
+    }
     await screenshot("names-mobile");
     await click("accept");
     await visible("查询与导出回读通过");
