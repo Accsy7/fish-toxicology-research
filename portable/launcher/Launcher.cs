@@ -14,8 +14,14 @@ using System.Web.Script.Serialization;
 using System.Collections.Generic;
 class Launcher {
  static readonly string Home=Path.GetDirectoryName(System.Reflection.Assembly.GetExecutingAssembly().Location);
- static readonly string State=Path.Combine(Home,"runtime","session.json");
+#if DESKTOP_V2
+ static readonly string Working=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"FishToxicology","Desktop2");
+ static readonly string Prefix=@"Local\FishToxicology-Desktop-v2";
+#else
+ static readonly string Working=Home;
  static readonly string Prefix="Local\\FishToxicology-"+Hash(Home.ToLowerInvariant()).Substring(0,24);
+#endif
+ static readonly string State=Path.Combine(Working,"runtime","session.json");
  static Process Child; static IntPtr Job; static string Token,Run,StopName; static int Port;
  static Mutex Single; static bool OwnMutex,Ready,Uncontained; static EventWaitHandle StopSignal;
  static bool Headless,NoBrowser; static NotifyIcon Tray;
@@ -106,7 +112,7 @@ class Launcher {
    if((string)s["stop_event"]!=expected)throw new Exception("停止事件与当前运行记录不符。");
    using(var e=EventWaitHandle.OpenExisting(expected))e.Set();
    if(!owner.WaitForExit(20000))throw new Exception("退出等待超时：主启动器仍在运行；退出未完成。");
-   var final=Json.Deserialize<Dictionary<string,object>>(File.ReadAllText(Path.Combine(Home,"runtime","logs","result-"+(string)s["run_id"]+".json"),Encoding.UTF8));
+   var final=Json.Deserialize<Dictionary<string,object>>(File.ReadAllText(Path.Combine(Working,"runtime","logs","result-"+(string)s["run_id"]+".json"),Encoding.UTF8));
    if((string)final["run_id"]!=(string)s["run_id"]||(string)final["cleanup"]!="complete"||
       (string)final["status"]!="stopped"||Convert.ToInt32(final["exit_code"])!=0||owner.ExitCode!=0)
     throw new Exception("主程序未正常退出；进程返回 "+owner.ExitCode+"。请查看 runtime\\logs。");
@@ -120,13 +126,13 @@ class Launcher {
   }catch(IOException){return false;}catch(ArgumentException){return false;}catch(InvalidOperationException){return false;}catch(KeyNotFoundException){return false;}catch(InvalidDataException){return false;}
  }
  static void Browser(int port){Process.Start(new ProcessStartInfo("http://127.0.0.1:"+port+"/?view=1&tab=data"){UseShellExecute=true});}
- static void Log(string text){lock(LogLock){Directory.CreateDirectory(Path.Combine(Home,"runtime","logs"));string name=OwnMutex?"launcher.log":"command-"+Process.GetCurrentProcess().Id+".log";File.AppendAllText(Path.Combine(Home,"runtime","logs",name),DateTime.UtcNow.ToString("o")+" "+text+Environment.NewLine,new UTF8Encoding(false));}}
+ static void Log(string text){lock(LogLock){Directory.CreateDirectory(Path.Combine(Working,"runtime","logs"));string name=OwnMutex?"launcher.log":"command-"+Process.GetCurrentProcess().Id+".log";File.AppendAllText(Path.Combine(Working,"runtime","logs",name),DateTime.UtcNow.ToString("o")+" "+text+Environment.NewLine,new UTF8Encoding(false));}}
  static void Error(Exception e){try{Log(e.ToString());}catch{}if(!Headless)MessageBox.Show(e.Message+"\n\n详情见 runtime\\logs。原资料没有修改。","鱼类毒性研究数据库",MessageBoxButtons.OK,MessageBoxIcon.Error);}
  static int FreePort(int preferred){var s=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp);s.ExclusiveAddressUse=true;try{s.Bind(new IPEndPoint(IPAddress.Loopback,preferred));return ((IPEndPoint)s.LocalEndPoint).Port;}catch(SocketException){s.Dispose();s=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp);s.ExclusiveAddressUse=true;s.Bind(new IPEndPoint(IPAddress.Loopback,0));return ((IPEndPoint)s.LocalEndPoint).Port;}finally{s.Dispose();}}
  static void StartOwned(string py,string boot,string app,string config) {
-  string tmp=Path.Combine(Home,"runtime","tmp");Environment.SetEnvironmentVariable("TEMP",tmp);Environment.SetEnvironmentVariable("TMP",tmp);Environment.SetEnvironmentVariable("PYTHONDONTWRITEBYTECODE","1");
+  string tmp=Path.Combine(Working,"runtime","tmp");Environment.SetEnvironmentVariable("TEMP",tmp);Environment.SetEnvironmentVariable("TMP",tmp);Environment.SetEnvironmentVariable("PYTHONDONTWRITEBYTECODE","1");
   // The child is suspended until job membership is established, so its descendants cannot escape.
-  using(var output=new FileStream(Path.Combine(Home,"runtime","logs","backend-"+Run+".log"),FileMode.CreateNew,FileAccess.Write,FileShare.ReadWrite))
+  using(var output=new FileStream(Path.Combine(Working,"runtime","logs","backend-"+Run+".log"),FileMode.CreateNew,FileAccess.Write,FileShare.ReadWrite))
   using(var input=new Microsoft.Win32.SafeHandles.SafeFileHandle(CreateFile("NUL",0x80000000,3,IntPtr.Zero,3,0,IntPtr.Zero),true)){
    if(input.IsInvalid)throw Native("无法打开后台输入。");
    IntPtr oh=output.SafeFileHandle.DangerousGetHandle(),ih=input.DangerousGetHandle();
@@ -176,7 +182,7 @@ class Launcher {
   string app=Path.Combine(Home,"software","app"),py=Path.Combine(app,"software","runtime","python","python.exe");
   var words=new List<string>();words.Add("-I -B -X utf8");words.Add(Q(Path.Combine(app,"portable_tools.py")));for(int i=1;i<args.Length;i++)words.Add(Q(args[i]));
   var info=new ProcessStartInfo(py,String.Join(" ",words));info.UseShellExecute=false;info.CreateNoWindow=true;info.WorkingDirectory=app;info.RedirectStandardOutput=true;info.RedirectStandardError=true;info.StandardOutputEncoding=Encoding.UTF8;info.StandardErrorEncoding=Encoding.UTF8;
-  Directory.CreateDirectory(Path.Combine(Home,"runtime","tmp"));info.EnvironmentVariables["TEMP"]=Path.Combine(Home,"runtime","tmp");info.EnvironmentVariables["TMP"]=info.EnvironmentVariables["TEMP"];info.EnvironmentVariables["PYTHONDONTWRITEBYTECODE"]="1";
+  Directory.CreateDirectory(Path.Combine(Working,"runtime","tmp"));info.EnvironmentVariables["TEMP"]=Path.Combine(Working,"runtime","tmp");info.EnvironmentVariables["TMP"]=info.EnvironmentVariables["TEMP"];info.EnvironmentVariables["PYTHONDONTWRITEBYTECODE"]="1";
   var child=Process.Start(info);var output=child.StandardOutput.ReadToEndAsync();var error=child.StandardError.ReadToEndAsync();child.WaitForExit();Console.Write(output.Result);Console.Error.Write(error.Result);Log("tool exit="+child.ExitCode);return child.ExitCode;
  }
  static int RunMain(string[] args){
@@ -189,11 +195,15 @@ class Launcher {
   while(!(OwnMutex=TakeMutex())){
    if(!Headless && StartupWindow.NotifyIfStarting(Prefix+"-startup-window"))return 0;
    if(ExistingReady())return 0;
+   #if DESKTOP_V2
+   try{var other=ReadState();if(!String.Equals((string)other["home"],Home,StringComparison.OrdinalIgnoreCase))
+      throw new ApplicationException("另一个版本仍在使用资料库。请先从通知区域退出该版本。");}catch(IOException){}
+#endif
    if(waiting.ElapsedMilliseconds>120000)throw new Exception("此目录的程序仍在启动或退出；没有启动重复后台。");
    Thread.Sleep(100);
   }
   if(!Headless){Application.EnableVisualStyles();Splash=new StartupWindow(Prefix+"-startup-window");}
-  Directory.CreateDirectory(Path.Combine(Home,"runtime","logs"));Directory.CreateDirectory(Path.Combine(Home,"runtime","tmp"));
+  Directory.CreateDirectory(Path.Combine(Working,"runtime","logs"));Directory.CreateDirectory(Path.Combine(Working,"runtime","tmp"));
   Run=Guid.NewGuid().ToString("N");StopName=Prefix+"-stop-"+Run;StopSignal=new EventWaitHandle(false,EventResetMode.ManualReset,StopName);
   byte[] key=new byte[32];using(var rng=RandomNumberGenerator.Create())rng.GetBytes(key);Token=BitConverter.ToString(key).Replace("-","").ToLowerInvariant();Port=FreePort(preferred);
   string app=Path.Combine(Home,"software","app"),py=Path.Combine(app,"software","runtime","python","python.exe"),boot=Path.Combine(app,"portable_boot.py");
@@ -213,7 +223,7 @@ class Launcher {
     Ready=true;
    }catch(WebException){}
    if(!Ready&&starting.ElapsedMilliseconds>90000){
-    string progress=Path.Combine(Home,"runtime","discovery-"+Run+".progress");
+    string progress=Path.Combine(Working,"runtime","discovery-"+Run+".progress");
     if(!File.Exists(progress)||(DateTime.UtcNow-File.GetLastWriteTimeUtc(progress)).TotalSeconds>90)
      throw new Exception("后台启动超时，请查看日志。");
     if(Splash!=null)Splash.SetStage("正在校验已有资料，完成后自动打开…");
@@ -238,7 +248,11 @@ class Launcher {
  }
  [STAThread] static int Main(string[] args) {
   Headless=Array.IndexOf(args,"--headless")>=0;NoBrowser=Headless||Array.IndexOf(args,"--no-browser")>=0;
+#if !DESKTOP_V2
   if(args.Length>0&&args[0]=="--tool"){Headless=true;try{return Tool(args);}catch(Exception e){Error(e);return 2;}}
+#else
+  Environment.SetEnvironmentVariable("FISH_V2_STATE",Working);
+#endif
   Exception report=null;
   try{Outcome=RunMain(args);}catch(Exception e){Reason=e.Message;Outcome=2;report=e;try{Log(e.ToString());}catch{}}
   finally{
@@ -251,8 +265,8 @@ class Launcher {
     finally{
      if(Job!=IntPtr.Zero){if(!CloseHandle(Job)){Outcome=2;Reason="作业句柄关闭失败。";}Job=IntPtr.Zero;}
      Phase=Outcome==0?"stopped":"failed";
-     try{if(Run!=null){Publish();Atomic(Path.Combine(Home,"runtime","logs","result-"+Run+".json"),ReadState());Log("finished run="+Run+" exit="+Outcome+" reason="+Reason);}}catch(Exception e){Outcome=2;report=e;}
-     if(Run!=null){try{File.Delete(Path.Combine(Home,"runtime","discovery-"+Run+".progress"));}catch(IOException){}catch(UnauthorizedAccessException){}}
+     try{if(Run!=null){Publish();Atomic(Path.Combine(Working,"runtime","logs","result-"+Run+".json"),ReadState());Log("finished run="+Run+" exit="+Outcome+" reason="+Reason);}}catch(Exception e){Outcome=2;report=e;}
+     if(Run!=null){try{File.Delete(Path.Combine(Working,"runtime","discovery-"+Run+".progress"));}catch(IOException){}catch(UnauthorizedAccessException){}}
      if(StopSignal!=null)StopSignal.Dispose();
      Single.ReleaseMutex();
     }

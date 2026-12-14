@@ -68,7 +68,7 @@ def index_members(folder):
             *sorted((folder/'activities').glob('cid_bucket=*/*.parquet'))]
 
 
-def install(home,target,cancel_check,emit_progress,*,plan=None):
+def install(home,target,cancel_check,emit_progress,*,plan=None,fetch=None):
     from .native_build import APP,brief,execute
     snap=plan or inspect(cancel_check)
     root=net._safe(Path(target)/'current-bioassay'/snap['snapshot_id'])
@@ -80,7 +80,7 @@ def install(home,target,cancel_check,emit_progress,*,plan=None):
     with concurrent.futures.ThreadPoolExecutor(net.MAX_TRANSFER_STREAMS) as network:
         for entry in snap['entries']:
             cancel_check()
-            path,sha=net.download(entry,raw,network,cancel_check,emit_progress)
+            path,sha=(fetch(entry,raw) if fetch else net.download(entry,raw,network,cancel_check,emit_progress))
             sig=identity(path)
             if sig[2]!=entry['bytes']:raise ValueError('BioAssay 本地长度与上游清单不一致。')
             rows[entry['name']]=dict(sha256=sha,identity=sig)

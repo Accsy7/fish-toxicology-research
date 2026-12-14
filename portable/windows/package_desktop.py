@@ -1,0 +1,143 @@
+"""Compile the public desktop from the checkout and pinned redistributables only."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import urllib.request
+import zipfile
+
+HERE=Path(__file__).resolve().parent
+SOURCE=HERE.parent
+sys.path.insert(0,str(SOURCE/'desktop'))
+from store_v2 import VERSION
+
+COMPILER=Path(os.environ.get("SystemRoot","."))/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
+PYTHON_URL="https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
+PYTHON_SHA="52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
+EXISTING=(
+    "base_release_tools.py","portable_common.py","data_preparation.py","local_library_discovery.py",
+    "current_synonyms.py","synonym_materials.py","current_sdf_reader.py","public_ecotox.py",
+    "current_pathways.py","rebuild_pathway_sources.py","sources/library_download.py",
+    "components/current_bioassay.py","components/current_bioassay_worker.py",
+    "components/current_pubchem_sdf.py","components/current_sdf_worker.py","components/native_build.py",
+    "addons/synonym-source/synonym_reader.py","addons/synonym-source/synonym_worker.py",
+    "addons/reactome-goa/native/reactome-directory/reactome_parser.py",
+    "addons/reactome-goa/native/reactome-directory/component-manifest.json",
+    "addons/reactome-goa/native/goa/tools/source_component.py",
+    "addons/originals/native/sdf/sdf_source_adapter.py","software/toolkit/tools/export_jobs.py",
+)
+
+
+def sha(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f,"sha256").hexdigest()
+
+
+def run(args,**opts):
+    subprocess.run([str(x) for x in args],check=True,**opts)
+
+
+def extract(package,dest):
+    with zipfile.ZipFile(package) as archive:
+        for item in archive.infolist():
+            if any(c in item.filename for c in (":","\\","..")) or item.filename.startswith("/"):
+                raise ValueError("Unsafe member")
+        archive.extractall(dest)
+
+
+def get_runtime(work,app):
+    wheels=work/"dependencies"
+    wheels.mkdir()
+    runtime=app/"software/runtime/python"
+    runtime.mkdir(parents=True)
+    archive=wheels/"python.zip"
+    with urllib.request.urlopen(PYTHON_URL,timeout=70) as src,archive.open("xb") as dest:
+        shutil.copyfileobj(src,dest)
+    if sha(archive)!=PYTHON_SHA:
+        raise ValueError("Unexpected CPython distribution")
+    extract(archive,runtime)
+    licenses=app/"licenses"
+    licenses.mkdir()
+    shutil.copy2(runtime/"LICENSE.txt",licenses/"CPython.txt")
+    run([sys.executable,"-m","pip","download","--disable-pip-version-check","--only-binary=:all:",
+         "--platform","win_amd64","--implementation","cp","--python-version","3.14","--abi","cp314",
+         "--no-deps","--require-hashes","-r",HERE/"runtime-lock.txt","-d",wheels])
+    site=runtime/"Lib/site-packages"
+    vendor=app/"addons/originals/vendor"
+    for wheel in wheels.glob("*.whl"):
+        indexed=wheel.name.startswith("indexed_gzip-")
+        extract(wheel,vendor if indexed else site)
+        if wheel.name.startswith("urllib3-"):
+            (app/"vendor-wheels").mkdir(exist_ok=True)
+            shutil.copy2(wheel,app/"vendor-wheels"/wheel.name)
+        with zipfile.ZipFile(wheel) as package:
+            names=[n for n in package.namelist() if not n.endswith("/") and
+                   Path(n).name.lower().startswith(("license","licence","copying","notice"))]
+            if not names:
+                raise ValueError("Missing dependency notices: "+wheel.name)
+            for i,name in enumerate(names):
+                (licenses/(wheel.stem.split("-")[0]+str(i)+".txt")).write_bytes(package.read(name))
+    (runtime/"python314._pth").write_text(
+        "python314.zip\n.\nLib/site-packages\n../../../addons/originals/vendor\n","ascii")
+    (licenses/"versions.json").write_text(json.dumps(
+        {p.name:sha(p) for p in sorted(wheels.iterdir())},indent=2),"utf8")
+    return runtime/"python.exe"
+
+
+def compile_windows(work,dest):
+    version=work/"BuildVersion.cs"
+    version.write_text('internal static class BuildVersion {public const string Value="'+VERSION+'";}',"ascii")
+    compiler=[COMPILER,"/nologo","/target:winexe","/platform:anycpu","/optimize+","/codepage:65001",
+              "/reference:System.Web.Extensions.dll"]
+    run(compiler+["/define:DESKTOP_V2","/out:"+str(dest/"FishToxicology.exe"),
+                  SOURCE/"launcher/Launcher.cs",SOURCE/"launcher/StartupWindow.cs"])
+    run(compiler+["/out:"+str(dest/"Uninstall.exe"),HERE/"DesktopRemoval.cs",version])
+
+
+def package(work,platform_only=False):
+    work.mkdir(parents=True,exist_ok=False)
+    dest=work/"product"
+    app=dest/"software"/"app"
+    app.mkdir(parents=True)
+    compile_windows(work,dest)
+    for name in EXISTING:
+        path=SOURCE/"app"/name
+        dst=app/name
+        dst.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(path,dst)
+    shutil.copy2(SOURCE.parent/"LICENSE",dest/"LICENSE.txt")
+    python=get_runtime(work,app)
+    run([python,"-I","-B","-X","utf8","-c","import duckdb,openpyxl,urllib3,sqlite3,indexed_gzip,ssl; print('Runtime OK',duckdb.__version__,sqlite3.sqlite_version)"])
+    if platform_only:
+        return
+    for name in ("portable_boot.py","store_v2.py","diagnostics.py","transport.py","library_v2.py",
+                 "queries_v2.py","ui/index.html","ui/desktop.js","ui/desktop.css"):
+        dst=app/name
+        dst.parent.mkdir(parents=True,exist_ok=True)
+        shutil.copy2(SOURCE/"desktop"/name,dst)
+    shutil.copy2(SOURCE/"desktop/使用说明.txt",dest/"使用说明.txt")
+    files=[{"path":p.relative_to(dest).as_posix(),"bytes":p.stat().st_size,"sha256":sha(p)}
+           for p in sorted(dest.rglob("*")) if p.is_file()]
+    (dest/"distribution.json").write_text(json.dumps(dict(version=VERSION,private_materials=False,
+        commit=os.environ.get("GITHUB_SHA"),files=files),ensure_ascii=False,indent=1),"utf8")
+    output=work/"dist"
+    output.mkdir()
+    recipe=work/"setup.iss"
+    recipe.write_text((HERE/"setup.iss").read_text("utf8"),"utf-8-sig")
+    compiler=Path(os.environ["ProgramFiles(x86)"])/"Inno Setup 6/ISCC.exe"
+    run([compiler,"/Qp","/DBuildVersion="+VERSION,"/DBuildRoot="+str(dest),
+         "/DBuildOutput="+str(output),recipe])
+    setup=next(output.glob("*.exe"))
+    print("DESKTOP INSTALLER",setup.name,setup.stat().st_size,sha(setup))
+
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser()
+    parser.add_argument("build",type=Path)
+    parser.add_argument("--platform-only",action="store_true")
+    args=parser.parse_args()
+    package(args.build,args.platform_only)

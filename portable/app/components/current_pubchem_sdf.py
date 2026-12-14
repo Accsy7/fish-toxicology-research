@@ -490,7 +490,7 @@ def build_one(root,entry,path,sha,cancel):
         return _rows(root,entry,proof,paths)
 
 
-def run(target,cancel_check,emit_progress,snapshot=None):
+def run(target,cancel_check,emit_progress,snapshot=None,*,fetch=None):
     snapshot=snapshot or inspect(cancel_check,emit_progress)
     entries=snapshot['entries']
     key=snapshot['snapshot_id']
@@ -525,7 +525,8 @@ def run(target,cancel_check,emit_progress,snapshot=None):
             for job in finished:collect(job)
             builds-=finished
             emit_progress(dict(phase='下载当前 PubChem 分片',object=entry['name'],completed=i,total=len(entries)))
-            path,sha=download(entry,root/'raw',network,cancel_check,emit_progress)
+            path,sha=(fetch(entry,root/'raw') if fetch else
+                      download(entry,root/'raw',network,cancel_check,emit_progress))
             if len(builds)>=workers:
                 done,builds=concurrent.futures.wait(builds,return_when=concurrent.futures.FIRST_COMPLETED)
                 for job in done:collect(job)

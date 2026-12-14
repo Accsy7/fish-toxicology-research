@@ -92,7 +92,7 @@ def _fetch(item,path,cancel,progress):
     return retry_transfer(copy,cancel,lambda *a:None)
 
 
-def build(plan,root,cancel,emit):
+def build(plan,root,cancel,emit,*,fetch=None):
     root=files.safe(root)
     pathway=root/'reactome'
     pathway.mkdir()
@@ -100,8 +100,10 @@ def build(plan,root,cancel,emit):
     raw={k:(root/'goa-in.gaf.gz' if k=='goa' else pathway/'raw'/v['url'].split('/')[-1]) for k,v in plan['inputs'].items()}
     transferred={k:0 for k in raw}
     def obtain(key):
+        if fetch:
+            return key,fetch(key,plan['inputs'][key],raw[key])
         return key,_fetch(plan['inputs'][key],raw[key],cancel,lambda n: transferred.update({key:n}))
-    with concurrent.futures.ThreadPoolExecutor(3) as pool:
+    with concurrent.futures.ThreadPoolExecutor(1 if fetch else 3) as pool:
         checksums={}
         pending={pool.submit(obtain,key) for key in raw}
         last=-1
@@ -112,13 +114,14 @@ def build(plan,root,cancel,emit):
                 key,checksums_for_key=future.result()
                 checksums[key]=checksums_for_key
             transferred_bytes=sum(transferred.values())
-            if transferred_bytes!=last:
+            if fetch is None and transferred_bytes!=last:
                 emit(dict(phase='download',object='Reactome 通路与 GOA',object_bytes=transferred_bytes,
                           object_total=plan['estimated_bytes']))
                 last=transferred_bytes
     native=NATIVE/'reactome-directory'
     parser=module(native/'reactome_parser.py')
     desc=json.loads((native/'component-manifest.json').read_bytes())['descriptor']
+    desc['parser_sha256']=digest(native/'reactome_parser.py')
     desc['source_release']=plan['release']
     desc['source_assets']=[]
     desc['rights']={'purpose':'local_research_only','redistribution_admitted':False,
@@ -170,7 +173,7 @@ def pointer(home):
     return files.safe(home/'user/config/pathways-current-reader.json')
 
 
-def install(home,target,cancel,emit,*,plan=None):
+def install(home,target,cancel,emit,*,plan=None,fetch=None):
     plan=plan or inspect(cancel)
     base=files.safe(target/'current-pathways')
     base.mkdir(parents=True,exist_ok=True)
@@ -181,7 +184,7 @@ def install(home,target,cancel,emit,*,plan=None):
             root=Path(temp)/'build'
             root.mkdir()
             emit(dict(phase='取得通路目录、层级与 GOA 原件',object='Reactome '+plan['release']))
-            proof=build(plan,root,cancel,emit)
+            proof=build(plan,root,cancel,emit,fetch=fetch)
             if inspect(cancel)['snapshot_id']!=plan['snapshot_id']:
                 raise ValueError('来源在本轮构建期间更新，请重新开始此组件安装。')
             atomic(root/'generation.json',proof)

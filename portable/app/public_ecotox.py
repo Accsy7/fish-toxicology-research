@@ -279,7 +279,7 @@ def activate(home, folder):
     atomic_data(pointer,json.dumps(binding,ensure_ascii=False).encode())
 
 
-def install(home, target, cancel_check, emit_progress, *, release=None):
+def install(home, target, cancel_check, emit_progress, *, release=None, fetch=None):
     release = release or inspect(cancel_check)
     name = release.get('name', '')
     match = NAME.fullmatch(name)
@@ -296,7 +296,7 @@ def install(home, target, cancel_check, emit_progress, *, release=None):
         raise OSError('ECOTOX 下载与建库需要原料、查询索引及磁盘运行余量。')
     database = safe(folder / 'fish-results.sqlite3')
     receipt = safe(folder / 'receipt.json')
-    archive, arc_hash = download(release, folder, cancel_check, emit_progress)
+    archive, arc_hash = (fetch(release,folder) if fetch else download(release, folder, cancel_check, emit_progress))
     info = json.loads(receipt.read_bytes()) if receipt.is_file() else {}
     if not (info.get('generation')==identity and info.get('format')==FORMAT and info.get('archive_sha256')==arc_hash
             and database.is_file() and info.get('db_sha256')==digest(database,cancel_check)):

@@ -1,0 +1,18 @@
+{
+  "descriptor": {
+    "component_schema": "reactome-directory-hierarchy-v1",
+    "module_id": "reactome-directory-hierarchy",
+    "module_version": "0.2.0-portable.1",
+    "numeric_taxonomy_mapping_included": false,
+    "parser_sha256": "",
+    "provider": "Reactome",
+    "rights": {},
+    "scientific_judgments_created": 0,
+    "source_assets": [],
+    "source_member_mapping_included": false,
+    "source_release": "",
+    "source_species": [
+      "Danio rerio"
+    ]
+  }
+}
