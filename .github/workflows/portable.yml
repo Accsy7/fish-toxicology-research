@@ -137,3 +137,23 @@ jobs:
         run: node --check portable/desktop/ui/desktop.js
       - name: Compile the per-user installer from public source
         run: python -I -B -X utf8 portable/windows/package_desktop.py "$env:RUNNER_TEMP\desktop"
+      - name: Exercise the installed application in Chrome and uninstall it
+        env:
+          NODE_PATH: ${{ runner.temp }}\node_modules
+        run: |
+          npm install --prefix "$env:RUNNER_TEMP" --no-package-lock --ignore-scripts playwright-core@1.58.2
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -B -X utf8 portable/windows/check_desktop.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: desktop-fixture-screens
+          path: ${{ runner.temp }}/desktop-screens/*.jpg
+          if-no-files-found: ignore
+          retention-days: 5
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-installer
+          path: ${{ runner.temp }}/desktop/dist/*.exe
+          if-no-files-found: error
+          retention-days: 30
