@@ -58,14 +58,15 @@ async function fishWorksheet(data) {
   throw Error('无法读取结果工作表');
 }
 
-async function fishReadback() {
+async function fishReadback(ready) {
   const species='Oryzias melastigma', common='/api/workspace/';
   const filter='kind=species&term='+encodeURIComponent(species);
   const synonym='/api/synonyms/v1/', query='?term=Norfloxacin&limit=100';
   const read=async path=>new TextDecoder().decode(await fishExportBytes(path));
   const results={species:'unavailable',xlsx:'skipped',sql:'skipped',synonyms:'unavailable',csv:'unavailable'};
   let found;
-  try {
+  if(!ready.base)results.species='skipped';
+  else try {
     const page=JSON.parse(await read(common+'search?'+filter+'&limit=5'));
     found=page.matches.find(row=>row.scientific_name===species&&row.taxon_id!=null);
     results.species=found?'pass':'mismatch';
@@ -84,6 +85,10 @@ async function fishReadback() {
       });
       results.sql=same?'pass':'mismatch';
     } catch {results.sql='unavailable'}
+  }
+  if(!ready.synonyms){
+    results.synonyms=results.csv='skipped';
+    return results;
   }
   try {
     const page=JSON.parse(await read(synonym+'query'+query));
@@ -132,18 +137,31 @@ function fishSaveSummary(job,checks) {
   setTimeout(()=>URL.revokeObjectURL(link.href),10000);
 }
 
-function FishReadbackPanel({job}) {
+function FishReadbackPanel({job,defaults}) {
   const h=LTh, [busy,setBusy]=v.useState(false), [checks,setChecks]=v.useState(null);
   const labels={species:'物种查询',xlsx:'Excel',sql:'SQL',synonyms:'同义词查询',csv:'CSV'};
   const statuses={pass:'一致',mismatch:'记录不匹配',unavailable:'未能读取',skipped:'未执行'};
+  const normalize=value=>String(value||'').replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
+  const target=normalize(job.intent?.target?.effective_path);
+  const status=job.result?.component_status||{};
+  // The base reader changes at boot, while a newly installed synonym index is live.
+  // A successful request to the old library cannot verify the new selection.
+  const ready={
+    base:!!target&&status.base==='verified'&&!!defaults.discovery?.base_id&&
+         normalize(defaults.discovery?.directory)===target,
+    synonyms:!!target&&status.synonyms==='verified'&&defaults.current_synonyms_installed===true&&
+             normalize(defaults.synonyms_directory)===target
+  };
   const run=async()=>{
     setBusy(true);setChecks(null);
-    try{setChecks(await fishReadback())}finally{setBusy(false)}
+    try{setChecks(await fishReadback(ready))}finally{setBusy(false)}
   };
   return h('section',{className:'wl-checks','aria-label':'查询和导出核对'},
     h('p',{},'核对海水青鳉记录和 Norfloxacin 名称记录。只读取本机结果，不上传资料。'),
+    !ready.base&&h('small',{},status.base==='verified'?'请先完全退出并重启软件，接入本次选定的基础库后再核对物种和导出。':'基础库未通过检查，本次跳过物种及 Excel、SQL 核对。'),
+    !ready.synonyms&&h('small',{},'本次资料库的同义词索引尚未接入，跳过同义词和 CSV 核对。'),
     h('div',{className:'wl-repair-actions'},
-      h('button',{type:'button',disabled:busy,onClick:run},busy?'正在回读…':'核对查询和导出'),
+      h('button',{type:'button',disabled:busy||(!ready.base&&!ready.synonyms),onClick:run},busy?'正在回读…':'核对查询和导出'),
       h('button',{type:'button',disabled:busy,onClick:()=>fishSaveSummary(job,checks)},'保存检查摘要')),
     checks&&h('dl',{'aria-live':'polite'},Object.entries(checks).map(([key,value])=>
       h('div',{key,'data-result':value},h('dt',{},labels[key]),h('dd',{},statuses[value])))),

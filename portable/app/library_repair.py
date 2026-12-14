@@ -106,19 +106,25 @@ def repair_base(home, target, owners, cancel, emit):
         return bound
     # Process complete media first. Multiple partial folders can contribute in turn.
     folders = dict.fromkeys([target, target.parent, *owners, Path.home()/'Downloads'])
-    sources, errors = [], []
-    for folder in folders:
-        cancel()
-        try:
-            check = base.preflight(folder, target=target)
-            if check['ready'] or check.get('known_files'):
-                sources.append((check['ready'], check.get('can_import',False),
-                                check.get('known_files',0), folder))
+    errors = []
+
+    def candidates():
+        partial = []
+        for folder in folders:
+            cancel()
+            try:
+                check = base.preflight(folder, target=target)
                 if check['ready']:
-                    break
-        except discover.ERRORS + (BadZipFile,) as exc:
-            errors.append(str(exc))
-    for ready, can_import, count, folder in sorted(sources, key=lambda s:s[:3], reverse=True):
+                    # Names and sizes are only a hint. If a digest fails, keep looking.
+                    yield folder
+                elif check.get('known_files'):
+                    partial.append((check.get('can_import',False),check['known_files'],folder))
+            except discover.ERRORS + (BadZipFile,) as exc:
+                errors.append(str(exc))
+        for _, _, folder in sorted(partial, key=lambda s:s[:2], reverse=True):
+            yield folder
+
+    for folder in candidates():
         cancel()
         try:
             require_room(target)

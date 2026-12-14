@@ -224,7 +224,9 @@ class WholeLibrary:
         import local_library_discovery as discovery
         installed={"current_"+key+"_installed":discovery.component_active(self.home,key)
                    for key in PUBLIC_COMPONENTS if key!="synonyms"}
-        installed["current_synonyms_installed"]=bool(discovery.selected_pin(self.home))
+        pin=discovery.selected_pin(self.home)
+        installed["current_synonyms_installed"]=bool(pin)
+        installed["synonyms_directory"]=str(pathlib.Path(pin['binding']).parents[3]) if pin else None
         libraries=[str(root) for root in discovery.libraries(self.home)]
         return {"implemented":True,"enabled":True,"supported_actions":["obtain"],"groups":GROUPS,**installed,
                 "bundled_documents":(APP/"recipient-materials").is_dir(),
@@ -240,14 +242,12 @@ class WholeLibrary:
         existing=request.get("existing_library",False)
         if type(existing) is not bool or (existing and request.get("scope")!="documents"):
             raise TaskError(400,"invalid_request","资料库选择仅适用于文献补装。")
-        if parent.name.casefold()=="fishtoxicology-library":
-            if parent.parent.name.casefold()=="fishtoxicology-library":
-                raise TaskError(400,"nested_library","存在嵌套资料库，请选择外层原资料库。")
-            parent=parent.parent
-        elif any(p.name.casefold()=="fishtoxicology-library" or recognized_library(p)
-                 for p in (parent,*parent.parents)):
+        # A marked library may have been renamed on the recipient's computer.
+        target = parent if recognized_library(parent) or parent.name.casefold()=="fishtoxicology-library" else _safe(parent / "FishToxicology-Library")
+        parent = target.parent
+        if target==parent or any(p.name.casefold()=="fishtoxicology-library" or recognized_library(p)
+                                 for p in target.parents):
             raise TaskError(400,"nested_library","请选择资料库本身或它的上级目录，不能在资料库内新建第二份。")
-        target = _safe(parent / "FishToxicology-Library")
         if existing and not recognized_library(target):
             raise TaskError(400,"invalid_target","这里没有找到已安装的资料库。请选择 FishToxicology-Library 文件夹。")
         if (parent != self.home and parent.is_relative_to(self.home)) or self.home.is_relative_to(target):
@@ -547,7 +547,13 @@ class WholeLibrary:
                     else:
                         batch=self.collect(g,target,source,online,True,cancel_check,emit,provider_rows,
                                            kegg_personal_access=kegg)
+                    selected=False
                     for raw in batch:
+                        if not selected and raw.get("status")=="verified" and (
+                                raw.get("binding_saved") or (current_component and g=="inputs")):
+                            import local_library_discovery as discovery
+                            discovery.remember_choice(self.home,target)
+                            selected=True
                         provider_rows.append({**raw,"group":g})
                         results.append(compact(raw,g))
                         log_item(results[-1])

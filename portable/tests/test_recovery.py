@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from zipfile import ZipFile
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -59,6 +60,13 @@ class Recovery(unittest.TestCase):
                 self.assertEqual(self.adapter.paths({'target':str(parent),'scope':scope})[0],self.root)
             with self.assertRaises(TaskError):
                 self.adapter.paths({'target':str(self.root/'materials'),'scope':scope})
+
+    def test_renamed_library_is_not_nested(self):
+        moved=marked(self.top/'renamed')
+        actual=self.adapter.paths({'scope':'base','target':str(moved)})[0]
+        self.assertEqual(actual,moved)
+        with self.assertRaises(TaskError):
+            self.adapter.paths({'scope':'base','target':str(moved/'subdir'/discovery.NAME)})
 
     def test_discovery_and_explicit_choice(self):
         self.assertTrue(repair.inspect(self.adapter,{})['ready'])
@@ -109,6 +117,31 @@ class Recovery(unittest.TestCase):
             self.assertEqual(repair.repair_base(self.home,self.root,[],noop,noop),('ok',True))
             self.assertEqual(restore.call_args.args[1],self.root.parent)
             self.assertEqual(restore.call_count,1)
+
+    def test_bad_complete_media_does_not_mask_second_copy(self):
+        with patch.object(repair,'verified_base',return_value=None), \
+             patch.object(base,'preflight',return_value={'ready':True,'known_files':98}), \
+             patch.object(base,'restore_for_query',side_effect=[
+                 ValueError('digest mismatch'),
+                 [{'binding_saved':True,'reason':'second','restart_required':True}]]) as restore:
+            self.assertEqual(repair.repair_base(self.home,self.root,[],noop,noop),('second',True))
+            self.assertEqual([call.args[1] for call in restore.call_args_list],[self.root,self.root.parent])
+
+    def test_broken_browser_download_and_bad_manifest_are_isolated(self):
+        source=self.top/'Downloads'
+        source.mkdir()
+        (source/'dataverse_files.zip').write_bytes(b'not a zip')
+        (source/base.RELEASE).write_bytes(b'bad!')
+        with ZipFile(source/'dataverse_files (1).zip','w') as archive:
+            archive.writestr('nested/'+base.RELEASE,b'good')
+            archive.writestr('nested/part.1',b'valid')
+        with patch.object(base,'RELEASE_BYTES',4), \
+             patch.object(base,'RELEASE_SHA',hashlib.sha256(b'good').hexdigest()):
+            media=base.BrowserMedia(source,{'part.1':{'bytes':5}}, {})
+            self.assertTrue(media.has_manifest)
+            self.assertEqual(media.files[base.RELEASE][1],'nested/'+base.RELEASE)
+            with base.open_input(media.files['part.1']) as data:
+                self.assertEqual(data.read(),b'valid')
 
     def test_partial_media_are_accumulated(self):
         def preflight(p,**kw):

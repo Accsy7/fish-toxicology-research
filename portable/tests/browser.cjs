@@ -31,7 +31,7 @@ async function test() {
     page.setDefaultTimeout(8000);
     const errors=[],requests=[];
     page.on('pageerror',e=>{errors.push(String(e));console.error(e)});
-    let scenario='multiple', completed=false, wrong=false;
+    let scenario='multiple', completed=false, wrong=false, other=false;
     await page.route('**/*',async route=>{
       const req=route.request(),url=new URL(req.url()),p=url.pathname;
       assert.equal(url.origin,'http://127.0.0.1:8000');
@@ -39,7 +39,9 @@ async function test() {
       const json=value=>route.fulfill({json:value});
       if(p==='/')return route.fulfill({contentType:'text/html',body:'<!doctype html><html><head><meta charset="utf-8"><style>'+ui('whole_library_dialog.css')+'</style></head><body><main id="app"></main></body></html>'});
       if(p.endsWith('/capabilities'))return json({csrf_token:'fixture',jobs:completed?[job]:[],
-        adapters:{'whole-library':{default_target:'X:\\new',bundled_documents:true,current_synonyms_installed:completed}}});
+        adapters:{'whole-library':{default_target:'X:\\new',bundled_documents:true,current_synonyms_installed:completed,
+          synonyms_directory:library,nearby_libraries:[library],
+          discovery:{directory:other?'Y:\\previous':library,base_id:'verified-id'}}}});
       if(p.endsWith('/plans')){
         const data=req.postDataJSON().request;
         assert.equal(data.scope,'repair');
@@ -104,10 +106,19 @@ async function test() {
     await click('导入基础库文件');
     await page.getByText('导入基础分发库',{exact:true}).waitFor();
     assert.equal(await page.locator('.wl-location').textContent(),library);
+    other=true;wrong=false;
     await start();
     await click('查看上次任务结果');
-    await button('保存检查摘要').waitFor();
+    await page.getByText(/请先完全退出并重启软件/).waitFor();
+    const oldSearches=requests.filter(path=>path.endsWith('/search')).length;
+    await click('核对查询和导出');
+    await page.locator('dd').last().waitFor();
+    const switched=await summary();
+    for(const key of ['species','sql','xlsx'])assert.equal(switched.readback[key],'skipped');
+    assert.equal(switched.readback.synonyms,'pass');
+    assert.equal(requests.filter(path=>path.endsWith('/search')).length,oldSearches);
     await click('关闭');
+    other=false;
     scenario='none'; completed=false;
     await start();
     await click('检查并补齐已有资料');

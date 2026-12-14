@@ -3,6 +3,7 @@ import hashlib
 import json
 from contextlib import contextmanager
 from pathlib import Path, PurePosixPath
+from zipfile import BadZipFile
 
 import full_recovery as recovery
 
@@ -50,21 +51,35 @@ class BrowserMedia:
             if path.is_file() and path.stat().st_size == size:
                 self.files[name] = (recovery.T.safe(path), None)
         bundles = sorted(p for p in directory.iterdir() if is_browser_bundle(p.name) and p.is_file())
+        manifests = [self.files[RELEASE]] if RELEASE in self.files else []
         for path in bundles:
-            with recovery.T.protected(path) as src, recovery.bounded_zip(src) as wrapper:
-                names = set()
-                for info in wrapper.infolist():
-                    name = PurePosixPath(info.filename).name
-                    if info.is_dir() or name not in sizes or sizes[name] != info.file_size:
-                        continue
-                    if name in names:
-                        raise ValueError('浏览器下载包中有重名附件：' + name)
-                    names.add(name)
-                    self.files.setdefault(name, (path, info.filename))
-        if RELEASE in self.files:
-            with open_input(self.files[RELEASE]) as src:
-                raw = src.read(RELEASE_BYTES + 1)
-            self.has_manifest = len(raw) == RELEASE_BYTES and hashlib.sha256(raw).hexdigest() == RELEASE_SHA
+            # A broken or unrelated browser archive must not shadow the good files.
+            entries = {}
+            try:
+                with recovery.T.protected(path) as src, recovery.bounded_zip(src) as wrapper:
+                    for info in wrapper.infolist():
+                        name = PurePosixPath(info.filename).name
+                        if info.is_dir() or name not in sizes or sizes[name] != info.file_size:
+                            continue
+                        if name in entries or info.flag_bits & 1:
+                            raise ValueError('附件重名或已加密。')
+                        entries[name] = (path, info.filename)
+            except (ValueError, OSError, EOFError, BadZipFile):
+                continue
+            if RELEASE in entries:
+                manifests.append(entries[RELEASE])
+            for name, ref in entries.items():
+                self.files.setdefault(name,ref)
+        for ref in manifests:
+            try:
+                with open_input(ref) as src:
+                    raw = src.read(RELEASE_BYTES + 1)
+            except (ValueError, OSError, EOFError, BadZipFile, RuntimeError):
+                continue
+            if len(raw) == RELEASE_BYTES and hashlib.sha256(raw).hexdigest() == RELEASE_SHA:
+                self.files[RELEASE] = ref
+                self.has_manifest = True
+                break
 
     def layout(self, name, obj):
         if not (self.has_manifest or self.verified_target):
@@ -144,7 +159,7 @@ def preflight(source_dir=None, *, target=None):
     elif media.has_manifest or media.verified_target:
         reason = f'浏览器下载目录仍缺 {len(missing)} 个完整归档或对应分片，例如 {missing[0]}。'
     else:
-        reason = '本版基础成品在申请访问的草稿中。请用获准账户在 Harvard 网页下载本版清单和附件，选择下载目录。'
+        reason = '未找到匹配的基础库清单。请在获准使用的资料中选择同时包含清单和归档的目录。'
     return dict(ready=ready, blocked=not ready, can_import=media.has_manifest or media.verified_target,
                 known_files=len(media.files), missing_archives=missing, restored_files=restored, reason=reason,
                 browser_batches=download_batches(media, doc['objects'], missing,

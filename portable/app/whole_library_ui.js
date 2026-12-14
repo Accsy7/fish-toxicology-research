@@ -62,7 +62,7 @@ function WholeLibraryDownload() {
       if(last){setJob(last);setScope(last.intent?.source?.scope||'whole')}
       if(!edited.current){
         const previousLibrary=last?.intent?.target?.effective_path;
-        setDest(previousLibrary?.replace(/[\\/]FishToxicology-Library$/i,'')||last?.intent?.target?.requested_path||values.default_target||'');
+        setDest(previousLibrary?.replace(/[\\/]FishToxicology-Library$/i,'')||last?.intent?.target?.requested_path||(values.nearby_libraries?.length===1?values.nearby_libraries[0]:values.default_target)||'');
         if(last?.intent?.source?.source_dir)setMedia(last.intent.source.source_dir);
         if(typeof last?.intent?.source?.allow_network==='boolean')setOnline(last.intent.source.allow_network);
       }
@@ -161,7 +161,8 @@ function WholeLibraryDownload() {
   const measurable=meter && Number.isFinite(meter.done) && Number.isFinite(meter.total) && meter.total>0;
   const units=n=>meter.unit==='bytes'?E9(n):n.toLocaleString()+' 项';
   function closeDialog(){follow.current=true;setOpened(false);setDetails(false)}
-  const finalPath=dest.trim()===defaults.default_target&&defaults.default_library_path?defaults.default_library_path:
+  const finalPath=defaults.nearby_libraries?.includes(dest.trim())?dest.trim():
+    dest.trim()===defaults.default_target&&defaults.default_library_path?defaults.default_library_path:
     /[\\/]FishToxicology-Library[\\/]*$/i.test(dest.trim())?dest.trim():
     dest.trim()?dest.trim().replace(/[\\/]+$/,'')+'\\FishToxicology-Library':'';
   return h(v.Fragment,null,
@@ -243,7 +244,7 @@ function WholeLibraryDownload() {
       job.result?.issues?.length>0&&h('ul',{},job.result.issues.map((reason,i)=>h('li',{key:i},reason))),
       job.result?.skipped?.length>0&&h('p',{className:'wl-caption'},'没有发现安装记录，本次未检查 '+job.result.skipped.join('、')+'。'),
       job.result?.restart_required&&h('p',{},'有新登记的资料需要重启。请完全退出软件后重新打开。')),
-    job&&!active&&scope==='repair'&&h(FishReadbackPanel,{job,key:job.job_id}),
+    job&&!active&&scope==='repair'&&h(FishReadbackPanel,{job,defaults,key:job.job_id}),
     job&&!active&&scope==='repair'&&h('div',{className:'wl-repair-actions'},
       h('button',{type:'button',className:'data-text-action',onClick:()=>showTask('base')},'导入基础库文件'),
       h('button',{type:'button',className:'data-text-action',onClick:()=>showTask('reconnect')},'更换资料库')),
