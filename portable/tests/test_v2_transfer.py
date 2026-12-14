@@ -1,0 +1,222 @@
+"""Only a loopback HTTP server answers the desktop download tests."""
+from collections import Counter
+import hashlib
+import http.client
+from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+import json
+import os
+from pathlib import Path
+import re
+import sys
+import tempfile
+import threading
+import time
+import unittest
+from unittest.mock import patch
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(ROOT/'desktop'),str(ROOT/'app')]
+
+import transport
+from store_v2 import Store
+from diagnostics import Fault
+
+SOURCE="https://ftp.ncbi.nlm.nih.gov/synthetic-inert"
+ALTERNATE="https://zenodo.org/synthetic-inert"
+BLOCK=64*1024
+PAYLOAD=b"".join(bytes([i])*BLOCK for i in range(14))+b"last"
+EXPECTED=hashlib.sha256(PAYLOAD).hexdigest()
+
+
+class Fixture(BaseHTTPRequestHandler):
+    def log_message(self,*args):
+        pass
+
+    def do_GET(self):
+        span=self.headers.get("Range")
+        first,last=(0,len(PAYLOAD)-1) if not span else map(int,re.findall(r"\d+",span))
+        last=min(len(PAYLOAD)-1,last)
+        fixture=self.server.fixture
+        with fixture.lock:
+            fixture.count[first]+=1
+            number=fixture.count[first]
+            fixture.active+=1
+            fixture.peak=max(fixture.peak,fixture.active)
+        try:
+            if fixture.delay:
+                time.sleep(fixture.delay)
+            mode=fixture.mode
+            if mode=="denied":
+                self.send_error(403)
+                return
+            if mode=="throttle" and number==1 and first==BLOCK:
+                self.send_response(429)
+                self.send_header("Retry-After","1")
+                self.end_headers()
+                return
+            if mode=="unavailable" and first==0 and number==1:
+                self.send_error(503)
+                return
+            if mode=="whole":
+                self.send_response(200)
+                first,last=0,len(PAYLOAD)-1
+            else:
+                self.send_response(206)
+                begin=first+1 if mode=="wrong-offset" and first else first
+                self.send_header("Content-Range",f"bytes {begin}-{last}/{len(PAYLOAD)}")
+            self.send_header("ETag",'"v2"' if mode=="changed" and first else '"v1"')
+            data=PAYLOAD[first:last+1]
+            self.send_header("Content-Length",str(len(data)))
+            self.end_headers()
+            if mode=="short" and first==BLOCK and number==1:
+                data=data[:100]
+            if mode=="corrupt" and first==BLOCK:
+                data=b'X'*len(data)
+            try:
+                self.wfile.write(data)
+            except (ConnectionError,OSError):
+                pass
+        finally:
+            with fixture.lock:
+                fixture.active-=1
+
+
+class Loopback:
+    def __init__(self):
+        self.count=Counter()
+        self.hosts=[]
+        self.lock=threading.Lock()
+        self.active=self.peak=0
+        self.mode=""
+        self.delay=0
+        self.httpd=ThreadingHTTPServer(("127.0.0.1",0),Fixture)
+        self.httpd.fixture=self
+        self.thread=threading.Thread(target=lambda:self.httpd.serve_forever(.025),daemon=True)
+        self.thread.start()
+
+    def open(self,url,headers,cancel):
+        self.hosts.append(url)
+        conn=http.client.HTTPConnection("127.0.0.1",self.httpd.server_port,timeout=5)
+        conn.request("GET","/example",headers=headers)
+        reply=conn.getresponse()
+        if reply.status>=400:
+            err=transport.http_error(reply.status,transport.after(reply.headers))
+            self.close(reply)
+            raise err
+        return reply
+
+    def close(self,reply):
+        reply.close()
+
+    def stop(self):
+        self.httpd.shutdown()
+        self.httpd.server_close()
+        self.thread.join()
+
+
+class Downloads(unittest.TestCase):
+    def setUp(self):
+        temp=tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP"))
+        self.addCleanup(temp.cleanup)
+        top=Path(temp.name)
+        self.root=top/"资料"
+        self.root.mkdir()
+        self.store=Store(top/"system")
+        self.lib=self.store.connect(self.root,"created")
+        self.net=Loopback()
+        self.addCleanup(self.net.stop)
+        self.events=[]
+        self.stop=False
+        self.cutoff=0
+
+    def download(self,name="a",*,workers=4,urls=(SOURCE,),legacy=None,floor=0):
+        def cancel():
+            if self.stop:
+                raise Fault("cancelled")
+        def progress(phase,**info):
+            if phase=="下载并保存数据块":
+                with self.store.connection() as db:
+                    saved=db.execute("SELECT sum(length) FROM block").fetchone()[0]
+                self.assertEqual(saved,info["done"])
+                if self.cutoff and saved>=self.cutoff:
+                    self.stop=True
+        obj=transport.Transfer(self.store,self.lib,self.root,self.net,cancel,progress,
+                               lambda k,d:self.events.append((k,d)),block=BLOCK,workers=workers,floor=floor)
+        return obj.fetch(self.root/name,urls,sha256=EXPECTED,legacy_part=legacy)
+
+    def test_interruption_local_damage_and_restart_only_refetch_bad_blocks(self):
+        self.cutoff=BLOCK*5
+        with self.assertRaises(Fault) as ctx:
+            self.download(workers=1)
+        self.assertEqual(ctx.exception.code,"cancelled")
+        self.assertFalse((self.root/"a").exists())
+        part=next(self.root.glob("*.part"))
+        with part.open("r+b") as out:
+            out.seek(2*BLOCK)
+            out.write(b"changed")
+        self.stop=False
+        self.cutoff=0
+        self.store=Store(self.store.home)
+        path,sha=self.download()
+        self.assertEqual(path.read_bytes(),PAYLOAD)
+        self.assertEqual(sha,EXPECTED)
+        self.assertEqual(self.net.count[2*BLOCK],2)
+        self.assertEqual(self.net.count[BLOCK],1)
+        self.assertEqual(self.net.count[3*BLOCK],1)
+        self.assertTrue(any(k=="resume" for k,d in self.events))
+        count=sum(self.net.count.values())
+        self.download()
+        self.assertEqual(sum(self.net.count.values()),count)
+
+    def test_http_fallback_version_and_permissions(self):
+        for mode,code in [("denied","network_access"),("changed","source_changed"),
+                          ("wrong-offset","source_changed"),("corrupt","hash_mismatch")]:
+            self.net.mode=mode
+            with self.assertRaises(Fault) as ctx:
+                self.download()
+            self.assertEqual(ctx.exception.code,code)
+            self.assertFalse((self.root/"a").exists())
+            if mode=="denied":
+                self.assertEqual(len(self.net.hosts),1)
+        self.net.mode="whole"
+        self.assertEqual(self.download("whole")[0].read_bytes(),PAYLOAD)
+
+    def test_short_body_rate_limit_and_approved_mirror(self):
+        with patch.object(transport,"wait_until",side_effect=lambda when,cancel:cancel()):
+            for mode in ("unavailable","throttle","short"):
+                self.net.mode=mode
+                self.net.count.clear()
+                self.assertEqual(self.download(mode,urls=(SOURCE,ALTERNATE))[1],EXPECTED)
+        self.assertIn(ALTERNATE,self.net.hosts)
+        self.assertEqual(len([k for k,d in self.events if k=="retry"]),3)
+        with self.assertRaises(Fault):
+            self.download("x",urls=("http://127.0.0.1/",))
+        with self.assertRaises(Fault) as exc:
+            self.download("y",floor=2**61)
+        self.assertEqual(exc.exception.code,"space")
+
+    def test_legacy_prefix_read_only_and_unverified_overwrite_denied(self):
+        old=self.root/"legacy.part"
+        old.write_bytes(PAYLOAD[:BLOCK*5+3])
+        before=old.read_bytes()
+        self.assertEqual(self.download(legacy=old)[0].read_bytes(),PAYLOAD)
+        self.assertEqual(old.read_bytes(),before)
+        self.assertNotIn(BLOCK,self.net.count)
+        (self.root/"b").write_bytes(b"preserve")
+        with self.assertRaises(Fault) as exc:
+            self.download("b")
+        self.assertEqual(exc.exception.code,"hash_mismatch")
+        self.assertEqual((self.root/"b").read_bytes(),b"preserve")
+
+    def test_record_serial_and_adaptive_elapsed(self):
+        self.net.delay=.045
+        measured=[]
+        for n in (1,4):
+            self.net.peak=0
+            start=time.perf_counter()
+            self.assertEqual(self.download("test"+str(n),workers=n)[1],EXPECTED)
+            measured.append(dict(limit=n,peak=self.net.peak,seconds=round(time.perf_counter()-start,4)))
+        self.assertEqual(measured[0]["peak"],1)
+        self.assertGreater(measured[1]["peak"],1)
+        self.assertLessEqual(measured[1]["peak"],4)
+        print("LOOPBACK_METRICS "+json.dumps(dict(bytes=len(PAYLOAD),server_delay_ms=45,runs=measured)))

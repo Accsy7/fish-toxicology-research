@@ -1,0 +1,452 @@
+"""Shared, restartable, version-checked downloads for the desktop application."""
+import concurrent.futures as futures
+import email.utils
+import hashlib
+import http.client
+import os
+from pathlib import Path
+import re
+import shutil
+import ssl
+import threading
+import time
+import urllib.parse
+import urllib.request
+
+from diagnostics import Fault, classify, http_error
+from store_v2 import pack, safe, identity
+
+MIB=1024**2
+GIB=1024**3
+RESERVE=15*GIB
+HOSTS=frozenset((
+    "ftp.ncbi.nlm.nih.gov","gaftp.epa.gov","www.epa.gov","cfpub.epa.gov","downloads.regulations.gov",
+    "reactome.org","download.reactome.org","ftp.ebi.ac.uk","dataverse.harvard.edu",
+    "zenodo.org","figshare.com","ndownloader.figshare.com","api.figshare.com","data.epa.gov",
+    "comptox.epa.gov"
+))
+
+
+def allowed(url):
+    p=urllib.parse.urlsplit(url)
+    if (p.scheme!="https" or p.username is not None or p.password is not None
+            or p.hostname not in HOSTS or p.port not in (443,None) or p.fragment
+            or "\\" in url or len(url)>1800 or any(c.isspace() for c in url)):
+        raise Fault("source_invalid","仅接受支持清单中的 HTTPS 来源。")
+    return p.hostname
+
+
+def after(headers):
+    value=headers.get("Retry-After","")
+    if not value:
+        return None
+    try:
+        wait=int(value) if value.isdigit() else email.utils.parsedate_to_datetime(value).timestamp()-time.time()
+        return max(0,int(wait+.999))
+    except (AttributeError,TypeError,OverflowError,ValueError):
+        return None
+
+
+def wait_until(deadline,cancel):
+    while True:
+        cancel()
+        delay=deadline-time.monotonic()
+        if delay<=0:
+            return
+        time.sleep(min(.1,delay))
+
+
+def check_room(root,size,floor=RESERVE):
+    free=shutil.disk_usage(root).free
+    if free<floor+size:
+        raise Fault("space",f"当前可用 {free/GIB:.2f} GiB，至少还需 {(floor+size-free)/GIB:.2f} GiB，含保留空间。")
+
+
+def digests(path,cancel,report=None):
+    before=identity(path)
+    total=path.stat().st_size
+    sha=hashlib.sha256()
+    md5=hashlib.md5()
+    with path.open("rb") as f:
+        while part:=f.read(4*MIB):
+            cancel()
+            sha.update(part)
+            md5.update(part)
+            if report:
+                report("核对整份文件",label=path.name,done=f.tell(),total=total,unit="bytes")
+    if identity(path)!=before:
+        raise Fault("source_changed",path.name)
+    return sha.hexdigest(),md5.hexdigest()
+
+
+def publish(part,target):
+    # A second writer must never be overwritten on a race.
+    if os.name=="nt":
+        safe(part).rename(safe(target))
+    else:
+        os.link(safe(part),safe(target))
+        part.unlink()
+
+
+class Web:
+    def __init__(self):
+        import urllib3
+        self.urllib3=urllib3
+        self.context=ssl.create_default_context()
+        self.lock=threading.Lock()
+        self.pools={}
+        self.gates={}
+
+    def _pool(self,url):
+        host=allowed(url)
+        proxy=urllib.request.getproxies().get("https") if not urllib.request.proxy_bypass(host) else None
+        with self.lock:
+            if proxy not in self.pools:
+                arguments=dict(num_pools=10,maxsize=5,block=True,ssl_context=self.context,
+                              timeout=self.urllib3.Timeout(connect=8,read=20),retries=False)
+                self.pools[proxy]=(self.urllib3.ProxyManager(proxy,**arguments) if proxy
+                                   else self.urllib3.PoolManager(**arguments))
+            return self.pools[proxy]
+
+    def _admit(self,host,cancel):
+        while True:
+            with self.lock:
+                now=time.monotonic()
+                prior=self.gates.get(host,0.)
+                if prior<=now:
+                    self.gates[host]=now+(.35 if host.endswith((".nih.gov",".epa.gov")) else .2)
+                    return
+            if prior-now>60:
+                raise Fault("rate_limited",retry_after=prior-now)
+            wait_until(prior,cancel)
+
+    def open(self,url,headers,cancel):
+        host=allowed(url)
+        self._admit(host,cancel)
+        pool=self._pool(url)
+        try:
+            reply=pool.request("GET",url,headers={"Accept-Encoding":"identity","User-Agent":"FishToxicology/2",**headers},
+                               preload_content=False,decode_content=False,redirect=False,pool_timeout=20)
+        except self.urllib3.exceptions.SSLError:
+            raise Fault("tls") from None
+        except self.urllib3.exceptions.TimeoutError:
+            raise Fault("network_timeout") from None
+        except self.urllib3.exceptions.HTTPError:
+            raise Fault("disconnected") from None
+        if reply.status not in (200,206):
+            error=http_error(reply.status,after(reply.headers))
+            self.close(reply)
+            if error.retry_after is not None and error.retryable:
+                with self.lock:
+                    self.gates[host]=max(self.gates.get(host,0),time.monotonic()+error.retry_after)
+            raise error
+        if reply.headers.get("Content-Encoding","identity").lower()!="identity":
+            self.close(reply)
+            raise Fault("source_invalid","不接受改变传输字节的编码。")
+        return reply
+
+    def close(self,response):
+        if not response.isclosed():
+            response.close()
+        response.release_conn()
+
+
+class Transfer:
+    """One transfer at a time per destination. Sender selection is never browser code."""
+    def __init__(self,store,library,root,web,cancel,report,event,*,workers=4,block=4*MIB,floor=RESERVE):
+        self.store=store
+        self.library=library
+        self.root=safe(root)
+        self.web=web
+        self.cancel=cancel
+        self.report=report
+        self.event=event
+        self.workers=max(1,min(4,workers))
+        self.window=min(2,self.workers)
+        self.block=block
+        self.floor=floor
+        self.lock=threading.Lock()
+        self.retry_epoch=0
+
+    def _retry(self,operation,urls,cancel):
+        for attempt in range(4):
+            cancel()
+            try:
+                return operation(urls[attempt%len(urls)])
+            except Exception as exc:
+                error=classify(exc)
+                if (not error.retryable or attempt==3 or (error.retry_after or 0)>60):
+                    raise error from exc
+                seconds=max(2**attempt,error.retry_after or 0)
+                with self.lock:
+                    self.window=max(1,self.window//2)
+                    self.retry_epoch+=1
+                self.event("retry",dict(code=error.code,attempt=attempt+1,wait=seconds,
+                                        mirror=bool(len(urls)>1)))
+                self.report("等待来源重试",retry=attempt+1,wait=seconds,code=error.code)
+                wait_until(time.monotonic()+seconds,cancel)
+        raise Fault("disconnected")
+
+    def _read(self,response,want,cancel):
+        output=bytearray()
+        while len(output)<want:
+            cancel()
+            try:
+                chunk=response.read(min(256*1024,want-len(output)))
+            except TimeoutError:
+                raise Fault("network_timeout") from None
+            except Exception as err:
+                if type(err).__name__ in ("ReadTimeoutError","TimeoutError"):
+                    raise Fault("network_timeout") from None
+                raise Fault("disconnected") from None
+            if not chunk:
+                raise Fault("disconnected","数据块提前结束。")
+            output.extend(chunk)
+        return bytes(output)
+
+    def fetch(self,target,urls,*,sha256=None,md5=None,size=None,validator=None,
+              max_size=64*GIB,legacy_part=None):
+        urls=list(dict.fromkeys(urls))
+        if not urls or len(urls)>3 or (len(urls)>1 and not sha256):
+            raise Fault("source_invalid","备用来源必须提供同一文件的 SHA-256。")
+        for url in urls:
+            allowed(url)
+        if ((sha256 and not re.fullmatch("[a-f0-9]{64}",sha256))
+                or (md5 and not re.fullmatch("[a-f0-9]{32}",md5))
+                or (size is not None and not 0<size<=max_size)
+                or not (sha256 or md5 or (validator and size))):
+            raise Fault("source_invalid","需要可靠的文件摘要或已登记的版本和长度。")
+        target=safe(target)
+        if not target.is_relative_to(self.root):
+            raise Fault("unsafe_path")
+        target.parent.mkdir(parents=True,exist_ok=True)
+        key=hashlib.sha256(pack([self.library,str(target),sha256,md5,validator]).encode()).hexdigest()
+        part=safe(target.parent/(".ft-"+key[:24]+".part"))
+        if target.exists():
+            sha,check=digests(target,self.cancel,self.report)
+            if ((size and size!=target.stat().st_size) or (sha256 and sha256!=sha) or (md5 and md5!=check)):
+                raise Fault("hash_mismatch","已有同名文件与清单不符，原件已保留。")
+            if not (sha256 or md5):
+                raise Fault("version_conflict","已有文件须先对照本机保存的摘要核验。")
+            self.store.close_checkpoint(key)
+            self.event("reused",{"bytes":target.stat().st_size})
+            return target,sha
+        initial=min(self.block,256*1024)
+        def probe(url):
+            reply=self.web.open(url,{"Range":f"bytes=0-{initial-1}"},self.cancel)
+            try:
+                if reply.status==200:
+                    return None,None,None
+                m=re.fullmatch(r"bytes 0-(\d+)/(\d+)",reply.headers.get("Content-Range",""))
+                if not m:
+                    raise Fault("range")
+                end,total=map(int,m.groups())
+                if not 0<total<=max_size or end!=min(initial,total)-1 or (size and size!=total):
+                    raise Fault("source_changed")
+                ver=version_of(reply.headers,validator)
+                if validator and validator!=ver:
+                    raise Fault("source_changed")
+                return self._read(reply,end+1,self.cancel),total,ver
+            finally:
+                self.web.close(reply)
+        first,total,version=self._retry(probe,urls,self.cancel)
+        if first is None:
+            if part.exists() and part.stat().st_size:
+                raise Fault("range")
+            return self._whole(target,urls,sha256,md5,size,validator,max_size)
+        metadata=dict(size=total,block=self.block,version=None if sha256 else version,
+                      pinned=sha256 or md5 or validator)
+        if part.exists():
+            with self.store.connection() as con:
+                if not con.execute("SELECT 1 FROM checkpoint WHERE id=?",(key,)).fetchone():
+                    raise Fault("version_conflict","找到了未登记的临时文件，已保留。")
+        prior=self.store.checkpoint(key,self.library,metadata)
+        if part.exists() and part.stat().st_size>total:
+            raise Fault("source_changed")
+        # Only a version-pinned legacy prefix is read; its source is never modified.
+        legacy=None
+        if legacy_part is not None and (sha256 or md5) and not any(
+                part.parent.glob(part.name+".invalid-*")):
+            legacy=safe(legacy_part)
+            if not legacy.is_file() or not legacy.is_relative_to(self.root):
+                legacy=None
+        start=time.monotonic()
+        received=0
+        verified=0
+        with part.open("r+b" if part.exists() else "x+b") as out:
+            confirmed=set()
+            positions=[0]+list(range(len(first),total,self.block))
+            lengths={n:(len(first) if n==0 else min(self.block,total-n)) for n in positions}
+            for row in prior:
+                self.cancel()
+                n=row["start"]
+                if lengths.get(n)==row["length"]:
+                    out.seek(n)
+                    data=out.read(row["length"])
+                    if len(data)==row["length"] and hashlib.sha256(data).hexdigest()==row["sha"]:
+                        confirmed.add(n)
+                        verified+=len(data)
+                        continue
+                self.store.discard_block(key,n)
+            check_room(target.parent,total-verified,self.floor)
+            def persist(n,data):
+                nonlocal verified
+                self.cancel()
+                if len(data)!=lengths[n]:
+                    raise Fault("range")
+                out.seek(n)
+                out.write(data)
+                out.flush()
+                os.fsync(out.fileno())
+                self.store.pin(key,[(n,len(data),hashlib.sha256(data).hexdigest())])
+                confirmed.add(n)
+                verified+=len(data)
+            if 0 not in confirmed:
+                persist(0,first)
+                received+=len(first)
+            else:
+                out.seek(0)
+                if out.read(len(first))!=first:
+                    raise Fault("source_changed","断点起始内容与来源不匹配。")
+            if legacy:
+                with legacy.open("rb") as src:
+                    if src.read(len(first))==first:
+                        for n in positions:
+                            if n in confirmed:
+                                continue
+                            src.seek(n)
+                            data=src.read(lengths[n])
+                            if len(data)<lengths[n]:
+                                break
+                            persist(n,data)
+            reused=verified-received
+            if reused:
+                self.event("resume",{"bytes":reused,"blocks":len(confirmed)})
+            def progress():
+                self.report("下载并保存数据块",done=verified,total=total,unit="bytes",received=received,
+                            reused=reused,rate=int(received/max(.2,time.monotonic()-start)),
+                            connections=self.window,label=target.name)
+            progress()
+            aborted=threading.Event()
+            def cancel():
+                if aborted.is_set():
+                    raise Fault("cancelled")
+                self.cancel()
+            def piece(n):
+                end=n+lengths[n]-1
+                def obtain(url):
+                    headers={"Range":f"bytes={n}-{end}"}
+                    if version and len(urls)==1:
+                        headers["If-Range"]=version
+                    response=self.web.open(url,headers,cancel)
+                    try:
+                        if response.status!=206:
+                            raise Fault("source_changed" if version else "range")
+                        if response.headers.get("Content-Range")!=f"bytes {n}-{end}/{total}":
+                            raise Fault("source_changed")
+                        if len(urls)==1 and version and version_of(response.headers,validator)!=version:
+                            raise Fault("source_changed")
+                        declared=response.headers.get("Content-Length")
+                        if declared and int(declared)!=lengths[n]:
+                            raise Fault("range")
+                        return self._read(response,lengths[n],cancel)
+                    finally:
+                        self.web.close(response)
+                return self._retry(obtain,urls,cancel)
+            remaining=iter(n for n in positions if n not in confirmed)
+            pending={}
+            with futures.ThreadPoolExecutor(max_workers=self.workers) as pool:
+                streak=0
+                epoch=self.retry_epoch
+                try:
+                    while True:
+                        cancel()
+                        while len(pending)<self.window:
+                            n=next(remaining,None)
+                            if n is None:
+                                break
+                            pending[pool.submit(piece,n)]=n
+                        if not pending:
+                            break
+                        done,_=futures.wait(pending,timeout=.2,return_when=futures.FIRST_COMPLETED)
+                        for job in done:
+                            n=pending.pop(job)
+                            data=job.result()
+                            received+=len(data)
+                            persist(n,data)
+                            with self.lock:
+                                if self.retry_epoch!=epoch:
+                                    streak=0
+                                    epoch=self.retry_epoch
+                                else:
+                                    streak+=1
+                                if streak>=self.window:
+                                    self.window=min(self.workers,self.window+1)
+                                    streak=0
+                            progress()
+                finally:
+                    aborted.set()
+                    for job in pending:
+                        job.cancel()
+        self.cancel()
+        if verified!=total or part.stat().st_size!=total:
+            raise Fault("range")
+        sha,actual_md5=digests(part,self.cancel,self.report)
+        if (sha256 and sha!=sha256) or (md5 and actual_md5!=md5):
+            # Keep evidence; never re-adopt an invalid prefix on the next attempt.
+            bad=part.with_name(part.name+".invalid-"+sha[:12]+"-"+str(time.time_ns()))
+            publish(part,bad)
+            self.store.close_checkpoint(key)
+            raise Fault("hash_mismatch","未接入。错误版本已单独保留。")
+        self.cancel()
+        publish(part,target)
+        self.store.close_checkpoint(key)
+        return target,sha
+
+    def _whole(self,target,urls,sha256,md5,size,validator,max_size):
+        self.event("whole_file",{"resume_supported":False})
+        def transfer(url):
+            response=self.web.open(url,{},self.cancel)
+            # This file is disposable only because it was created with 'xb'
+            # by this attempt. Existing partial files are never truncated.
+            temp=safe(target.parent/(".whole-"+os.urandom(16).hex()+".tmp"))
+            mine=False
+            try:
+                total=int(response.headers.get("Content-Length","0"))
+                if (response.status!=200 or not 0<total<=max_size or (size and total!=size)
+                        or (validator and version_of(response.headers,validator)!=validator)):
+                    raise Fault("source_changed")
+                check_room(target.parent,total,self.floor)
+                sha=hashlib.sha256()
+                check=hashlib.md5()
+                done=0
+                with temp.open("xb") as out:
+                    mine=True
+                    while done<total:
+                        part=self._read(response,min(self.block,total-done),self.cancel)
+                        sha.update(part)
+                        check.update(part)
+                        out.write(part)
+                        out.flush()
+                        os.fsync(out.fileno())
+                        done+=len(part)
+                        self.report("整份下载，来源不支持分块",done=done,total=total,unit="bytes",label=target.name)
+                self.cancel()
+                if ((sha256 and sha.hexdigest()!=sha256) or (md5 and check.hexdigest()!=md5)
+                        or digests(temp,self.cancel)[0]!=sha.hexdigest()):
+                    raise Fault("hash_mismatch")
+                publish(temp,target)
+                return target,sha.hexdigest()
+            finally:
+                self.web.close(response)
+                if mine:
+                    temp.unlink(missing_ok=True)
+        return self._retry(transfer,urls,self.cancel)
+
+
+def version_of(headers,expected=None):
+    tag=headers.get("ETag","")
+    modified=headers.get("Last-Modified","")
+    if expected and expected in (tag,modified):
+        return expected
+    return tag if re.fullmatch(r'"[^"]+"',tag) else modified or None
