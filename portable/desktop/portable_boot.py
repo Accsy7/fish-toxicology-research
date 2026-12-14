@@ -1,0 +1,269 @@
+"""Local-only desktop entry point, launched by FishToxicology.exe."""
+import argparse
+import ctypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import hmac
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import socket
+import subprocess
+import sys
+import threading
+from urllib.parse import urlsplit
+
+APP=Path(__file__).resolve().parent
+sys.path.insert(0,str(APP))
+
+from diagnostics import classify, Fault
+from library_v2 import LibraryService, scoped
+from queries_v2 import Queries
+from store_v2 import VERSION, pack, safe, uid
+
+STATIC={"/":("index.html","text/html; charset=utf-8"),
+        "/desktop.css":("desktop.css","text/css; charset=utf-8"),
+        "/desktop.js":("desktop.js","text/javascript; charset=utf-8"),
+        "/fish.svg":("fish.svg","image/svg+xml")}
+TYPES={"csv":"text/csv; charset=utf-8","sql":"application/sql",
+       "xlsx":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
+PICKER=threading.Lock()
+
+
+def pick(kind):
+    if kind not in ("folder","names") or os.name!="nt":
+        raise Fault("unsupported")
+    if not PICKER.acquire(blocking=False):
+        raise Fault("busy","已有文件选择窗口。")
+    try:
+        result=subprocess.run([str(safe(APP/"Picker.exe",file=True)),kind],stdin=subprocess.DEVNULL,
+                              capture_output=True,timeout=600,creationflags=subprocess.CREATE_NO_WINDOW)
+        if result.returncode:
+            raise Fault("internal","文件选择窗口未能打开，也可直接粘贴路径。")
+        return result.stdout.decode("utf8")
+    finally:
+        PICKER.release()
+
+
+def request_exit(args):
+    if os.name!="nt":
+        raise Fault("unsupported")
+    from ctypes import wintypes as w
+    kernel=ctypes.WinDLL("kernel32",use_last_error=True)
+    kernel.OpenEventW.argtypes=[w.DWORD,w.BOOL,w.LPCWSTR]
+    kernel.OpenEventW.restype=w.HANDLE
+    kernel.SetEvent.argtypes=[w.HANDLE]
+    kernel.CloseHandle.argtypes=[w.HANDLE]
+    event=kernel.OpenEventW(2,False,args.stop_event)
+    if not event:
+        raise Fault("internal","请从 Windows 通知区域退出。")
+    try:
+        if not kernel.SetEvent(event):
+            raise Fault("internal","请从 Windows 通知区域退出。")
+    finally:
+        kernel.CloseHandle(event)
+
+
+def api(s,action,data):
+    app=s.app
+    store=app.store
+    key=data.get("library")
+    if action=="state":
+        return app.state(data.get("offset",0))
+    if action=="pick":
+        return dict(path=pick(data.get("kind")))
+    if action=="connect":
+        return app.connect(data.get("kind"),data.get("path",""),data.get("owner",""),data.get("request_id"))
+    if action=="select":
+        scoped(app,store.get("library",key))
+        store.select(key)
+        return dict(library=key)
+    if action=="configure":
+        app.configure(data["connections"])
+        return {}
+    if action=="summary":
+        return app.summary()
+    if action=="cache":
+        if data.get("confirmed") is not True:
+            raise Fault("invalid_request")
+        s.queries.reset()
+        return dict(removed=store.clear_cache())
+    if action=="backup":
+        return dict(path=str(store.backup()))
+    if action=="exit":
+        request_exit(s.args)
+        return {}
+    if action=="open":
+        kind=data["kind"]
+        if kind=="library":
+            if not key or store.selected()!=key:
+                raise Fault("version_conflict")
+            location=scoped(app,store.get("library",key))
+        else:
+            location={"app":APP.parent.parent,"home":app.home,"backup":store.home/"backups",
+                      "logs":app.home/"runtime/logs"}.get(kind)
+        if not location or not safe(location).is_dir() or os.name!="nt":
+            raise Fault("missing")
+        os.startfile(str(location),"explore")
+        return {}
+    if action=="cancel":
+        return dict(status=app.cancel(data["job"]))
+    if not key or store.selected()!=key:
+        raise Fault("version_conflict","请重新选择当前资料库。")
+    if action=="task":
+        return dict(job=app.enqueue(key,data["kind"],data.get("args",{}),data["request_id"]))
+    if action=="retry":
+        return dict(job=app.retry(key,data["job"],data["request_id"]))
+    if action=="events":
+        job=store.get("job",data["job"])
+        if job["library"]!=key:
+            raise Fault("invalid_request")
+        return dict(events=store.events(job["id"]))
+    if action=="query":
+        return s.queries.query(key,data["args"])
+    if action=="acceptance":
+        return s.queries.acceptance(key)
+    if action=="export":
+        fmt=data["format"]
+        if fmt not in TYPES:
+            raise Fault("invalid_request")
+        raw=s.queries.export(key,data["args"],fmt)
+        return raw,TYPES[fmt],"FishToxicology-"+data["args"]["kind"]+"."+fmt
+    if action=="sdf":
+        return s.queries.sdf(key,data["args"]),"chemical/x-mdl-sdfile","PubChem.sdf"
+    if action=="document":
+        return s.queries.document(key,data["id"]),"application/pdf","document.pdf"
+    raise Fault("invalid_request")
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version="FishToxicology"
+    sys_version=""
+
+    def log_message(self,*args):
+        return
+
+    def send_bytes(self,code,content,mime="application/json; charset=utf-8",filename=None):
+        self.send_response(code)
+        self.send_header("Content-Type",mime)
+        self.send_header("Content-Length",str(len(content)))
+        self.send_header("Cache-Control","no-store")
+        self.send_header("X-Content-Type-Options","nosniff")
+        self.send_header("Referrer-Policy","no-referrer")
+        self.send_header("X-Frame-Options","DENY")
+        self.send_header("Cross-Origin-Resource-Policy","same-origin")
+        self.send_header("Content-Security-Policy",
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
+            "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
+        if filename:
+            self.send_header("Content-Disposition",'attachment; filename="'+filename+'"')
+        self.end_headers()
+        self.wfile.write(content)
+
+    def reply(self,code,obj):
+        self.send_bytes(code,pack(obj).encode())
+
+    def reject(self):
+        self.reply(403,dict(error=dict(code="session",title="会话无效",action="请从程序重新打开页面。")))
+
+    def handle_api(self):
+        s=self.server
+        if (self.client_address[0]!="127.0.0.1" or self.headers.get_all("Host")!=[s.host]
+                or not self.path.startswith("/") or self.path.startswith("//")
+                or self.headers.get("Origin","http://"+s.host)!="http://"+s.host):
+            return self.reject()
+        path=urlsplit(self.path).path
+        if path.startswith("/api/portable-launch/"):
+            if not hmac.compare_digest(self.headers.get("X-Portable-Session",""),s.args.token):
+                return self.reject()
+            if path.endswith("/health") and self.command=="GET":
+                return self.reply(200,dict(home=str(APP.parent.parent),run_id=s.args.run_id,
+                                           backend_pid=os.getpid(),running=not s.closing.is_set()))
+            if path.endswith("/shutdown") and self.command=="POST":
+                s.closing.set()
+                self.reply(200,{"ok":True})
+                threading.Thread(target=s.shutdown,daemon=True).start()
+                return
+            return self.reject()
+        if self.command=="GET" and path in STATIC:
+            name,mime=STATIC[path]
+            body=(APP/"ui"/name).read_bytes()
+            if path=="/":
+                body=body.replace(b"__SESSION__",s.session.encode())
+            return self.send_bytes(200,body,mime)
+        if (not path.startswith("/api/") or self.command!="POST" or s.closing.is_set()
+                or not hmac.compare_digest(self.headers.get("X-Fish-Session",""),s.session)
+                or self.headers.get_content_type()!="application/json"
+                or self.headers.get("Sec-Fetch-Site","same-origin") not in ("none","same-origin")
+                or self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length",[]))!=1):
+            return self.reject()
+        size=int(self.headers["Content-Length"])
+        if not 2<=size<=65536:
+            raise Fault("invalid_request")
+        data=json.loads(self.rfile.read(size))
+        if not isinstance(data,dict):
+            raise Fault("invalid_request")
+        result=api(s,path[5:],data)
+        if isinstance(result,tuple):
+            return self.send_bytes(200,*result)
+        return self.reply(200,result)
+
+    def dispatch(self):
+        try:
+            self.handle_api()
+        except (ConnectionError,TimeoutError):
+            return
+        except Exception as exc:
+            err=classify(exc)
+            if isinstance(exc,(KeyError,TypeError,UnicodeError)):
+                err=Fault("invalid_request")
+            status={"version_conflict":409,"no_library":409,"busy":409,"locked":409,
+                    "internal":500,"missing":404,"space":507,"network_timeout":504}.get(err.code,422)
+            self.reply(status,dict(error=err.public(local=True)))
+
+    do_GET=dispatch
+    do_POST=dispatch
+
+
+class Desktop(ThreadingHTTPServer):
+    daemon_threads=True
+    allow_reuse_address=False
+
+    def server_bind(self):
+        if os.name=="nt":
+            self.socket.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+        super().server_bind()
+
+    def get_request(self):
+        client,address=super().get_request()
+        client.settimeout(15)
+        return client,address
+
+
+def main():
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--port",type=int,required=True)
+    parser.add_argument("--token",required=True)
+    parser.add_argument("--run-id",required=True)
+    parser.add_argument("--stop-event",required=True)
+    args=parser.parse_args()
+    if not re.fullmatch("[0-9a-f]{64}",args.token) or not re.fullmatch("[0-9a-f]{32}",args.run_id):
+        parser.error("Invalid session")
+    home=safe(os.environ["FISH_V2_STATE"])
+    service=LibraryService(home)
+    try:
+        with Desktop(("127.0.0.1",args.port),Handler) as server:
+            server.args=args
+            server.app=service
+            server.queries=Queries(service)
+            server.closing=threading.Event()
+            server.session=secrets.token_hex(32)
+            server.host="127.0.0.1:"+str(server.server_port)
+            server.serve_forever(poll_interval=.1)
+    finally:
+        service.close()
+
+
+if __name__=="__main__":
+    main()

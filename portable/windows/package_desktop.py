@@ -96,6 +96,7 @@ def compile_windows(work,dest):
     run(compiler+["/define:DESKTOP_V2","/out:"+str(dest/"FishToxicology.exe"),
                   SOURCE/"launcher/Launcher.cs",SOURCE/"launcher/StartupWindow.cs"])
     run(compiler+["/out:"+str(dest/"Uninstall.exe"),HERE/"DesktopRemoval.cs",version])
+    run(compiler+["/out:"+str(dest/"software/app/Picker.exe"),HERE/"Picker.cs"])
 
 
 def package(work,platform_only=False):
@@ -115,7 +116,7 @@ def package(work,platform_only=False):
     if platform_only:
         return
     for name in ("portable_boot.py","store_v2.py","diagnostics.py","transport.py","library_v2.py",
-                 "assets_v2.py","sources_v2.py","queries_v2.py","ui/index.html","ui/desktop.js","ui/desktop.css"):
+                 "assets_v2.py","sources_v2.py","queries_v2.py","ui/index.html","ui/fish.svg","ui/desktop.js","ui/desktop.css"):
         dst=app/name
         dst.parent.mkdir(parents=True,exist_ok=True)
         shutil.copy2(SOURCE/"desktop"/name,dst)

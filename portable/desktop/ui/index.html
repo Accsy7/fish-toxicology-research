@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="fish-session" content="__SESSION__">
+<meta name="theme-color" content="#112f36">
+<link rel="icon" href="/fish.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/desktop.css">
+<title>FishToxicology · 资料库</title>
+<script src="/desktop.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<div class="shell">
+  <aside id="sidebar">
+    <div class="brand"><img src="/fish.svg" width="36" height="36" alt=""><div><b>FishToxicology</b><small>鱼类毒性研究数据库</small></div></div>
+    <nav aria-label="工作区" id="nav"></nav>
+    <div class="sidelast">
+      <p class="scope"><i class="dot"></i><span id="connection">正在连接本机</span></p>
+      <div id="version"></div>
+      <button type="button" data-act="exit" id="exit">退出软件</button>
+    </div>
+  </aside>
+  <div class="body">
+    <header class="bar">
+      <strong id="heading">资料库</strong>
+      <div class="actions">
+        <button type="button" class="quiet" id="switch" data-act="switch">选择资料库</button>
+        <button type="button" class="quiet help" data-act="help" id="help">使用说明</button>
+      </div>
+    </header>
+    <main tabindex="-1" id="main" aria-busy="true">
+      <p class="muted">正在读取本机管理记录…</p>
+    </main>
+  </div>
+</div>
+<dialog id="modal" aria-labelledby="modal-title"></dialog>
+<div role="status" aria-live="polite" id="toast" hidden></div>
+<div role="alert" id="offline" hidden></div>
+<noscript>请在本机浏览器中启用 JavaScript 后重新打开。</noscript>
+</body>
+</html>

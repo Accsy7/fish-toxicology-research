@@ -1,0 +1,506 @@
+"use strict";
+const $ = (s, root=document) => root.querySelector(s);
+const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const token=$('meta[name="fish-session"]').content, modal=$("#modal"), main=$("#main");
+const icons={
+  library:'<path d="M3.5 6a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/><path d="M4 10h16"/>',
+  tasks:'<rect x="5" y="4.5" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="5" rx="1.5"/><path d="m8 12 1.3 1.3 2-2.5M14 12h2M8 17h8"/>',
+  queries:'<circle cx="10" cy="10" r="6.8"/><path d="m15 15 5.6 5.6"/>',
+  versions:'<path d="M3.5 11a8.5 8.5 0 1 1 2.2 6M3.5 5.5V11H9M12 7.5V12l3.5 2"/>',
+  settings:'<path d="M3 7h5m5 0h8M3 17h9m5 0h4"/><circle cx="10.5" cy="7" r="2.5"/><circle cx="14.5" cy="17" r="2.5"/>',
+  exit:'<path d="M11 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h6M10 12h11m-5-5 5 5-5 5"/>',
+  right:'<path d="M4 12h15m-6-6 6 6-6 6"/>',down:'<path d="m6 9 6 6 6-6"/>',
+  plus:'<path d="M12 4v16M4 12h16"/>',close:'<path d="m6 6 12 12M6 18 18 6"/>',
+  help:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.1.7-1.1 1.7m0 3h.01"/>',
+  db:'<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/>',
+  link:'<path d="M9 15l6-6m-7 2-2 2a4 4 0 1 0 5 5l2-2m3-3 2-2a4 4 0 1 0-5-5l-2 2"/>',
+  read:'<path d="M5 3h10l4 4v14H5zM14 3v5h5M9 12h6M9 16h4"/>',
+  download:'<path d="M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5"/>',
+  ok:'<path d="m4.5 12 5 5L20 6.5"/>',warn:'<path d="M12 3 2 20h20zM12 9v4m0 3h.01"/>',
+  sample:'<path d="M8 3h8M10 3v6L4 19q-.5 2 2 2h12q2.5 0 2-2L14 9V3M7 14h10"/>',
+  shield:'<path d="M12 2.5 4 6v5c0 5 4 9 8 10.5C16 20 20 16 20 11V6zM8.5 12l2.5 2.5 4.5-5"/>',
+  drive:'<path d="m3 14 3-9h12l3 9v5H3zM3 14h18m-5 2.5h.01m2 0h.01"/>',
+  grid:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18m-12 0v10"/>',
+};
+const icon=k=>`<svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[k]??""}</svg>`;
+const btn=(act,label,cls="",data="",symbol="")=>`<button type="button" class="${cls}" data-act="${act}" data-id="${esc(data)}">${symbol?icon(symbol):""}${esc(label)}</button>`;
+const views={library:"资料库",queries:"查询与导出",tasks:"任务记录",versions:"数据版本",settings:"设置"};
+const labels={base:"基础库",names:"PubChem 同义词",documents:"个人文献",pubchem:"PubChem 分子结构",
+  bioassay:"PubChem BioAssay",ecotox:"EPA ECOTOX",pathways:"Reactome 与 GOA",archive:"独立归档文件"};
+const jobs={...labels,audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
+  rollback:"切换数据版本",verify:"重新核验版本",example:"建立示例库"};
+const states={queued:"排队中",running:"执行中",cancelling:"正在停止",complete:"已完成",cancelled:"已停止",
+  failed:"失败",blocked:"需要处理",interrupted:"已中断"};
+const kinds={species:["物种","base","学名、中文名或编号","Oryzias melastigma"],names:["同义词","names","完整名称","Norfloxacin"],
+  ecotox:["鱼类试验结果","ecotox","物种、化学品或 CAS 号",""],pubchem:["分子属性","pubchem","CID 编号","4539"],
+  cid:["活性记录 · CID","bioassay","CID 编号","4539"],aid:["活性记录 · AID","bioassay","AID 编号",""],
+  reactome:["通路","pathways","通路名或编号",""],hierarchy:["通路层级","pathways","父级或子级编号",""],
+  goa:["GO 注释","pathways","基因符号或 GO 编号",""]};
+let state=null,view="library",offset=0,serial=0,timer,toastTimer,queryResult,selectedKind="",stopped=false,renderKey="";
+const active=k=>state.versions.find(v=>v.active&&v.component===k);
+const current=()=>state.libraries.find(x=>x.id===state.library);
+const sample=()=>current()?.mode==="example";
+const busy=j=>["queued","running","cancelling"].includes(j.status);
+const nfmt=n=>Number(n).toLocaleString("zh-CN");
+const stamp=n=>new Date(n).toLocaleString("zh-CN",{month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",hour12:false});
+function bytes(n) {
+  if(n==null)return "—";
+  let i=0;while(n>=1024&&i<4){n/=1024;i++}
+  return (i?n.toFixed(1):Math.trunc(n))+" "+["B","KiB","MiB","GiB","TiB"][i];
+}
+function message(t,hold=4000){
+  const el=$("#toast");el.textContent=t;el.hidden=false;
+  clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.hidden=true,hold);
+}
+function detail(err){
+  const e=err?.error||err||{};
+  return `<div class="errorbox" role="alert"><strong>${icon("warn")}${esc(e.title||e.message||"操作未完成")}</strong>
+    ${e.detail?`<p>${esc(e.detail)}</p>`:""}<p>${esc(e.action||"请检查本机程序是否仍在运行。")}</p>
+    ${e.code?`<small>错误代码　${esc(e.code)}</small>`:""}</div>`;
+}
+async function api(action,data={},file=false){
+  const res=await fetch("/api/"+action,{method:"POST",cache:"no-store",
+    headers:{"Content-Type":"application/json","X-Fish-Session":token},
+    body:JSON.stringify({library:state?.library,...data})});
+  if(!res.ok)throw (await res.json()).error;
+  return file?res.blob():res.json();
+}
+function show(title,body,actions="",wide=false){
+  modal.className=wide?"wide":"";
+  modal.innerHTML=`<div class="d-head"><h2 id="modal-title">${esc(title)}</h2><button type="button" class="quiet icon" data-act="close" aria-label="关闭">${icon("close")}</button></div>
+    <div class="d-body">${body}<div id="issue"></div></div>${actions?`<div class="d-foot">${actions}</div>`:""}`;
+  if(!modal.open)modal.showModal();
+}
+function failure(e){
+  if(modal.open&&$("#issue")){const target=$("#issue");target.innerHTML=detail(e);target.scrollIntoView({block:"nearest"});}
+  else show("操作未完成",detail(e),btn("close","知道了","primary"));
+}
+function go(next){
+  if(modal.open)modal.close();
+  if(!views[next])return;
+  if(view!==next){offset=0;queryResult=null;window.scrollTo(0,0)}
+  view=next;renderKey="";refresh();
+}
+function file(blob,name){
+  const url=URL.createObjectURL(blob),a=document.createElement("a");
+  a.href=url;a.download=name;document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+}
+function badge(label,cls=""){return `<span class="badge ${cls}">${esc(label)}</span>`}
+function actions(...bs){return `<div class="actions">${bs.join("")}</div>`}
+function section(title,copy,buttons=""){return `<div class="section"><div><h2>${esc(title)}</h2><p>${esc(copy)}</p></div>${buttons}</div>`}
+function art(){
+  // Original vector field-guide illustration. All artwork ships in the app.
+  const ticks=Array.from({length:26},(_,i)=>`<path d="M${36+14*i} 184v${i%5?5:10}"/>`).join("");
+  const spine=Array.from({length:19},(_,i)=>{
+    const x=134+10*i,h=31-Math.abs(6-i)*1.9,y=100-4*Math.sin(i/4);
+    return `<path d="M${x-3} ${y}l${h*.53} ${-h}M${x} ${y}l${h*.65} ${h*.86}"/><circle cx="${x}" cy="${y}" r="2.1" fill="#719f96"/>`
+  }).join("");
+  const rays=Array.from({length:12},(_,i)=>`<path d="M329 ${95+i} Q359 ${85+i*3} ${391+Math.sin(i*.6)*3} ${64+i*6.3}"/>`).join("");
+  return `<svg class="art" viewBox="0 0 430 222" aria-hidden="true">
+    <defs><linearGradient id="body" x2="0" y2="1"><stop stop-color="#5f9d94"/><stop offset=".39" stop-color="#bfdbcb"/><stop offset=".7" stop-color="#e6ecdc"/><stop offset="1" stop-color="#edf5e8"/></linearGradient>
+    <pattern id="scale" width="10" height="7" patternUnits="userSpaceOnUse"><path d="M2 0q9 3.5 0 7" fill="none" stroke="#32766e" stroke-width=".65" opacity=".5"/></pattern></defs>
+    <g stroke="#73a69c" stroke-width="1" opacity=".62" fill="none">${ticks}<path d="M36 184h350M90 66V34h43m166 106v19h45"/><circle cx="90" cy="66" r="2"/><circle cx="299" cy="140" r="2"/></g>
+    <g stroke="#417d72" stroke-width="1.2" stroke-linejoin="round">
+    <path d="M231 74q34-56 41-48l12 53M200 127q30 24 96 31l-8-51M327 91q42-20 67-28-7 34 1 74-40-14-68-27" fill="#b0d8c8"/>
+    <g fill="none" opacity=".62">${rays}<path d="m240 71 30-44-21 47 24-39-11 41 15-23M214 132l47 20-29-22 47 24-31-29 41 30-21-40 25 38"/></g>
+    <path id="sil" d="M33 93Q82 61 164 58C240 55 279 89 333 90L333 111C275 112 227 145 150 143Q67 142 34 101l9-3Z" fill="url(#body)"/>
+    <use href="#sil" fill="url(#scale)" opacity=".76"/><g fill="none" stroke-width=".9">${spine}</g>
+    <path d="M107 100 Q197 92 332 101" fill="none" stroke="#396e68" stroke-width="2.8"/>
+    <path d="M32 93q31-22 71-28 29 35-3 71-46-10-66-35l10-3Z" fill="#aecfc0"/>
+    <path d="M34 101q36 5 42 0m21-27q22 32 0 53m10-49q15 17 4 36" fill="none"/>
+    <circle cx="74" cy="89" r="12" fill="#f4e6b6"/><circle cx="74" cy="89" r="8" fill="#153e41"/>
+    <circle cx="71" cy="86" r="2.1" fill="#fff" stroke="none"/>
+    <path d="M115 110q27 2 57 29-43 1-57-29Z" fill="#aed2c2"/><path d="m118 112 48 25-39-14" fill="none"/>
+    </g><g fill="#47857c" font-size="10" letter-spacing="1"><text x="140" y="37" font-style="italic">Oryzias melastigma</text></g></svg>`;
+}
+
+function start(){
+  const items=[
+    ["attach","link","接入已有资料库","换机或升级时，选择原资料库。先检查现有文件，保留原件和下载进度。","选择原资料库"],
+    ["new","plus","新建资料库","选择一个本机文件夹。创建空库后，再按需要导入或获取资料。","选择存放位置"],
+    ["example","sample","打开示例库","用一小组虚构记录体验查询、导出和回读。示例与个人资料分开。","打开示例库"]
+  ];
+  return `<section class="welcome"><div class="hero-copy"><span class="eyebrow">FISH TOXICOLOGY　/　DESKTOP</span>
+    <h1>从一份资料库开始</h1><p>管理鱼类毒性资料，查询物种和化学品记录，<br>按版本核对数据来源。</p></div>${art()}</section>
+    <div class="choices">${items.map(([act,i,t,p,label])=>`<article class="panel choice"><span class="glyph">${icon(i)}</span>
+    <h2>${t}</h2><p>${p}</p>${btn(act,label,act==="attach"?"primary":"secondary")}</article>`).join("")}</div>
+    <div class="footnote">${icon("shield")}<span>资料和操作记录保存在本机。只有选择获取在线资料后，程序才会连接对应来源。</span>${btn("help","换机说明","link")}</div>`
+}
+const sourceInfo={
+  base:["db","从原有基础库接入物种表，按配套清单核对文件。","核对基础库"],
+  names:["link","从 CID 与名称的对应记录检索同义词。可导入 .gz 原件。","获取官方版"],
+  ecotox:["grid","查询 EPA 的鱼类试验结果、终点和参考文献。","获取官方版"],
+  bioassay:["read","按 CID 或 AID 查询生物活性及测定目录。","获取官方版"],
+  pubchem:["db","按 CID 检索分子属性并定位 SDF 原件。数据量很大。","获取官方版"],
+  pathways:["link","查询斑马鱼通路、层级关系与 GO 注释。","获取官方版"],
+  documents:["read","从本人旧版资料中核对可用文献，支持导出已核验 PDF。","接入文献"]
+};
+const kindFor={base:"species",names:"names",ecotox:"ecotox",pubchem:"pubchem",bioassay:"cid",pathways:"reactome"};
+function library(){
+  if(!state.library)return start();
+  const item=current(),s=sample(),vs=state.versions.filter(v=>v.active),space=state.space;
+  const activeJob=state.jobs.items.find(busy);
+  const inbox=state.jobs.items.find(j=>j.status==="failed"||j.status==="blocked"||j.status==="interrupted");
+  const pending=inbox&&!state.jobs.items.some(j=>j.kind===inbox.kind&&j.updated>inbox.updated&&j.status==="complete");
+  const rows=(s?["base","names"]:Object.keys(sourceInfo)).map(k=>{
+    const [symbol,blurb,label]=sourceInfo[k],v=active(k);
+    const partial=v&&v.required&&v.required>v.count;
+    const use=k==="documents"?btn("docs","查看资料","link"):btn("look","查询","link",kindFor[k]);
+    const task=k==="names"?"names_online":k;
+    const running=state.jobs.items.find(j=>busy(j)&&(j.kind===task||(k==="names"&&j.kind==="names_local")));
+    let bs=v?use:"";
+    if(!s){
+      if(k==="names")bs+=btn("import","本地导入","link");
+      bs+=running?btn("goto","查看任务","secondary","tasks"):btn("source",v&&["base","documents"].includes(k)?"重新核对":v?"检查更新":label,"secondary",task);
+    }
+    return `<li class="item"><span class="glyph small">${icon(symbol)}</span><div class="copy"><h3>${esc(labels[k])} ${badge(v?(partial?"部分接入":s?"示例":"已接入"):"未接入",v?(partial?"amber":"green"):"")}</h3>
+      <p>${esc(v?v.label:blurb)}</p></div><div class="actions">${bs}</div></li>`
+  }).join("");
+  return `${section(s?"示例库":"当前资料库",item.location,actions(s?btn("switch","切换资料库","secondary"):btn("open","打开目录","secondary","library","library"),s?btn("look","查询示例","primary","species","queries"):btn("audit","检查已有资料","primary","","shield"))}
+    ${s?`<div class="notice">${icon("sample")}<span>仅用于体验。示例编号和结果不能用于研究或整库验收。</span>${btn("new","新建资料库","link")}</div>`:""}
+    <div class="stats">
+      <div>${icon("db")}<span>已接入组件</span><strong>${vs.filter(v=>v.component!=="archive").length} <small>/ ${s?2:7} 类</small></strong></div>
+      <div>${icon("drive")}<span>资料盘可用空间</span><strong>${bytes(space?.free)}</strong></div>
+      <div>${icon("tasks")}<span>本库任务记录</span><strong>${nfmt(state.jobs.total)} <small>项</small></strong></div>
+    </div>
+    ${activeJob?`<div class="notice">${icon("download")}<span>${esc(jobs[activeJob.kind])}　${esc(activeJob.stage)}</span>${btn("goto","查看进度","link","tasks")}</div>`:""}
+    ${pending?`<div class="notice amber">${icon("warn")}<span>${esc(jobs[inbox.kind])}　${esc(inbox.error?.title||inbox.stage)}</span>${btn("goto","查看处理方法","link","tasks")}</div>`:""}
+    <section class="panel"><div class="group"><h2>数据组件</h2>${btn("goto","查看版本","link","versions","versions")}</div>
+      <ul class="list">${rows}</ul></section>
+    ${s?"":`<div class="footnote">${icon("help")}<span>这里显示已接入的组件。整库另有来源和授权要求。</span>${btn("scope","查看范围","link")}</div>
+      <div class="panel inset">${section("按摘要保存归档","使用同一份 SHA-256 核验主来源和备用来源。归档文件不会自动解压或接入。",btn("archive","添加下载","secondary","","plus"))}</div>`}`;
+}
+function taskRow(j){
+  const p=j.progress??{},r=j.receipt??{},b=busy(j),ok=j.status==="complete";
+  const percent=p.total&&p.done!=null?Math.min(100,100*p.done/p.total):null;
+  const unit=n=>p.unit==="bytes"?bytes(n):nfmt(n);
+  let extra="";
+  if(b||!ok)extra=`<div class="progressinfo"><span>${esc(p.label||"")}</span>
+      ${p.total&&p.done!=null?`<span>${unit(p.done)} / ${unit(p.total)}　${percent.toFixed(1)}%</span>`:""}
+      ${p.rate?`<span>${bytes(p.rate)}/s</span>`:""}${p.reused?`<span>复用 ${bytes(p.reused)}</span>`:""}
+      ${p.connections?`<span>${esc(p.connections)} 个连接</span>`:""}${p.wait?`<span>等待 ${esc(p.wait)} 秒</span>`:""}</div>`;
+  const retry=["cancelled","interrupted","failed","blocked"].includes(j.status);
+  const checks=r.checked?.map(c=>`<li><b>${esc(labels[c.component])}</b><span>${esc(c.label||c.error?.title)}${c.error?` · ${esc(c.error.detail||c.error.action)}`:""}</span></li>`).join("");
+  return `<article class="panel task">
+    <div class="group"><h3>${esc(jobs[j.kind]||j.kind)} ${badge(states[j.status],ok?"green":b?"blue":"amber")}</h3><small>${stamp(j.updated)}</small></div>
+    <p>${esc(r.message||j.stage)}</p>${extra}
+    ${b?`<progress aria-label="完成进度" max="100" ${percent!=null?`value="${percent}"`:""}></progress>`:""}
+    ${j.error&&j.status!=="cancelled"?detail(j.error):""}
+    ${checks?`<ul class="checks">${checks}</ul>`:""}
+    <div class="task-footer"><small>${esc(j.id.slice(0,8))} ${j.parent_id?" · 接续任务":""}</small>
+    ${actions(btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
+        retry?btn("retry","继续任务","secondary",j.id,"right"):"")}</div>
+    </article>`
+}
+function tasks(){
+  const {items,total,legacy}=state.jobs;
+  return `${section("任务记录",`共 ${nfmt(total)} 项。${legacy?`另有 ${nfmt(legacy)} 项旧版历史记录。`:""}中断后可手动继续。`,btn("summary","保存诊断摘要","secondary","","download"))}
+    ${items.length?items.map(taskRow).join(""):empty("tasks","当前没有任务","接入资料或核验组件后，可在此查看进度和处理方法。")}
+    ${paginator(offset,25,offset+items.length<total,"page",total)}`
+}
+function paginator(begin,limit,more,act,total){
+  if(!begin&&!more)return "";
+  return actions(begin?btn(act,"上一页","secondary",Math.max(0,begin-limit)):"",
+    `<small>第 ${Math.floor(begin/limit)+1} 页${total!=null?` / 共 ${Math.ceil(total/limit)} 页`:""}</small>`,
+    more?btn(act,"下一页","secondary",begin+limit):"");
+}
+function empty(symbol,title,body,button=true){
+  return `<div class="panel empty"><span class="glyph">${icon(symbol)}</span><h2>${title}</h2><p>${body}</p>
+    ${button?btn("goto","前往资料库","secondary","library"):""}</div>`
+}
+function versions(){
+  const items=state.versions.map(v=>`<li class="item"><span class="glyph small">${icon("versions")}</span>
+    <div class="copy"><h3>${esc(labels[v.component])} ${badge(v.active?"当前使用":"已保留",v.active?"green":"")}</h3>
+    <p>${esc(v.label)}</p><small>${esc(v.revision.slice(0,12))}　核对时间 ${stamp(v.checked)}</small></div>
+    ${btn(v.active?"verify":"rollback",v.active?"重新核验":"切换至此版本","secondary",v.id)}</li>`).join("");
+  return `${section("数据版本","切换前会重新核对所选文件。原版本将保留在资料盘。")}
+    ${items?`<ul class="panel list">${items}</ul>`:empty("versions","尚未接入可用版本","可以先核对原资料，也可按组件取得资料。")}`
+}
+
+const fieldTitles={taxon_id:"物种标识",ncbi_taxid:"NCBI TaxID",scientific_name:"学名",common_name:"常用名",
+  cid:"CID",synonym:"来源名称",lookup_key:"检索键",chemical:"化学品",species:"物种",endpoint:"终点",
+  effect:"效应",concentration:"浓度",concentration_unit:"单位",name:"名称",formula:"分子式",pathway_id:"通路编号",
+  symbol:"基因符号",negated:"否定注释",relation:"来源关系",assertion_kind:"证据类型",revoked:"已撤销"};
+function queryView(){
+  const enabled=Object.keys(kinds).filter(k=>active(kinds[k][1]));
+  if(!enabled.length)return empty("queries","尚无可查询的组件","接入已有资料，或先使用独立的示例库。");
+  if(!enabled.includes(selectedKind))selectedKind=enabled[0];
+  const opts=enabled.map(k=>`<option value="${k}" ${k===selectedKind?"selected":""}>${esc(kinds[k][0])}</option>`).join("");
+  const [,component,hint,example]=kinds[selectedKind];
+  const g=active(component);
+  return `${section("查询与导出",sample()?"示例数据，仅供体验。":"结果绑定当前版本。导出保留当前页的记录与来源信息。",
+      btn("accept","核对查询和导出","secondary","","shield"))}
+    <section class="panel search">
+      <form id="search-form">
+        <label>查询类型<select id="kind">${opts}</select></label>
+        <label>查询内容<input id="term" type="search" maxlength="512" value="${esc(queryResult?.term??example)}" placeholder="${esc(hint)}" autocomplete="off"></label>
+        <button type="submit" class="primary">${icon("queries")}查询</button>
+      </form>
+      <p>${esc(labels[component])}　${esc(g.revision.slice(0,12))}　${selectedKind==="names"?"精确匹配名称，忽略大小写。同义词记录不能单独确认化学品身份。":esc(hint)}</p>
+    </section>
+    <div id="results" aria-live="polite">${queryResult?results():`<p class="subtle">输入查询内容后点击「查询」。</p>`}</div>`
+}
+function results(){
+  const q=queryResult,rows=q.rows;
+  if(!rows.length)return empty("queries","没有匹配记录","请核对查询内容和所用的数据版本。",false);
+  const columns={names:["cid","synonym","lookup_key"],ecotox:["chemical","species","endpoint","concentration","concentration_unit"],
+    pubchem:["cid","name","formula","molecular_weight"],cid:["AID","CID","Activity Outcome","assertion_kind","revoked"],
+    aid:["AID","CID","Activity Outcome","assertion_kind","revoked"],goa:["symbol","go_id","negated","relation","evidence_code"]}[q.kind]||Object.keys(rows[0]).slice(0,5);
+  const head=columns.map(k=>`<th scope="col">${esc(fieldTitles[k]||k)}</th>`).join("");
+  const body=rows.map((r,i)=>`<tr>${columns.map(k=>`<td>${esc(r[k]??"—")}</td>`).join("")}<td>${btn("record","详情","link",i)}</td></tr>`).join("");
+  return `<section class="panel"><div class="group"><h2>${q.total==null?`本页 ${rows.length} 条`:`共 ${nfmt(q.total)} 条`} ${q.example?badge("示例","amber"):""}</h2>
+      <small>${q.cached?"缓存命中 · ":""}${esc(q.elapsed_ms)} ms</small></div>
+    <div class="tablewrap"><table><thead><tr>${head}<th>记录</th></tr></thead><tbody>${body}</tbody></table></div>
+    <div class="exportbar"><span>导出当前页</span>${actions(...["csv","xlsx","sql"].map(f=>btn("export",f==="xlsx"?"Excel":f.toUpperCase(),"secondary",f,"download")),q.kind==="pubchem"?btn("sdf","SDF 原件","secondary"):"")}</div>
+    </section>${paginator(q.offset,q.limit,q.has_more,"querypage",q.total)}`;
+}
+async function search(begin=0){
+  const key=state.library,kind=$("#kind").value;
+  const args={kind,term:$("#term").value,offset:begin,limit:25,generation:active(kinds[kind][1]).id};
+  const dst=$("#results");
+  dst.innerHTML='<p class="subtle">正在核对版本并查询…</p>';
+  const nonce=dst.dataset.id=crypto.randomUUID();
+  queryResult=null;
+  try{
+    const result=await api("query",{args});
+    if(dst.isConnected&&state.library===key&&nonce===dst.dataset.id){
+      queryResult=result;
+      dst.innerHTML=results();
+    }
+  }catch(e){if(dst.isConnected&&nonce===dst.dataset.id)dst.innerHTML=detail(e)}
+}
+function settings(){
+  const limit=[1,2,3,4].map(n=>`<option value="${n}" ${state.connections===n?"selected":""}>最多 ${n} 个连接</option>`).join("");
+  const row=(name,text,buttons)=>`<li class="item"><div class="copy"><h3>${name}</h3><p>${esc(text)}</p></div>${actions(...buttons)}</li>`;
+  return `${section("本机设置",`FishToxicology ${state.version} · 仅在本机运行`)}
+    <section class="panel"><div class="group"><h2>下载与存储</h2></div><ul class="list">
+      ${row("并行下载上限","连接数会随网络情况调整。新任务使用新设置。",['<select id="connections" aria-label="并行下载上限">'+limit+'</select>'])}
+      ${row("校验缓存",`已登记 ${nfmt(state.cache)} 项文件摘要。清空后，下次使用会重新核对。`,[btn("cache","清空缓存","secondary")])}
+      ${row("管理记录",state.home,[btn("open","打开目录","link","home"),btn("backup","备份记录","secondary","","db")])}
+    </ul></section>
+    <section class="panel"><div class="group"><h2>诊断与维护</h2></div><ul class="list">
+      ${row("本机诊断","摘要仅包含版本、任务类型、用时和错误代码等。程序不会自动发送。",[btn("open","日志目录","link","logs"),btn("summary","保存摘要","secondary")])}
+      ${row("版本与卸载","从开始菜单或安装目录打开 Uninstall.exe。卸载后保留资料、设置和任务记录。",[btn("open","打开安装目录","secondary","app")])}
+      ${row("使用说明","了解资料接入、程序退出和换机注意事项。",[btn("help","查看说明","secondary")])}
+    </ul></section>`
+}
+function refreshHeader(){
+  const item=current(),connected=state.online&&state.library;
+  $("#nav").innerHTML=Object.entries(views).map(([k,t])=>`<button type="button" data-act="goto" data-id="${k}" ${k===view?'aria-current="page"':""}>${icon(k)}<span>${t}</span>${k==="tasks"&&state.jobs.active?`<b>${state.jobs.active}</b>`:""}</button>`).join("");
+  $("#heading").textContent=views[view];
+  $("#connection").textContent=state.health?"任务服务异常":"本机服务已连接";
+  $("#version").textContent="v"+state.version;
+  $("#help").innerHTML=icon("help")+"<span>使用说明</span>";
+  $("#exit").innerHTML=icon("exit")+"退出软件";
+  $("#switch").innerHTML=icon("db")+`<span>${item?sample()?"示例库":connected?"个人资料库":"资料盘离线":"选择资料库"}</span>`+icon("down");
+  document.title="FishToxicology · "+views[view];
+}
+function render(){
+  refreshHeader();
+  const missing=state.library&&!state.online&&view!=="settings"&&view!=="tasks";
+  const busyKeys=["library","tasks","versions"].includes(view);
+  const key=JSON.stringify([state.library,state.online,view,state.health,state.versions,state.connections,
+    busyKeys?state.jobs:state.cache,offset,state.libraries]);
+  if(key===renderKey)return;
+  const focus=document.activeElement;
+  const focused=main.contains(focus)&&focus.dataset?.act?[focus.dataset.act,focus.dataset.id]:null;
+  if(view==="queries"&&renderKey&&queryResult?.generation!==active(kinds[selectedKind]?.[1])?.id)queryResult=null;
+  renderKey=key;
+  main.setAttribute("aria-busy","false");
+  const panels={library,queries:queryView,tasks,versions,settings};
+  main.innerHTML=(state.health?detail(state.health):"")+(missing?detail(state.location_error)+btn("switch","切换资料库","primary"):panels[view]());
+  if(focused)[...main.querySelectorAll("button")].find(b=>b.dataset.act===focused[0]&&b.dataset.id===focused[1])?.focus({preventScroll:true});
+}
+async function refresh(){
+  if(stopped)return;
+  const ticket=++serial;
+  clearTimeout(timer);
+  try{
+    const data=await api("state",{offset});
+    if(ticket!==serial||stopped)return;
+    if(state?.library!==data.library)queryResult=null;
+    state=data;
+    $("#offline").hidden=true;
+    render();
+  }catch(e){
+    if(ticket!==serial||stopped)return;
+    $("#offline").hidden=false;
+    $("#offline").textContent=e?.title||"本机连接中断。请确认程序仍在运行，或从开始菜单重新打开。";
+    $("#connection").textContent="本机服务离线";
+  }finally{
+    if(ticket===serial&&!stopped)timer=setTimeout(refresh,state?.jobs.active?1200:9000);
+  }
+}
+
+function pathField(id,title,text,kind="folder"){
+  return `<label class="pathfield">${title}<span><input type="text" autocomplete="off" id="${id}" placeholder="${text}">${btn("pick","浏览","secondary",id+":"+kind,"library")}</span></label>`
+}
+function pathDialog(mode){
+  const isNew=mode==="new",local=mode==="import";
+  const text=local?"导入两列制表符分隔的 gzip 文件。首列为 CID，第二列为名称，无表头。外部文件将先复制到当前资料库。":
+    isNew?"选择一个已经存在的上级文件夹。程序会在其中新建 FishToxicology-Library 子目录，不会自动下载数据库。":
+    "先从通知区域退出旧版。选择带有 .fish-intake.json 的资料库或它的上级文件夹。接入后将检查已有资料。";
+  show(local?"导入同义词原件":isNew?"新建资料库":"接入已有资料库",
+    `<p>${text}</p>${pathField("location",local?"同义词文件":isNew?"存放位置":"原资料库",local?"请选择 .gz 文件":"浏览或粘贴完整路径",local?"names":"folder")}
+      ${local?"":pathField("owner","旧版软件目录（可选）","已解压的 FishToxicology 文件夹")}
+      ${local?"":'<p class="muted">读取 .21 的清单可核对更多基础库文件和个人文献。程序不会启动旧版软件。</p>'}`,
+    btn("close","取消")+btn("connect",local?"开始导入":isNew?"创建空库":"接入并检查","primary",mode))
+}
+function choose(){
+  const rows=state.libraries.map(r=>`<li><span><strong>${r.mode==="example"?"示例库":"个人资料库"}</strong>
+    <small>${esc(r.location)}</small></span>${r.id===state.library?badge("当前","green"):btn("select","切换","secondary",r.id)}</li>`).join("");
+  show("选择资料库",`${rows?`<ul class="picker">${rows}</ul>`:""}
+    <div class="stack">${btn("attach","接入已有资料库","secondary","","link")}${btn("new","新建资料库","secondary","","plus")}
+    ${state.libraries.some(r=>r.mode==="example")?"":btn("example","打开示例库","secondary","","sample")}</div>`)
+}
+function help(){
+  show("使用说明",`<div class="guide">
+    <h3>已有资料怎么接入？</h3><p>退出旧软件，选择「接入已有资料库」。如有 .21 软件，请同时选择它的目录。接入前请保留原目录、清单、分片和文献。</p>
+    <h3>只剩部分文件怎么办？</h3><p>先检查已有资料。同义词原件可以单独导入。缺少对应清单或版本不明的分片会保留，不能视为已核验。</p>
+    <h3>如何核对结果？</h3><p>完成接入后退出并重开软件，在「查询与导出」中核对物种、同义词和导出内容。个人文献另行打开核对。示例库只用于熟悉操作。</p>
+    <h3>重试与切换版本</h3><p>在「任务记录」继续中断的任务。来源已换版时，返回资料库重新获取。可在「数据版本」中先核对文件，再切回已保留的版本。</p>
+    <h3>退出和卸载</h3><p>关闭浏览器标签页后任务仍会运行。使用「退出软件」或通知区域的「退出」完全关闭。开始菜单和安装目录均有卸载入口，资料和管理记录会保留。</p></div>`,
+    btn("scope","支持范围","link")+btn("close","知道了","primary"),true)
+}
+function scope(){
+  show("资料与版本范围",`<p>桌面版可以按组件取得 PubChem 分子结构、同义词、BioAssay、EPA ECOTOX、Reactome 与 GOA 五组公开来源。具体可用性取决于来源许可、当前版本和网络。</p>
+    <p>原整库清单的下列九类仍需个人材料、专用清单或独立授权。新版没有把它们计入在线可用组件。</p>
+    <div class="tags">${["基础库","EPA ToxVal","全文资料","本地 KEGG","分子来源","原始资料","重建来源","来源目录","ToxRef"].map(x=>badge(x)).join("")}</div>
+    <p>整库迁移、旧项目专用分析和第三方全文的分发仍需单独核验。请保留旧版软件和原件。</p>`,btn("close","知道了","primary"))
+}
+async function task(kind,args={}){
+  await api("task",{kind,args,request_id:crypto.randomUUID()});
+  modal.close();offset=0;go("tasks");
+}
+function consent(kind){
+  const copy={base:"核对现有基础库文件。只有匹配已知清单的资料才接入。",documents:"将核对 .21 目录中的个人资料。需要复制的文件只会保存到当前资料库，不会联网。",
+    ecotox:"连接 EPA，获取当前 ECOTOX 日期归档，建立鱼类结果索引。",names_online:"连接 NCBI，下载官方同义词文件并建立分桶索引。此操作需要较大磁盘空间。",
+    pathways:"连接 Reactome 和 EMBL-EBI，取得通路目录、层级及 GO 注释。",pubchem:"连接 NCBI 并下载当前完整 SDF 快照。原件和索引占用空间很大，可能持续数天。",
+    bioassay:"连接 NCBI，下载官方测定目录、活动表和撤销清单，并在本机建立索引。"};
+  const online=!["base","documents"].includes(kind);
+  show(jobs[kind],`<p>${copy[kind]}</p><p class="path">${esc(current().location)}</p>
+    ${online?`<p>当前可用 ${bytes(state.space?.free)}。下载保留 15 GiB 运行空间。请在具备使用权限时继续。</p>`:""}
+    ${!online&&!state.owner?`<div class="notice amber">未选择旧版软件目录。可通过「接入已有资料库」补充配套清单。</div>`:""}`,
+    btn("close","取消")+btn("confirm-task",online?"开始获取":"开始核对","primary",kind))
+}
+async function action(b){
+  const a=b.dataset.act,id=b.dataset.id||"";
+  if(a==="close"){modal.close();return}
+  if(a==="goto"){go(id);return}
+  if(a==="help"){help();return}
+  if(a==="scope"){scope();return}
+  if(!state)return;
+  if(a==="switch"){choose();return}
+  if(["attach","new","import"].includes(a)){pathDialog(a);return}
+  if(a==="pick"){
+    const [field,kind]=id.split(":");
+    const target=$("#"+field),result=await api("pick",{kind});
+    if(result.path&&target.isConnected)target.value=result.path;return;
+  }
+  if(a==="connect"||a==="example"){
+    const kind=a==="example"?"example":id;
+    const path=$("#location")?.value.trim().replace(/^"(.*)"$/,"$1");
+    if(kind==="import"){await task("names_local",{path});return}
+    const res=await api("connect",{kind,path,owner:$("#owner")?.value.trim().replace(/^"(.*)"$/,"$1"),request_id:crypto.randomUUID()});
+    go(kind==="attach"?"tasks":"library");
+    if(res.notice)failure(res.notice);else if(kind==="new")message("已创建空资料库。");
+    return;
+  }
+  if(a==="select"){await api("select",{library:id});go("library");return}
+  if(a==="source"){consent(id);return}
+  if(a==="confirm-task"){await task(id);return}
+  if(a==="audit"){await task("audit");return}
+  if(a==="archive"){
+    show("添加独立归档",`<p>仅支持登记来源的 HTTPS 固定地址。请从可信清单获取 SHA-256。归档不会自动执行或解压。</p>
+      <label>主来源<input type="url" id="primary-url" placeholder="https://…"></label>
+      <label>备用来源（可选）<input type="url" id="mirror-url" placeholder="同版文件的 HTTPS 地址"></label>
+      <label>预期 SHA-256<input maxlength="64" id="sha" placeholder="64 位十六进制摘要"></label>`,
+      btn("close","取消")+btn("request-archive","下载并核验","primary"));return;
+  }
+  if(a==="request-archive"){
+    await task("archive",{urls:[$("#primary-url").value.trim(),$("#mirror-url").value.trim()].filter(Boolean),sha256:$("#sha").value.trim()});return
+  }
+  if(a==="page"){offset=Number(id);refresh();return}
+  if(a==="stop"){await api("cancel",{job:id});refresh();return}
+  if(a==="retry"){await api("retry",{job:id,request_id:crypto.randomUUID()});offset=0;refresh();return}
+  if(a==="events"){
+    const r=await api("events",{job:id});
+    const desc={...states,plan:"已锁定来源版本",retry:"准备重试",resume:"接续下载",whole_file:"来源仅支持完整下载",reused:"复用原件",old_index_retained:"已保留旧索引",previous_retained:"已保留旧版本"};
+    show("处理记录",`<ul class="picker">${r.events.map(e=>`<li><span>${esc(desc[e.kind]||e.kind)}
+      <small>${esc([e.fields.code,e.fields.attempt?"第 "+e.fields.attempt+" 次":"",e.fields.bytes?bytes(e.fields.bytes):"",e.fields.version].filter(Boolean).join(" · "))}</small></span><small>${stamp(e.created)}</small></li>`).join("")}</ul>`);return
+  }
+  if(a==="verify"||a==="rollback"){
+    const v=state.versions.find(x=>x.id===id);
+    show(a==="verify"?"重新核验当前版本":"切换数据版本",
+      `<p>${esc(v.label)}</p><p>重新读取全部文件并比对 SHA-256。${a==="rollback"?"通过后将启用这个版本，原版本仍会保留。":"大文件可能需要较长时间。"}</p>`,
+      btn("close","取消")+btn("switch-generation","确认并核验","primary",id));return;
+  }
+  if(a==="switch-generation"){
+    const v=state.versions.find(x=>x.id===id);
+    await task(v.active?"verify":"rollback",{generation:v.id,expected:active(v.component).id});return;
+  }
+
+  if(a==="docs"){
+    show("已核对的个人资料",`<p>这里只提供已核验 PDF 的副本。HTML 和 XML 保留原格式。</p><ul class="picker">${state.documents.map(d=>`<li><span>${esc(d.name)}</span>${d.kind==="pdf"?btn("pdf","保存 PDF","secondary",d.id,"download"):badge(d.kind.toUpperCase())}</li>`).join("")}</ul>`,btn("close","关闭"),true);return
+  }
+  if(a==="pdf"){file(await api("document",{id},true),"document-"+id+".pdf");return}
+  if(a==="look"){selectedKind=id;go("queries");return}
+  if(a==="querypage"){await search(Number(id));return}
+  if(a==="record"){show("记录详情",`<dl>${Object.entries(queryResult.rows[Number(id)]).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v===null?"—":typeof v==="object"?JSON.stringify(v):v)}</dd>`).join("")}</dl>`,btn("close","关闭"),true);return}
+  if(a==="export"||a==="sdf"){
+    const {kind,term,limit,offset,generation,version,example}=queryResult;
+    const raw=await api(a,{args:{kind,term,limit,offset,generation},format:id},true);
+    file(raw,(example?"示例-":"")+kind+"-"+version+"-"+(offset+1)+"."+(id||"sdf"));return;
+  }
+  if(a==="accept"){
+    const r=await api("acceptance");
+    show(r.passed?"查询与导出回读通过":"查询与导出仍有缺项",`<p>${r.example?"当前为示例数据，仅用于体验。":"本次核对仅覆盖两项查询与对应导出。"}整库尚未验收。</p>
+      ${r.checks.map(c=>`<h3>${c.kind==="species"?"Oryzias melastigma":"Norfloxacin"}</h3>${c.ok?`<p>${icon("ok")} ${c.kind==="species"?"物种标识":"CID"} ${esc(c.identifier)}　${c.formats.join("、").toUpperCase()} 回读一致</p>`:detail(c.error)}`).join("")}`,
+      btn("close","完成","primary"));return
+  }
+  if(a==="backup"){
+    const r=await api("backup");
+    show("管理记录备份已完成",`<p>已用 SQLite 备份并复核管理记录。此文件包含个人路径，不含原始资料和索引。请妥善保存。</p><p class="path">${esc(r.path)}</p>`,
+      btn("open","打开备份目录","secondary","backup")+btn("close","完成","primary"));return
+  }
+  if(a==="cache"){show("清空校验缓存","<p>将移除已保存的文件摘要缓存和查询缓存。断点、资料文件、版本和任务记录都会保留。</p>",btn("close","取消")+btn("confirm-cache","清空缓存","primary"));return}
+  if(a==="confirm-cache"){const r=await api("cache",{confirmed:true});modal.close();message(`已清空 ${r.removed} 项校验缓存。`);refresh();return}
+  if(a==="summary"){
+    const s=await api("summary");
+    file(new Blob([JSON.stringify(s,null,2)],{type:"application/json"}),"FishToxicology-report.json");
+    message("摘要已交给浏览器保存，未自动发送。");return
+  }
+  if(a==="open"){await api("open",{kind:id});return}
+  if(a==="exit"){
+    show("退出软件",`<p>${state.jobs.active?`仍有 ${state.jobs.active} 项任务。退出将中断任务，重启后可从记录手动继续。`:"将停止本机服务。下次可从开始菜单重新打开。"}</p>`,
+      btn("close","取消")+btn("confirm-exit","退出软件","primary"));return
+  }
+  if(a==="confirm-exit"){
+    await api("exit");stopped=true;clearTimeout(timer);modal.close();
+    document.body.innerHTML='<main class="exit-page"><img src="/fish.svg" width="52" height="52" alt=""><h1>已请求退出软件</h1><p>可关闭此标签页。再次使用时请从开始菜单打开。</p></main>';
+  }
+}
+document.addEventListener("click",async e=>{
+  const b=e.target.closest("button[data-act]");if(!b||b.disabled)return;
+  b.disabled=true;
+  b.setAttribute("aria-busy","true");
+  try{await action(b)}catch(error){failure(error)}
+  finally{b.disabled=false;b.removeAttribute("aria-busy")}
+});
+document.addEventListener("submit",async e=>{
+  e.preventDefault();
+  if(e.target.id!=="search-form")return;
+  const b=$("button",e.target);
+  b.disabled=true;
+  try{await search()}catch(err){failure(err)}finally{b.disabled=false}
+});
+document.addEventListener("change",async e=>{
+  if(e.target.id==="kind"){selectedKind=e.target.value;queryResult=null;renderKey="";render();$("#term")?.focus()}
+  if(e.target.id==="connections"){
+    try{await api("configure",{connections:Number(e.target.value)});message("下载上限已更新。");refresh()}
+    catch(err){failure(err);e.target.value=state.connections}
+  }
+});
+document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});
+refresh();

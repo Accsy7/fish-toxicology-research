@@ -127,7 +127,7 @@ class Launcher {
  }
  static void Browser(int port){Process.Start(new ProcessStartInfo("http://127.0.0.1:"+port+"/?view=1&tab=data"){UseShellExecute=true});}
  static void Log(string text){lock(LogLock){Directory.CreateDirectory(Path.Combine(Working,"runtime","logs"));string name=OwnMutex?"launcher.log":"command-"+Process.GetCurrentProcess().Id+".log";File.AppendAllText(Path.Combine(Working,"runtime","logs",name),DateTime.UtcNow.ToString("o")+" "+text+Environment.NewLine,new UTF8Encoding(false));}}
- static void Error(Exception e){try{Log(e.ToString());}catch{}if(!Headless)MessageBox.Show(e.Message+"\n\n详情见 runtime\\logs。原资料没有修改。","鱼类毒性研究数据库",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+ static void Error(Exception e){try{Log(e.ToString());}catch{}if(!Headless)MessageBox.Show(e.Message+"\n\n详情见 "+Path.Combine(Working,"runtime","logs")+"。","鱼类毒性研究数据库",MessageBoxButtons.OK,MessageBoxIcon.Error);}
  static int FreePort(int preferred){var s=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp);s.ExclusiveAddressUse=true;try{s.Bind(new IPEndPoint(IPAddress.Loopback,preferred));return ((IPEndPoint)s.LocalEndPoint).Port;}catch(SocketException){s.Dispose();s=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp);s.ExclusiveAddressUse=true;s.Bind(new IPEndPoint(IPAddress.Loopback,0));return ((IPEndPoint)s.LocalEndPoint).Port;}finally{s.Dispose();}}
  static void StartOwned(string py,string boot,string app,string config) {
   string tmp=Path.Combine(Working,"runtime","tmp");Environment.SetEnvironmentVariable("TEMP",tmp);Environment.SetEnvironmentVariable("TMP",tmp);Environment.SetEnvironmentVariable("PYTHONDONTWRITEBYTECODE","1");
@@ -208,7 +208,7 @@ class Launcher {
   byte[] key=new byte[32];using(var rng=RandomNumberGenerator.Create())rng.GetBytes(key);Token=BitConverter.ToString(key).Replace("-","").ToLowerInvariant();Port=FreePort(preferred);
   string app=Path.Combine(Home,"software","app"),py=Path.Combine(app,"software","runtime","python","python.exe"),boot=Path.Combine(app,"portable_boot.py");
   Publish();
-  if(!File.Exists(py)||!File.Exists(boot))throw new Exception("软件文件不完整，请重新解压到空目录。");
+  if(!File.Exists(py)||!File.Exists(boot))throw new Exception("软件文件不完整，请从可信安装包恢复程序文件。");
   if(StopRequested()){Reason="cancelled_during_start";return 0;}
   if(Splash!=null)Splash.SetStage("正在启动本地服务…");
   JobStart();StartOwned(py,boot,app,config);
