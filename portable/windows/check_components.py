@@ -99,6 +99,18 @@ class Adapters(unittest.TestCase):
     def query(self,kind,term):
         return self.reader.query(self.key,dict(kind=kind,term=term))["rows"]
 
+    def fresh_profile(self):
+        self.app.close()
+        moved=self.top/"another-PC"
+        self.root.rename(moved)
+        self.root=moved
+        self.app=LibraryService(self.top/"other-profile")
+        self.addCleanup(self.app.close)
+        result=self.app.connect("attach",str(moved))
+        self.key=result["library"]
+        self.wait(result["job"])
+        self.reader=Queries(self.app)
+
     def test_ecotox(self):
         name="ecotox_ascii_01_01_2025.zip"
         values=dict(species_number="2",ecotox_group="Fish",latin_name="Species Test",chemical_name="Fixture",
@@ -116,6 +128,8 @@ class Adapters(unittest.TestCase):
                   etag='"sample"',validator='"sample"',last_modified="")
         self.build("ecotox",eco,plan)
         self.assertEqual(self.query("ecotox","Fixture")[0]["species"],values["latin_name"])
+        self.fresh_profile()
+        self.assertEqual(self.query("ecotox","Fixture")[0]["species"],values["latin_name"])
 
     def test_pubchem_projections_and_seek(self):
         body=gz("4539\nFixture\nM  END\n> <PUBCHEM_COMPOUND_CID>\n4539\n\n"
@@ -128,6 +142,8 @@ class Adapters(unittest.TestCase):
         key=self.app.store.current(self.key,"pubchem")["id"]
         rec=self.reader.sdf(self.key,dict(term="4539",generation=key))
         self.assertEqual(rec,gzip.decompress(body))
+        self.fresh_profile()
+        self.assertEqual(self.query("pubchem","4539")[0]["formula"],"C2H4")
 
     def test_bioassay(self):
         def table(header,values):
@@ -142,6 +158,8 @@ class Adapters(unittest.TestCase):
                                       snapshot_id=sdf._identity(entries)))
         self.assertEqual(self.query("cid","4539")[0]["AID"],"8")
         self.assertEqual(self.query("aid","8")[0]["CID"],"4539")
+        self.fresh_profile()
+        self.assertEqual(self.query("cid","4539")[0]["AID"],"8")
 
     def test_pathways_and_goa(self):
         ann="\t".join(["X","T","ABC","enables","GO:0000001","X:1","IEA","","F","Example","","protein",
@@ -159,6 +177,8 @@ class Adapters(unittest.TestCase):
         self.assertEqual(self.query("reactome","One")[0]["pathway_id"],"R-DRE-1")
         self.assertEqual(self.query("hierarchy","R-DRE-1")[0]["child_id"],"R-DRE-2")
         self.assertEqual(self.query("goa","ABC")[0]["go_id"],"GO:0000001")
+        self.fresh_profile()
+        self.assertEqual(self.query("goa","ABC")[0]["go_id"],"GO:0000001")
 
     def test_public_names(self):
         # One synthetic row per bucket and a known key for a read-back query.
@@ -171,6 +191,8 @@ class Adapters(unittest.TestCase):
         body=gz("4539\tNorfloxacin\n"+"".join("1\t"+v+"\n" for v in by_bucket.values()))
         self.web.data[sdf.SYNONYM_URL]=body
         self.build("names_online",syn,dict(bytes=len(body),md5=hashlib.md5(body).hexdigest()))
+        self.assertEqual(self.query("names","Norfloxacin")[0]["cid"],4539)
+        self.fresh_profile()
         self.assertEqual(self.query("names","Norfloxacin")[0]["cid"],4539)
 
     def test_private_checklists_without_private_inputs(self):
@@ -214,6 +236,10 @@ class Adapters(unittest.TestCase):
             self.assertFalse(self.web.calls)
             self.assertNotIn("test-",str(self.app.summary()))
             self.assertTrue((kit/"recipient-materials/test-3").is_file())
+            owner.rename(self.top/"previous-unavailable")
+            self.fresh_profile()
+            self.assertEqual(self.app.store.current(self.key,"base")["receipt"]["count"],400)
+            self.assertEqual(self.reader.document(self.key,"test-3"),b"%PDF-1.7\ntest-3")
 
 
 if __name__=="__main__":

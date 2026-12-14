@@ -72,6 +72,8 @@ internal sealed class LegacyRemoval {
     static bool Allowed(string name) {
         if(name=="FishToxicology.exe"||name=="MCP-check.cmd"||name=="使用说明.txt"||name=="B机操作说明.txt")return true;
         if(!name.StartsWith("software/app/",StringComparison.Ordinal))return false;
+        // These two manifests are required for data-only adoption after uninstall.
+        if(name=="software/app/reader-files.json.gz"||name=="software/app/sources/material_catalog.json")return false;
         foreach(string part in new[]{"data/","research/","runtime/","user/","recipient-materials/","FishToxicology-Library/"})
             if(name.StartsWith("software/app/"+part,StringComparison.OrdinalIgnoreCase))return false;
         return true;

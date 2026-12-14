@@ -160,6 +160,46 @@ class Context:
         text="已切换到选定版本" if self.kind=="rollback" else "文件校验通过"
         return dict(message=f"{text}，核对 {n:,} 项。"),[change]
 
+    def save_hint(self,component):
+        if self.library["mode"]=="example" or component in ("base","documents"):
+            return
+        current=self.store.current(self.key,component)
+        if not current:
+            return
+        meta=current["receipt"]
+        # No local usernames, absolute paths, query terms or remote addresses.
+        # Hints only locate data. A new computer runs the native reader checks.
+        if component=="names":
+            path=meta["binding"]
+        elif component=="bioassay":
+            path=Path(meta["proof"]).parents[1].as_posix()
+        elif component=="ecotox":
+            path=Path(meta["database"]).parent.as_posix()
+        elif component=="archive":
+            path=meta["path"]
+        else:
+            path=meta["folder"]
+        hint=dict(format=1,component=component,relative=path)
+        atomic(self.private/"selection"/(component+".json"),pack(hint).encode())
+
+    def hint(self,component):
+        file=safe(self.private/"selection"/(component+".json"))
+        if not file.exists():
+            return None
+        h=read_object(file,16384)
+        if h.get("format")!=1 or h.get("component")!=component:
+            raise Fault("source_invalid","资料位置提示无效。")
+        return assets.member(self.root,h["relative"])
+
+    def read_names_hint(self,bp):
+        rel=assets.relative(self.root,bp)
+        if re.fullmatch(r"current-pubchem-synonyms/[a-f0-9]{32}/query/synonym-binding\.json",rel):
+            return assets.names_receipt(self,bp)
+        found=re.fullmatch(r"\.fish-v2/indexes/(local|public)/([a-f0-9]{64})/[a-f0-9]{32}/synonym-binding\.json",rel)
+        if not found:
+            raise Fault("source_invalid","同义词索引位置未通过检查。")
+        return assets.names_receipt(self,bp,source_sha=found[2])
+
     def audit(self):
         notes=[]
         changes=[]
@@ -201,17 +241,36 @@ class Context:
                 examine(component,lambda:assets.base(self))
             elif component=="names":
                 def legacy_names():
+                    bp=self.hint("names")
+                    if bp:
+                        return self.read_names_hint(bp)
                     d=single([self.root/"current-pubchem-synonyms"],"[a-f0-9]{32}")
                     return assets.names_receipt(self,d/"query"/assets.BINDING)
                 examine(component,legacy_names)
             elif component=="documents":
-                notes.append(dict(component=component,label="个人资料需单独确认导入"))
+                if safe(self.private/"catalog/sources/material_catalog.json").is_file() and not self.owner:
+                    examine(component,lambda:assets.documents(self))
+                else:
+                    notes.append(dict(component=component,label="个人资料需单独确认导入"))
             else:
                 sub=sources.FOLDERS[component]
                 def legacy():
-                    d=single([self.root/sub,self.private/"versions"/sub],"[a-f0-9]{64}")
+                    d=self.hint(component) or single([self.root/sub,self.private/"versions"/sub],"[a-f0-9]{64}")
+                    if d.parent.name!=sub or not re.fullmatch("[a-f0-9]{64}",d.name):
+                        raise Fault("source_invalid")
                     return sources.index_receipt(self,d,component)
                 examine(component,legacy)
+        def archive_hint():
+            path=self.hint("archive")
+            if not path:
+                return None
+            if not re.fullmatch(r"\.fish-v2/archives/[a-f0-9]{64}/source\.bin",assets.relative(self.root,path)):
+                raise Fault("source_invalid")
+            got=assets.verify(self,path,path.parent.name)
+            return assets.generation(self,"archive",{path:got},label="已校验的资料文件 · 尚未建库",
+                                     count=1,path=assets.relative(self.root,path))
+        if not self.store.current(self.key,"archive"):
+            examine("archive",archive_hint)
         return dict(message=f"已核对 {len(changes)} 类资料。仅限本机文件，未执行整库验收。",
                     checked=notes,complete_library=False),changes
 
@@ -296,6 +355,14 @@ class LibraryService:
                 receipt,changes=ctx.work()
                 ctx.cancel()
                 self.store.finish(job,"complete",receipt,changes=changes)
+                # SQLite selected the generation atomically. An optional copy
+                # hint can never turn a successful commit into a second finish.
+                if self.store.get("job",job)["status"]=="complete":
+                    for change in changes:
+                        try:
+                            ctx.save_hint(change["component"])
+                        except Exception as exc:
+                            self.store.event(job,"hint_skipped",dict(code=classify(exc).code))
         except Exception as ex:
             err=classify(ex)
             status=("blocked" if err.code in BLOCKED else err.code if err.code in (

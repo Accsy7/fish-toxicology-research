@@ -74,6 +74,22 @@ def recheck(ctx,component,revision,receipt,*,force=True):
     return len(files)
 
 
+def catalog(ctx,name,sha):
+    # Store a verified data-only manifest with the user's library so that
+    # personal sources can still be checked after the old software is removed.
+    dest=member(ctx.private/"catalog",name)
+    if dest.is_file():
+        verify(ctx,dest,sha)
+        return dest
+    if not ctx.owner:
+        return None
+    original=member(ctx.owner/"software/app",name)
+    if not original.is_file():
+        return None
+    verify(ctx,original,sha)
+    return copy_verified(ctx,original,dest,sha)
+
+
 def base(ctx):
     root=ctx.root
     main="data/fish.sqlite3"
@@ -82,15 +98,13 @@ def base(ctx):
     if not candidates:
         raise Fault("missing","未找到 data/fish.sqlite3。基础库需要本人获准的原件。")
     rows={main:(BASE_SIZE,BASE_SHA)}
-    if ctx.owner:
-        manifest=safe(ctx.owner/"software/app/reader-files.json.gz")
-        if manifest.is_file():
-            verify(ctx,manifest,BASE_LIST)
-            with gzip.open(manifest,"rb") as f:
-                records=json.loads(f.read(64*1024**2))
-            rows={row[1]:(row[4],row[5]) for row in records if "base" in row[3]}
-            if len(rows)!=400 or rows.get(main)!=(BASE_SIZE,BASE_SHA):
-                raise Fault("source_invalid")
+    manifest=catalog(ctx,"reader-files.json.gz",BASE_LIST)
+    if manifest:
+        with gzip.open(manifest,"rb") as f:
+            records=json.loads(f.read(64*1024**2))
+        rows={row[1]:(row[4],row[5]) for row in records if "base" in row[3]}
+        if len(rows)!=400 or rows.get(main)!=(BASE_SIZE,BASE_SHA):
+            raise Fault("source_invalid")
     best=None
     for d in candidates:
         try:
@@ -140,12 +154,10 @@ def base(ctx):
 
 
 def documents(ctx):
-    if not ctx.owner:
+    manifest=catalog(ctx,"sources/material_catalog.json",DOC_LIST)
+    if not manifest:
         raise Fault("missing","需要选择本人 .21 软件目录，以读取对应的文献清单。")
-    app=ctx.owner/"software/app"
-    catalog=app/"sources/material_catalog.json"
-    verify(ctx,catalog,DOC_LIST)
-    rows=[r for r in read_object(catalog,32*1024**2)["objects"]
+    rows=[r for r in read_object(manifest,32*1024**2)["objects"]
           if r["kind"] in ("pdf","html","xml") and not r.get("blocked_reason")
           and not r.get("optional") and r.get("required",True)]
     if len(rows)!=66:
@@ -159,7 +171,9 @@ def documents(ctx):
         dest=member(ctx.private/"documents",name)
         if not dest.exists():
             options=[member(ctx.root/"prepared-materials",p) for p in row["paths"]]
-            options+=[member(ctx.root/"materials",name),member(app/"recipient-materials",name)]
+            options.append(member(ctx.root/"materials",name))
+            if ctx.owner:
+                options.append(member(ctx.owner/"software/app/recipient-materials",name))
             src=next((p for p in options if p.is_file()),None)
             if not src:
                 continue

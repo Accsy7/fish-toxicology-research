@@ -40,7 +40,8 @@ def check():
             return operation.stdout
         kept=["FishToxicology-Library/important.bin","user/personal/notes.txt","runtime/exports/sheet.xlsx",
               "runtime/whole-library-reports/data.json","software/app/recipient-materials/docs",
-              "software/app/data/catalog.json","software/app/research/user.tsv"]
+              "software/app/data/catalog.json","software/app/research/user.tsv",
+              "software/app/reader-files.json.gz","software/app/sources/material_catalog.json"]
         program=["FishToxicology.exe","software/app/code.py","software/app/nested/a.dll","使用说明.txt"]
         rows=[]
         for index,name in enumerate(kept+program):
