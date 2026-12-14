@@ -71,7 +71,7 @@ def inspect(cancel):
                     modified=response.headers.get('Last-Modified',''))
 
 
-def build(source,sha,output):
+def build(source,sha,output,*,public_source=net.SYNONYM_URL):
     """Worker, invoked in the bundled portable Python for one immutable source."""
     import duckdb
     import synonym_materials as syn
@@ -129,7 +129,7 @@ def build(source,sha,output):
                                separators=(',',':'))+'\n')
     binding={'schema':'rebuilt-source-synonym-index-binding-v1','index_root':'index','files':len(paths),
              'source_rows':rows,'bytes':size,'file_ledger':ledger.name,'file_ledger_sha256':digest(ledger),
-             'source_original_sha256':sha,'public_source':net.SYNONYM_URL}
+             'source_original_sha256':sha,'public_source':public_source}
     atomic(output/'synonym-binding.json',binding)
     return binding
 
@@ -240,8 +240,8 @@ def first_term(bp):
     return result[0]
 
 
-def invoke(bp,action,payload):
-    py=python_executable()
+def invoke(bp,action,payload,*,interpreter=None):
+    py=interpreter or python_executable()
     worker=APP/'addons/synonym-source/synonym_worker.py'
     # Isolated worker supplies its original read-only guard and result contracts.
     # DuckDB initializes Python scalar types lazily. Import the standard library

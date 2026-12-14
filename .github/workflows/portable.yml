@@ -62,7 +62,9 @@ jobs:
         with:
           python-version: '3.12'
       - run: >-
-          python -m pip install --only-binary=:all: -r toolkit/requirements.txt
+          python -m pip install --only-binary=:all: -r toolkit/requirements.txt duckdb==1.5.6
+      - name: Exercise the standalone source distribution
+        run: python -I -B -X utf8 -m unittest discover -s portable/tests -p "test_public.py" -v
       - run: python -B -X utf8 -m unittest discover -s maintenance -p "test_*.py" -v
       - run: python -B -X utf8 maintenance/validate_evidence_integration.py
   browser:
