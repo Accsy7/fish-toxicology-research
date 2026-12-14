@@ -229,13 +229,17 @@ class Store:
             rows=con.execute("SELECT * FROM event WHERE job=? ORDER BY sequence DESC LIMIT 100",(job,)).fetchall()
         return [dict(kind=r["kind"],fields=json.loads(r["fields"]),created=r["created"]) for r in rows]
 
-    def connect(self,location,mode,owner=None,*,select=True):
+    def connect(self,location,mode,owner=None,*,select=True,stamp=None):
         root=safe(location)
         if not root.is_dir() or mode not in ("attached","created","example"):
             raise Fault("no_library")
         if owner is not None:
             owner=str(safe(owner))
         normalized=os.path.normcase(str(root))
+        if stamp is not None:
+            if not re.fullmatch("[0-9a-f]{32}",stamp):
+                raise Fault("unsafe_path")
+            normalized+="|"+stamp
         with self.connection(write=True) as con:
             con.execute("""INSERT INTO library VALUES(?,?,?,?,?,?) ON CONFLICT(normalized)
                 DO UPDATE SET owner=coalesce(excluded.owner,library.owner)""",

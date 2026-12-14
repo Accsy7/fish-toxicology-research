@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
 import tempfile
 import threading
@@ -143,6 +144,34 @@ class Downloads(unittest.TestCase):
         obj=transport.Transfer(self.store,self.lib,self.root,self.net,cancel,progress,
                                lambda k,d:self.events.append((k,d)),block=BLOCK,workers=workers,floor=floor)
         return obj.fetch(self.root/name,urls,sha256=EXPECTED,legacy_part=legacy)
+
+    def test_moved_disk_without_a_profile_uses_only_valid_saved_blocks(self):
+        self.cutoff=6*BLOCK
+        with self.assertRaises(Fault):
+            self.download(workers=1)
+        old=self.root
+        self.root=old.parent/"另一台电脑"/"资料副本"
+        shutil.copytree(old,self.root)
+        self.net.count.clear()
+        self.stop=False
+        self.cutoff=0
+        self.store=Store(old.parent/"另一套管理记录")
+        self.lib=self.store.connect(self.root,"attached")
+        part=next(self.root.glob("*.part"))
+        with part.open("rb+") as f:
+            f.seek(2*BLOCK)
+            f.write(b"modified")
+        with next(self.root.glob("*.ranges")).open("ab") as f:
+            f.write(b"torn")
+        path,sha=self.download()
+        self.assertEqual(sha,EXPECTED)
+        self.assertEqual(path.read_bytes(),PAYLOAD)
+        self.assertEqual(self.net.count[2*BLOCK],1)
+        self.assertNotIn(3*BLOCK,self.net.count)
+        self.assertNotIn(4*BLOCK,self.net.count)
+        self.assertFalse(list(self.root.glob("*.ranges")))
+        self.assertTrue(list(old.glob("*.ranges")))
+        self.assertTrue(list(old.glob("*.part")))
 
     def test_interruption_local_damage_and_restart_only_refetch_bad_blocks(self):
         self.cutoff=BLOCK*5

@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 import ssl
+import struct
 import threading
 import time
 import urllib.parse
@@ -151,6 +152,51 @@ class Web:
         response.release_conn()
 
 
+class RangeBook:
+    """Portable, bounded recovery hints for digest-pinned files.
+
+    A record follows the data flush. Hints from another computer do not
+    authorize publication. The block digests, first range and publisher's
+    whole-file digest are checked again, including after sparse writes.
+    """
+    RECORD=struct.Struct("<QI32s")
+
+    def __init__(self,part,identity,metadata):
+        self.path=safe(part.with_suffix(".ranges"))
+        self.header=b"FTR2"+hashlib.sha256(pack([identity,metadata]).encode()).digest()
+        self.cap=(metadata["size"]//metadata["block"]+3)*self.RECORD.size
+
+    def load(self):
+        if not self.path.exists():
+            with self.path.open("xb") as stream:
+                stream.write(self.header)
+                stream.flush()
+                os.fsync(stream.fileno())
+            return []
+        if self.path.stat().st_size>len(self.header)+self.cap*4:
+            raise Fault("source_invalid","原分块登记超过预期大小，已保留。")
+        with self.path.open("rb") as stream:
+            if stream.read(len(self.header))!=self.header:
+                raise Fault("source_changed","断点文件与发布清单不匹配，已保留。")
+            data=stream.read()
+        aligned=len(data)//self.RECORD.size*self.RECORD.size
+        return [dict(start=n,length=length,sha=digest.hex())
+                for n,length,digest in self.RECORD.iter_unpack(data[:aligned])]
+
+    def remember(self,start,length,digest):
+        # SQLite is authoritative on this computer. A torn trailing record
+        # can be ignored after moving the library to another computer.
+        with safe(self.path,file=True).open("ab") as stream:
+            if (stream.tell()-len(self.header))%self.RECORD.size==0 and stream.tell()<self.cap*4:
+                stream.write(self.RECORD.pack(start,length,bytes.fromhex(digest)))
+
+    def close(self):
+        with safe(self.path,file=True).open("rb") as stream:
+            if stream.read(len(self.header))!=self.header:
+                return
+        self.path.unlink()
+
+
 class Transfer:
     """One transfer at a time per destination. Sender selection is never browser code."""
     def __init__(self,store,library,root,web,cancel,report,event,*,workers=4,block=4*MIB,floor=RESERVE):
@@ -221,7 +267,9 @@ class Transfer:
             raise Fault("unsafe_path")
         target.parent.mkdir(parents=True,exist_ok=True)
         key=hashlib.sha256(pack([self.library,str(target),sha256,md5,validator,urls[0] if not (sha256 or md5) else None]).encode()).hexdigest()
-        part=safe(target.parent/(".ft-"+key[:24]+".part"))
+        disk_key=(hashlib.sha256(pack([target.relative_to(self.root).as_posix(),sha256,md5,
+                                       self.block]).encode()).hexdigest() if (sha256 or md5) else key)
+        part=safe(target.parent/(".ft-"+disk_key[:24]+".part"))
         if target.exists():
             sha,check=digests(target,self.cancel,self.report)
             if ((size and size!=target.stat().st_size) or (sha256 and sha256!=sha) or (md5 and md5!=check)):
@@ -258,13 +306,18 @@ class Transfer:
             if part.exists() and part.stat().st_size:
                 raise Fault("range")
             return self._whole(target,urls,sha256,md5,size,validator,max_size,key)
-        metadata=dict(size=total,block=self.block,version=None if sha256 else version,
+        metadata=dict(size=total,block=self.block,version=None if sha256 or md5 else version,
                       pinned=sha256 or md5 or validator)
-        if part.exists():
+        book=RangeBook(part,disk_key,metadata) if (sha256 or md5) else None
+        if part.exists() and (not book or not book.path.exists()):
             with self.store.connection() as con:
                 if not con.execute("SELECT 1 FROM checkpoint WHERE id=?",(key,)).fetchone():
                     raise Fault("version_conflict","找到了未登记的临时文件，已保留。")
         prior=self.store.checkpoint(key,self.library,metadata)
+        local={r["start"]:r for r in prior}
+        if book:
+            hints={r["start"]:r for r in book.load()}
+            prior=list({**hints,**local}.values())
         if part.exists() and part.stat().st_size>total:
             raise Fault("source_changed")
         # Only a version-pinned legacy prefix is read; its source is never modified.
@@ -288,6 +341,8 @@ class Transfer:
                     out.seek(n)
                     data=out.read(row["length"])
                     if len(data)==row["length"] and hashlib.sha256(data).hexdigest()==row["sha"]:
+                        if n not in local:
+                            self.store.pin(key,[(n,len(data),row["sha"])])
                         confirmed.add(n)
                         verified+=len(data)
                         continue
@@ -302,7 +357,10 @@ class Transfer:
                 out.write(data)
                 out.flush()
                 os.fsync(out.fileno())
-                self.store.pin(key,[(n,len(data),hashlib.sha256(data).hexdigest())])
+                digest=hashlib.sha256(data).hexdigest()
+                self.store.pin(key,[(n,len(data),digest)])
+                if book:
+                    book.remember(n,len(data),digest)
                 confirmed.add(n)
                 verified+=len(data)
             if 0 not in confirmed:
@@ -400,11 +458,15 @@ class Transfer:
             # Keep evidence; never re-adopt an invalid prefix on the next attempt.
             bad=part.with_name(part.name+".invalid-"+sha[:12]+"-"+str(time.time_ns()))
             publish(part,bad)
+            if book:
+                book.close()
             self.store.close_checkpoint(key)
             raise Fault("hash_mismatch","未接入。错误版本已单独保留。")
         self.cancel()
         self.store.download_pin(key,sha)
         publish(part,target)
+        if book:
+            book.close()
         self.store.close_checkpoint(key)
         return target,sha
 

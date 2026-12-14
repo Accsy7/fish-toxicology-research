@@ -61,10 +61,26 @@ def new_root(parent,*,sample=False):
     return root
 
 
+def library_stamp(root,*,create=False):
+    record=safe(root/".fish-v2/library.json")
+    if not record.is_file() and create:
+        with lease(root/".fish-intake.lock"):
+            if not record.exists():
+                atomic(record,pack(dict(format=1,id=uid())).encode())
+    if not record.is_file():
+        raise Fault("version_conflict","当前盘符对应另一份资料库，请单独接入。")
+    meta=read_object(record,4096)
+    if meta.get("format")!=1 or not re.fullmatch("[a-f0-9]{32}",str(meta.get("id",""))):
+        raise Fault("source_invalid","未能核对资料库标识。")
+    return meta["id"]
+
+
 def scoped(service,record):
     root=safe(record["location"])
     if not root.is_dir() or not recognized(root):
         raise Fault("missing","原资料盘未接入，或资料库标记不存在。")
+    if record["normalized"]!=os.path.normcase(str(root))+"|"+library_stamp(root):
+        raise Fault("version_conflict","这个路径已换成另一份资料。请单独接入新盘，或换回原盘。")
     sample=record["mode"]=="example"
     if (sample!=bool(read_object(root/MARKER).get("example"))
             or sample!=(root==service.home/"sample"/LEAF)
@@ -275,6 +291,7 @@ class LibraryService:
         try:
             ctx=Context(self,row,cancel)
             with lease(ctx.root/".fish-intake.lock"):
+                scoped(self,ctx.library)
                 ctx.cancel()
                 receipt,changes=ctx.work()
                 ctx.cancel()
@@ -290,7 +307,7 @@ class LibraryService:
             folder=safe(self.home/"sample")
             folder.mkdir(exist_ok=True)
             root=new_root(folder,sample=True)
-            key=self.store.connect(root,"example")
+            key=self.store.connect(root,"example",stamp=library_stamp(root,create=True))
             job=self.enqueue(key,"example",{},request_id or uid())
             return dict(library=key,job=job)
         if kind not in ("new","attach") or not isinstance(location,str):
@@ -318,7 +335,8 @@ class LibraryService:
                 if safe(p/"software/app/reader-files.json.gz").is_file():
                     bundle=p
                     break
-        key=self.store.connect(root,"created" if kind=="new" else "attached",owner=bundle)
+        key=self.store.connect(root,"created" if kind=="new" else "attached",owner=bundle,
+                               stamp=library_stamp(root,create=True))
         notice=None
         if bundle:
             try:

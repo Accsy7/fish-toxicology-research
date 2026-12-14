@@ -57,6 +57,20 @@ class Desktop(unittest.TestCase):
         self.assertFalse(self.service.state()["jobs"]["items"][0]["receipt"]["complete_library"])
         self.assertFalse(self.service.state()["versions"])
 
+    def test_different_disk_same_path_never_inherits_a_library(self):
+        root=self.parent/lib.LEAF
+        root.rename(self.parent/"removed")
+        replacement=lib.new_root(self.parent)
+        self.assertFalse(self.service.state()["online"])
+        with self.assertRaises(Fault) as mismatch:
+            self.service.enqueue(self.key,"audit",{},uid())
+        self.assertEqual(mismatch.exception.code,"version_conflict")
+        self.assertFalse((replacement/".fish-v2").exists())
+        other=self.service.connect("attach",str(replacement))
+        self.assertNotEqual(other["library"],self.key)
+        self.wait(other["job"])
+        self.assertEqual(self.service.store.jobs(self.key)["total"],0)
+
     def test_demo_does_not_touch_real_library_and_reopens(self):
         old=list((self.parent/lib.LEAF).iterdir())
         other=self.service.connect("example")
