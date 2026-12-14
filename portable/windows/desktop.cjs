@@ -17,8 +17,10 @@ async function main(){
   page.on("request",req=>{if(!req.url().startsWith(base+"/")&&!req.url().startsWith("blob:"))errors.push("Unexpected request")});
   const click=(a,id)=>page.locator('[data-act="'+a+'"]'+(id==null?"":'[data-id="'+id+'"]')).first().click();
   const visible=text=>page.getByText(text,{exact:true}).first().waitFor({state:"visible"});
-  async function screenshot(name){
-    await page.screenshot({path:path.join(folder,name+".jpg"),type:"jpeg",quality:85,fullPage:true});
+  async function screenshot(name,fullPage=true){
+    await page.mouse.move(1,1);
+    if(await page.locator("#modal[open]").count())fullPage=false;
+    await page.screenshot({path:path.join(folder,name+".png"),type:"png",fullPage});
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
     assert(overflow<=1,"Layout overflow "+name+" "+overflow);
   }
@@ -36,7 +38,19 @@ async function main(){
     assert(Math.abs(positions.bar-90)<2&&Math.abs(positions.x-120)<12);
     assert(Math.abs(positions.y-307)<4&&positions.y===positions.alt);
     assert.equal(await page.locator(".data-alternate-action button:disabled").count(),2);
+    await screenshot("home",false);
     await screenshot("start");
+    await click("about-source","ecotox");
+    await page.locator("#modal[open]").getByText("EPA ECOTOX",{exact:true}).waitFor();
+    await click("close");
+    for(const width of [1100,921,761,760,551,550]){
+      await page.setViewportSize({width,height:840});
+      const problems=await page.evaluate(()=>{
+        const controls=Array.from(document.querySelectorAll(".install-actions button,.data-page-nav button,.utilities button"));
+        return document.documentElement.scrollWidth>innerWidth+1||controls.some(el=>el.scrollWidth>el.clientWidth+1);
+      });
+      assert(!problems,"Header or library overflow at "+width);
+    }
     await page.setViewportSize({width:320,height:720});
     await screenshot("start-small");
     await page.setViewportSize({width:390,height:840});
@@ -53,6 +67,8 @@ async function main(){
     await click("connect","new");
     await visible("检查已有资料");
     await screenshot("library");
+    const statusX=await page.locator(".data-support-list .status").evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().right));
+    assert.equal(new Set(statusX).size,1);
     // Stub this single API only. A browser regression check never contacts a publisher.
     let estimateCalls=0;
     await page.route(base+"/api/estimate",async route=>{
@@ -128,6 +144,13 @@ async function main(){
     }
     await click("goto","queries");
     await page.locator("td").filter({hasText:"Oryzias melastigma"}).waitFor();
+    await page.fill("#term","New example");
+    await visible("查询内容已更改，请重新查询。");
+    assert.equal(await page.locator('[data-act="export"]').count(),0);
+    await click("goto","library");
+    await visible("查询示例");
+    assert.equal(await page.locator(".data-alternate-action [data-act=export]").count(),0);
+    await click("goto","queries");
     await click("look","names");
     await page.waitForFunction(()=>document.querySelector("#kind")?.value==="names");
     assert.equal(await page.locator("#results td").count(),0);
@@ -138,6 +161,7 @@ async function main(){
     await page.locator("td").filter({hasText:"4539"}).first().waitFor();
     const [csv]=await Promise.all([page.waitForEvent("download"),click("export","csv")]);
     assert(fs.readFileSync(await csv.path(),"utf8").includes("4539"));
+    await screenshot("names");
     await page.setViewportSize({width:390,height:840});
     await screenshot("names-mobile");
     await click("accept");
@@ -147,6 +171,9 @@ async function main(){
     await click("goto","library");
     await click("goto","coverage");
     await visible("资料来源");
+    await page.setViewportSize({width:1440,height:960});
+    await screenshot("coverage");
+    await page.setViewportSize({width:390,height:840});
     await screenshot("coverage-mobile");
     await click("goto","versions");
     await visible("数据版本");
@@ -173,7 +200,7 @@ async function main(){
     await visible("退出软件");
     await page.locator('#modal [data-act="confirm-exit"]').waitFor();
     await click("close");
-    console.log("PASS: original header and download layout, library-bound export, space estimate and navigation");
+    console.log("PASS: original header and download layout, aligned components, stale and cross-library exports cleared, space estimate and navigation");
     assert.deepEqual(errors,[]);
     // Only the first deliberate attempt to attach a non-library should fail.
     assert.deepEqual(failures,[["/api/connect",409]]);
