@@ -28,9 +28,10 @@ jobs:
         with:
           python-version: '3.12'
       - name: Build the Windows launcher from source
+        working-directory: portable/launcher
         shell: pwsh
         run: |
-          & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /reference:System.Web.Extensions.dll "/out:$env:RUNNER_TEMP\FishToxicology.exe" portable/launcher/Launcher.cs portable/launcher/StartupWindow.cs
+          & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /reference:System.Web.Extensions.dll "/out:$env:RUNNER_TEMP\FishToxicology.exe" Launcher.cs StartupWindow.cs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-FileHash "$env:RUNNER_TEMP\FishToxicology.exe" | Format-List
       - name: Install the portable reader's database engine
