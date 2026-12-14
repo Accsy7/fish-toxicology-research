@@ -17,3 +17,21 @@ toolkit/skill/assets/approved-workbook-example.xlsx
 toolkit/skill/assets/accepted-preview.png
 
 !toolkit/workspace.json
+
+# Only source and synthetic tests belong in the portable tree.
+portable/**/runtime/
+portable/**/user/
+portable/**/recipient-materials/
+portable/**/FishToxicology-Library/
+portable/**/*.part
+portable/**/*.parquet
+portable/**/*.gz
+portable/**/*.exe
+portable/**/*.whl
+portable/**/*.dll
+portable/**/*.pdf
+portable/**/*.xlsx
+portable/**/*.jsonl
+portable/**/*.sqlite*
+portable/**/*.db
+portable/**/node_modules/

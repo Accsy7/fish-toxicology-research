@@ -1,0 +1,64 @@
+name: Portable library checks
+on:
+  push:
+    branches: [main, 'fix/portable-*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: portable-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    name: Windows recovery and launcher
+    runs-on: windows-2025
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+      FISH_ISOLATED_LIBRARY_QA: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Build the Windows launcher from source
+        shell: pwsh
+        run: |
+          & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /reference:System.Web.Extensions.dll "/out:$env:RUNNER_TEMP\FishToxicology.exe" portable/launcher/Launcher.cs portable/launcher/StartupWindow.cs
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Get-FileHash "$env:RUNNER_TEMP\FishToxicology.exe" | Format-List
+      - name: Install the portable reader's database engine
+        run: python -m pip install --only-binary=:all: duckdb==1.5.6
+      - name: Check the production adapters with isolated fixtures
+        run: |
+          python -m compileall -q portable
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --check portable/app/whole_library_ui.js
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -B -m unittest discover -s portable/tests -v
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: windows-launcher-build-input
+          path: ${{ runner.temp }}/FishToxicology.exe
+          if-no-files-found: error
+          retention-days: 7
+  toolkit:
+    name: Existing research toolkit
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --only-binary=:all: -r toolkit/requirements.txt
+      - run: python -B -X utf8 -m unittest discover -s maintenance -p "test_*.py" -v
+      - run: python -B -X utf8 maintenance/validate_evidence_integration.py

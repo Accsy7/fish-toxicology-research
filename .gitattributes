@@ -6,3 +6,5 @@
 *.jpeg binary
 *.gif binary
 *.pdf binary
+# Its exact bytes are pinned by the recovery reader.
+portable/app/base_release_tools.py -text whitespace=cr-at-eol
