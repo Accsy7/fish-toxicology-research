@@ -244,7 +244,12 @@ def invoke(bp,action,payload):
     py=python_executable()
     worker=APP/'addons/synonym-source/synonym_worker.py'
     # Isolated worker supplies its original read-only guard and result contracts.
-    p=subprocess.run([str(py),'-I','-B','-X','utf8',str(worker),'--binding',str(bp),'--package',str(APP)],
+    # DuckDB initializes Python scalar types lazily. Import the standard library
+    # before the worker confines reads to the package and selected index.
+    bootstrap = ("import datetime, decimal, uuid, runpy, sys; "
+                 "sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')")
+    p=subprocess.run([str(py),'-I','-B','-X','utf8','-c',bootstrap,str(worker),
+                      '--binding',str(bp),'--package',str(APP)],
                      input=json.dumps({'action':action,'payload':payload}).encode(),capture_output=True,timeout=120,
                      creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0))
     try:
