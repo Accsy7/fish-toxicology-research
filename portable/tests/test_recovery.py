@@ -39,7 +39,8 @@ def marked(path):
 
 class Recovery(unittest.TestCase):
     def setUp(self):
-        folder = tempfile.TemporaryDirectory()
+        # Hosted Windows may expose an 8.3 alias in the default TEMP.
+        folder = tempfile.TemporaryDirectory(dir=os.environ.get('RUNNER_TEMP'))
         self.addCleanup(folder.cleanup)
         self.top = Path(folder.name)/'研究组 空格'
         self.home = self.top/'new'/'FishToxicology'

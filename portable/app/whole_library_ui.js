@@ -248,8 +248,7 @@ function WholeLibraryDownload() {
       h('button',{type:'button',className:'data-text-action',onClick:()=>showTask('reconnect')},'更换资料库')),
     job&&!active&&h('details',{className:'wl-options wl-job-details',open:details,onToggle:e=>setDetails(e.currentTarget.open)},
       h('summary',{},'查看任务明细'),details&&h(v.Fragment,null,
-      job.result?.receipt&&h('p',{style:{overflowWrap:'anywhere'}},'完整回执　'+job.result.receipt),
-      h('p',{},'资料目录　'+(job.intent?.target?.effective_path||finalPath)),
+      h('p',{style:{overflowWrap:'anywhere'}},'资料目录　'+(job.intent?.target?.effective_path||finalPath)),
       active&&progress.object&&h('p',{},'当前对象　'+progress.object),
     groups.length>0&&h('ul',{className:'wl-groups'},groups.map(g=>h('li',{key:g.group},h('b',{},g.label+'　'),
       Object.entries(g.counts).map(([k,n])=>(labels[k]||k)+' '+n).join(' / '),
@@ -272,7 +271,7 @@ function WholeLibraryDownload() {
           h('ul',{},reports.items.map(a=>h('li',{key:a.id},h('a',{href:base+'/jobs/'+job.job_id+'/archive-documents/'+encodeURIComponent(a.id),target:'_blank',rel:'noopener'},a.label||a.member)))),
           reports.offset>0&&h('button',{type:'button',onClick:()=>browseArchive(Math.max(0,reports.offset-40))},'上一页'),
           reports.offset+reports.items.length<reports.total&&h('button',{type:'button',onClick:()=>browseArchive(reports.offset+40)},'下一页'))),
-    job?.result?.receipt&&h('p',{className:'lt-scope'},'完整回执　'+job.result.receipt)))),h('footer',{className:'wl-foot'},
+    job?.result?.receipt&&h('p',{className:'lt-scope',style:{overflowWrap:'anywhere'}},'完整回执　'+job.result.receipt)))),h('footer',{className:'wl-foot'},
       active?h('button',{type:'button',onClick:stop,disabled:job.status==='cancel-requested'},'停止任务'):h('button',{type:'button',onClick:closeDialog},job?'关闭':'取消'),
       active?h('button',{type:'button',className:'is-primary',onClick:closeDialog},'收起到后台'):
       scope!=='repair'&&h('button',{type:'button',className:'data-download-link is-primary',disabled:busy||!(scope==='reconnect'?librarySource:bundledDocs?libraryChoice:dest).trim(),onClick:()=>prepare(true)},busy?'正在检查…':scope==='reconnect'?'使用此目录':bundledDocs?'补装文献':job?'继续安装':'开始安装'))
