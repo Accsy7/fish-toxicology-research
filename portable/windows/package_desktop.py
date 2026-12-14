@@ -101,12 +101,12 @@ def compile_windows(work,dest):
     info.write_text('using System.Reflection; [assembly: AssemblyProduct("FishToxicology")] '
                     '[assembly: AssemblyFileVersion("2.0.0.1")] '
                     '[assembly: AssemblyInformationalVersion("'+VERSION+'")]','utf8')
-    compiler+=["/win32icon:"+str(icon),info]
+    compiler+=["/win32icon:"+str(icon)]
     run(compiler+["/define:DESKTOP_V2","/out:"+str(dest/"FishToxicology.exe"),
-                  SOURCE/"launcher/Launcher.cs",SOURCE/"launcher/StartupWindow.cs"])
-    run(compiler+["/out:"+str(dest/"Uninstall.exe"),HERE/"DesktopRemoval.cs",version])
-    run(compiler+["/out:"+str(dest/"Restore.exe"),HERE/"Restore.cs"])
-    run(compiler+["/out:"+str(dest/"software/app/Picker.exe"),HERE/"Picker.cs"])
+                  SOURCE/"launcher/Launcher.cs",SOURCE/"launcher/StartupWindow.cs",info])
+    run(compiler+["/out:"+str(dest/"Uninstall.exe"),HERE/"DesktopRemoval.cs",version,info])
+    run(compiler+["/out:"+str(dest/"Restore.exe"),HERE/"Restore.cs",info])
+    run(compiler+["/out:"+str(dest/"software/app/Picker.exe"),HERE/"Picker.cs",info])
 
 
 def package(work,platform_only=False):

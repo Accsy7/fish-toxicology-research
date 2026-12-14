@@ -154,6 +154,17 @@ class Adapters(unittest.TestCase):
         self.fresh_profile()
         self.assertEqual(self.query("pubchem","4539")[0]["formula"],"C2H4")
 
+    def test_malformed_shard_does_not_publish_or_hide_worker_message(self):
+        filename="Compound_000000001_000000050.sdf.gz"
+        body=gz("12\nFixture\nM  END\n> <PUBCHEM_COMPOUND_CID>\n12\n\n"+"$"*2+"\n")
+        self.web.data[sdf.BASE+filename]=body
+        entries=[dict(name=filename,md5=hashlib.md5(body).hexdigest())]
+        with patch.object(sdf,"inspect",return_value=dict(entries=entries,snapshot_id=sdf._identity(entries))):
+            job=self.wait(self.app.enqueue(self.key,"pubchem",{},uid()),"failed")
+        self.assertIn("SDF 原始记录结尾",json.loads(job["error"])["detail"])
+        self.assertIsNone(self.app.store.current(self.key,"pubchem"))
+        self.assertEqual(next(self.root.rglob("*.sdf.gz")).read_bytes(),body)
+
     def test_incremental_snapshot_only_fetches_changed_shards_and_rolls_back(self):
         def update(label):
             entries=[]
@@ -161,7 +172,7 @@ class Adapters(unittest.TestCase):
                 first,last=((1,50) if cid==12 else (51,100))
                 filename=f"Compound_{first:09}_{last:09}.sdf.gz"
                 raw=gz(f"{cid}\nFixture\nM  END\n> <PUBCHEM_COMPOUND_CID>\n{cid}\n\n"
-                       f"> <PUBCHEM_IUPAC_NAME>\n{name}\n\n$$\n")
+                       f"> <PUBCHEM_IUPAC_NAME>\n{name}\n\n"+"$"*4+"\n")
                 self.web.data[sdf.BASE+filename]=raw
                 entries.append(dict(name=filename,md5=hashlib.md5(raw).hexdigest()))
             plan=dict(entries=entries,snapshot_id=sdf._identity(entries))

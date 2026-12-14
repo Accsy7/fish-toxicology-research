@@ -12,7 +12,7 @@
 
 An AI plugin for studying **the toxicity of organic pollutants in fish**. It combines a SQLite database, a database frontend, AI analysis and computational tools to compare risks and select compounds for experiments.
 
-The [offline synonym tool](portable/SYNONYMS.md) runs from source on Windows and Linux. The [Windows recovery components](portable/README.md) are under evaluation and are separate from the software prerelease linked above.
+The [Windows Desktop 2 candidate](portable/desktop/README.md) builds from this repository. It offers a per-user installer, program-only removal, backup recovery, resumable downloads and access to verified library components. It ships without personal materials or a research database. See also the [offline synonym tool](portable/SYNONYMS.md) and [legacy recovery notes](portable/README.md). These are separate from the plugin prerelease linked above.
 
 ## What is included
 

@@ -14,7 +14,7 @@
 
 > **当前软件预发布版：1.5.1-rc.1。** 软件与 skill 已纳入检索、条件保留和完成检查修复；0.4.2 数据组件与 1.13.1 独立前端另行绑定，不随软件包安装。1.5.0 完整工作包继续保留为历史版本。详见[安装与更新](INSTALL.zh-CN.md)。
 
-[离线同义词工具](portable/SYNONYMS.md) 可在 Windows 和 Linux 上独立运行。[Windows 旧库恢复组件](portable/README.md) 正在验收，以上预发布版本尚未包含这两项新功能。
+[Windows 桌面版 2.0 候选](portable/desktop/README.md) 提供独立安装、卸载、管理记录恢复、分块下载和旧库接入。安装包不包含个人资料或整库。另有 [离线同义词工具](portable/SYNONYMS.md) 及 [旧版恢复说明](portable/README.md)。这些程序与上方的研究插件预发布版分开交付。
 
 ## 插件组成
 
