@@ -64,7 +64,7 @@ class Assembly(unittest.TestCase):
         self.assertEqual(app['preserved.py'],b'# retained\n')
         self.assertEqual(app[build.FRONT].decode().count('function WholeLibraryDownload()'),1)
         compile(app[build.SERVER],build.SERVER,'exec')
-        self.assertIn(b'jobs.create',app[build.SERVER])
+        self.assertIn(b"jobs.create(a,'xlsx',direct=True)",app[build.SERVER])
         self.assertEqual(app[build.FRONT].count(b'function fishReadback('),1)
         self.assertEqual(app[build.FRONT].count(b'function FishReadbackPanel('),1)
         self.assertFalse(any(k.startswith('recipient-materials/') for k in app))

@@ -31,6 +31,7 @@ OVERLAY = (
     "data_preparation.py", "portable_boot.py", "local_library_discovery.py", "library_repair.py",
     "whole_library.py", "current_reader_http.py", "current_synonyms.py",
     "components/current_pubchem_sdf.py", "public_current_base.py",
+    "software/toolkit/tools/export_jobs.py",
 )
 
 
@@ -69,7 +70,7 @@ def export_handler(source):
     """Route direct Excel exports through the portable UI's isolated writer."""
     return replace_section(source, "    def xlsx(self,a):", "    def sql(self,a):", """    def xlsx(self,a):
         jobs=self.export_jobs()
-        job=jobs.create(a,'xlsx')
+        job=jobs.create(a,'xlsx',direct=True)
         deadline=time.monotonic()+600
         while job['status'] in ('queued','running'):
             if time.monotonic()>deadline:

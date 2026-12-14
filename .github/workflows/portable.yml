@@ -36,7 +36,7 @@ jobs:
           Get-FileHash "$env:RUNNER_TEMP\FishToxicology.exe" | Format-List
       - name: Install the portable reader's database engine
         run: >-
-          python -m pip install --only-binary=:all: -r portable/requirements.txt
+          python -m pip install --only-binary=:all: -r portable/requirements.txt openpyxl==3.1.5
       - name: Check the production adapters with isolated fixtures
         run: |
           python -m compileall -q portable
@@ -44,6 +44,10 @@ jobs:
           node --check portable/app/whole_library_ui.js
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           python -B -m unittest discover -s portable/tests -v
+      - name: Read back limited and complete desktop exports on Windows
+        run: |
+          Set-Location "$env:RUNNER_TEMP"
+          python -I -B -X utf8 "$env:GITHUB_WORKSPACE/portable/tests/workbooks.py"
       - name: Check a separate source package with no desktop or library files
         run: |
           python -I -B portable/package_synonyms.py "$env:RUNNER_TEMP/offline"

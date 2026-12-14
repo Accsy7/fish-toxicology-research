@@ -61,8 +61,10 @@ async function test() {
         assert.equal(url.searchParams.get('term'),record.scientific_name);
         return json({matches:[record]});
       }
-      if(p.endsWith('export.xlsx'))return route.fulfill({path:wrong?'wrong.xlsx':'fixture.xlsx'});
-      if(p.endsWith('export.sql'))return route.fulfill({body:"BEGIN;\nINSERT INTO catalog_records VALUES ('species','"+JSON.stringify(wrong?{...record,taxon_id:71}:record)+"');\nCOMMIT;\n"});
+      if(p.endsWith('export.xlsx')||p.endsWith('export.sql')){
+        assert.equal(url.searchParams.get('take'),'5');
+        return route.fulfill({path:(wrong?'wrong.':'fixture.')+p.split('.').pop()});
+      }
       if(p.endsWith('/query'))return json({matches:[{cid:4539,synonym:'Norfloxacin'}]});
       if(p.endsWith('/lookup.csv'))return route.fulfill({body:'cid,synonym,lookup_key,source\n'+(wrong?'1002':'4539')+',Norfloxacin,norfloxacin,x\n'});
       return route.fulfill({status:404,body:''});
