@@ -32,5 +32,7 @@ def execute(script, arguments, log, cancel):
 
 def brief(log):
     with _safe(log,False).open('rb') as stream:
-        stream.seek(max(0,log.stat().st_size-1024))
-        return stream.read(1024).decode('utf8','replace').strip()[-480:]
+        stream.seek(max(0,log.stat().st_size-8192))
+        lines=stream.read(8192).decode('utf8','replace').strip().splitlines()
+        reason=next((line for line in reversed(lines) if 'Error:' in line or 'Exception:' in line),None)
+        return (reason or (lines[-1] if lines else "worker exited without details"))[:650]

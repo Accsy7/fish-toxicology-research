@@ -237,6 +237,19 @@ def main():
         print("PASS: in-place repair, restart, saved generation, settings, file readback")
     inspect_files()
     original=hashof(data)
+    # Point only this disposable VM's profile at a malformed, generated file.
+    # No original task database or WAL is truncated to induce the failure.
+    malformed=data.parent/("tasks-"+"8"*32+".sqlite")
+    with malformed.open("xb") as out:
+        out.write(b"invalid fixture"*128)
+    with (data.parent/"active-store.json").open("x",encoding="utf8") as out:
+        json.dump(dict(database=malformed.name),out)
+    failed=subprocess.run([APP,"--headless"],timeout=20)
+    assert failed.returncode==2
+    report=json.loads(SESSION.read_text("utf-8-sig"))
+    assert "恢复管理记录" in report["reason"],report.get("reason")
+    assert hashof(data)==original
+    print("PASS: damaged-management startup shows the specific recovery action")
     restored=os.environ.copy()
     restored["FISH_V2_STATE"]=str(STATE)
     subprocess.run([embedded,"-I","-B","-X","utf8",INSTALLED/"software/app/recovery_v2.py",

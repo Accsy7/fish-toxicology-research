@@ -93,6 +93,15 @@ def compile_windows(work,dest):
     version.write_text('internal static class BuildVersion {public const string Value="'+VERSION+'";}',"ascii")
     compiler=[COMPILER,"/nologo","/target:winexe","/platform:anycpu","/optimize+","/codepage:65001",
               "/reference:System.Web.Extensions.dll"]
+    builder=work/"BuildIcon.exe"
+    icon=dest/"software/app/FishToxicology.ico"
+    run([COMPILER,"/nologo","/target:exe","/reference:System.Drawing.dll","/out:"+str(builder),HERE/"BuildIcon.cs"])
+    run([builder,icon])
+    info=work/"Product.cs"
+    info.write_text('using System.Reflection; [assembly: AssemblyProduct("FishToxicology")] '
+                    '[assembly: AssemblyFileVersion("2.0.0.1")] '
+                    '[assembly: AssemblyInformationalVersion("'+VERSION+'")]','utf8')
+    compiler+=["/win32icon:"+str(icon),info]
     run(compiler+["/define:DESKTOP_V2","/out:"+str(dest/"FishToxicology.exe"),
                   SOURCE/"launcher/Launcher.cs",SOURCE/"launcher/StartupWindow.cs"])
     run(compiler+["/out:"+str(dest/"Uninstall.exe"),HERE/"DesktopRemoval.cs",version])
@@ -112,6 +121,8 @@ def package(work,platform_only=False):
         dst.parent.mkdir(parents=True,exist_ok=True)
         shutil.copy2(path,dst)
     shutil.copy2(SOURCE.parent/"LICENSE",dest/"LICENSE.txt")
+    shutil.copy2(SOURCE.parent/"THIRD_PARTY_NOTICES.md",dest/"THIRD_PARTY_NOTICES.md")
+    shutil.copy2(HERE/"runtime-lock.txt",app/"runtime-lock.txt")
     python=get_runtime(work,app)
     run([python,"-I","-B","-X","utf8","-c","import duckdb,openpyxl,urllib3,sqlite3,indexed_gzip,ssl; print('Runtime OK',duckdb.__version__,sqlite3.sqlite_version)"])
     if platform_only:

@@ -23,12 +23,16 @@ from software.toolkit.tools.export_jobs import ExportJobs, native, safe_cell
 from assets_v2 import member, relative, signature, SCIENTIFIC, LEDGER
 from diagnostics import Fault, classify
 from library_v2 import scoped
-from store_v2 import identity, pack, read_object, safe
+from store_v2 import VERSION, identity, pack, read_object, safe
 from transport import check_room, MIB
 
 KINDS={"species":"base","names":"names","ecotox":"ecotox","pubchem":"pubchem","aid":"bioassay",
        "cid":"bioassay","reactome":"pathways","hierarchy":"pathways","goa":"pathways"}
 MAX_PAGE=200
+ATTRIBUTION={"base":"FishToxicology · species","names":"Source synonym claims",
+             "ecotox":"U.S. EPA · ECOTOX Knowledgebase","bioassay":"PubChem BioAssay · NCBI",
+             "pubchem":"PubChem Compound · NCBI","pathways":"Reactome / EMBL-EBI GOA"}
+NOTICES="https://github.com/Accsy7/fish-toxicology-research/blob/main/THIRD_PARTY_NOTICES.md"
 
 
 def rdonly(path):
@@ -196,6 +200,7 @@ def _execute(pin,kind,term,limit,offset):
         total=offset+len(rows)
     return dict(kind=kind,term=term,rows=rows[:limit],total=total,offset=offset,has_more=more,
                 limit=limit,generation=pin.g["id"],version=pin.g["revision"][:12],
+                revision=pin.g["revision"],source_label=pin.data["label"],
                 example=bool(pin.data.get("example")))
 
 
@@ -205,12 +210,20 @@ class PageWriter(ExportJobs):
         self.root=native(folder)
         self.page=page
         self.page_fields=list(dict.fromkeys(k for row in page["rows"] for k in row if k!="record_json"))
-        self.page_fields+=["_version","_example"]
+        credit=ATTRIBUTION[KINDS[page["kind"]]]
+        if page["example"]:
+            credit="Synthetic example · for demonstration only"
+        elif page["kind"]=="names" and page["source_label"].startswith("PubChem"):
+            credit="PubChem · NCBI · source synonym claims"
+        self.metadata_fields=dict(_version=page["revision"],_example=page["example"],
+                                  _credit=credit,_dataset=page["source_label"],_software=VERSION,
+                                  _offset=page["offset"],_notices=NOTICES)
+        self.page_fields+=list(self.metadata_fields)
         self.reserve=lambda n:dict(used_upper_bytes=0,limit_bytes=128*MIB,peak_headroom_factor=2)
 
     def _rows(self,job):
         for r in self.page["rows"]:
-            row={**r,"_version":self.page["version"],"_example":self.page["example"]}
+            row={**r,**self.metadata_fields}
             yield self.page["kind"],row
             job["records"]+=1
 

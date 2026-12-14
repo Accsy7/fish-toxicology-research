@@ -46,7 +46,8 @@ MESSAGES = {
 class Fault(Exception):
     def __init__(self, code, detail="", *, retry_after=None):
         self.code = code if code in MESSAGES else "internal"
-        self.detail = str(detail)[:360]
+        raw = str(detail)
+        self.detail = raw if len(raw)<=800 else raw[:160]+" … "+raw[-620:]
         self.retry_after = retry_after
         self.retryable = MESSAGES[self.code][2]
         super().__init__(MESSAGES[self.code][0])

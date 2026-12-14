@@ -1,6 +1,7 @@
 """Local-only desktop entry point, launched by FishToxicology.exe."""
 import argparse
 import ctypes
+import errno
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hmac
 import json
@@ -265,5 +266,21 @@ def main():
         service.close()
 
 
+def start():
+    try:
+        main()
+    except Exception as exc:
+        err=classify(exc)
+        codes={"damaged_state":21,"unsafe_path":22,"locked":23,"busy":23,"permission":24,
+               "space":25,"version_conflict":27,"missing":28}
+        number=codes.get(err.code)
+        if getattr(exc,"errno",None)==errno.EADDRINUSE or getattr(exc,"winerror",None)==10048:
+            number=26
+        if number is None:
+            raise
+        print(pack(err.public(local=True)),file=sys.stderr,flush=True)
+        raise SystemExit(number)
+
+
 if __name__=="__main__":
-    main()
+    start()

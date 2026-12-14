@@ -11,6 +11,7 @@ FishToxicology 2.0.0-rc.1（Windows x64 候选版）
    新建时请选择盘符下已存在的文件夹。资料库建在其 FishToxicology-Library 子目录中。
 3. 检查任务记录。可用组件单独接入。缺少清单的分片会保留。个人资料导入需要单独操作。
 4. 同义词原件可本地导入，格式为无表头的 gzip 文件，每行是正整数 CID、制表符和名称。
+   ECOTOX 遇到来源拒绝访问时，可导入有权使用的原始日期归档 ZIP。未登记的版本需从可信清单提供 SHA-256。
    公开组件按需获取，需遵守相应来源许可。大型下载请准备足够空间。
 5. 失败时查看错误代码和处理方法。继续任务会沿用原版本。来源已变更时请重新获取。
 6. 重启后进入「查询与导出」，核对物种与同义词结果和 Excel、SQL、CSV 导出。
@@ -34,4 +35,5 @@ FishToxicology 2.0.0-rc.1（Windows x64 候选版）
 安装包未签名。请核对来源与文件摘要。本候选版未完成个人整库或其他设备上的正式验收。
 
 项目 https://github.com/Accsy7/fish-toxicology-research
-程序许可见 LICENSE.txt，运行依赖的许可文件在 software\app\licenses。第三方资料遵循各自许可。
+程序许可见 LICENSE.txt，运行依赖的许可文件在 software\app\licenses。
+留存和使用导出时请保留版本、来源、原论文与 THIRD_PARTY_NOTICES.md 等随附说明。第三方资料遵循各自许可。

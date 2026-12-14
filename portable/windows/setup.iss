@@ -28,6 +28,7 @@ CloseApplications=no
 RestartApplications=no
 AppMutex=Local\FishToxicology-Desktop-v2
 SetupLogging=no
+SetupIconFile={#BuildRoot}\software\app\FishToxicology.ico
 VersionInfoVersion=2.0.0.1
 VersionInfoDescription=FishToxicology desktop
 ChangesAssociations=no

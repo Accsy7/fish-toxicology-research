@@ -128,6 +128,21 @@ class Launcher {
  static void Browser(int port){Process.Start(new ProcessStartInfo("http://127.0.0.1:"+port+"/?view=1&tab=data"){UseShellExecute=true});}
  static void Log(string text){lock(LogLock){Directory.CreateDirectory(Path.Combine(Working,"runtime","logs"));string name=OwnMutex?"launcher.log":"command-"+Process.GetCurrentProcess().Id+".log";File.AppendAllText(Path.Combine(Working,"runtime","logs",name),DateTime.UtcNow.ToString("o")+" "+text+Environment.NewLine,new UTF8Encoding(false));}}
  static void Error(Exception e){try{Log(e.ToString());}catch{}if(!Headless)MessageBox.Show(e.Message+"\n\n详情见 "+Path.Combine(Working,"runtime","logs")+"。","鱼类毒性研究数据库",MessageBoxButtons.OK,MessageBoxIcon.Error);}
+ static Exception StartupFailure(int code){
+#if DESKTOP_V2
+  switch(code){
+   case 21:return new Exception("管理数据库未通过完整性检查。请保留现有文件，从开始菜单打开「恢复管理记录」，选择最近的可用备份。");
+   case 22:return new Exception("无法确认管理目录的归属。请检查该目录或上级文件夹是否包含链接或重定向。");
+   case 23:return new Exception("管理记录正在使用。请先退出其他正在运行的版本或恢复工具，再启动软件。");
+   case 24:return new Exception("无法访问本机管理目录。请核对当前账户的读取和写入权限。");
+   case 25:return new Exception("本机管理目录所在磁盘空间不足。请腾出空间后重试。");
+   case 26:return new Exception("本机端口刚被其他程序占用。重新打开软件会自动选择可用端口。");
+   case 27:return new Exception("管理记录来自不兼容的版本。请使用保存这些记录的相应版本打开。");
+   case 28:return new Exception("找不到当前选用的管理文件。请保留原件，从开始菜单打开「恢复管理记录」。");
+  }
+#endif
+  return new Exception("本机服务启动失败，返回 "+code+"。请查看 backend-"+Run+".log。");
+ }
  static int FreePort(int preferred){var s=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp);s.ExclusiveAddressUse=true;try{s.Bind(new IPEndPoint(IPAddress.Loopback,preferred));return ((IPEndPoint)s.LocalEndPoint).Port;}catch(SocketException){s.Dispose();s=new Socket(AddressFamily.InterNetwork,SocketType.Stream,ProtocolType.Tcp);s.ExclusiveAddressUse=true;s.Bind(new IPEndPoint(IPAddress.Loopback,0));return ((IPEndPoint)s.LocalEndPoint).Port;}finally{s.Dispose();}}
  static void StartOwned(string py,string boot,string app,string config) {
   string tmp=Path.Combine(Working,"runtime","tmp");Environment.SetEnvironmentVariable("TEMP",tmp);Environment.SetEnvironmentVariable("TMP",tmp);Environment.SetEnvironmentVariable("PYTHONDONTWRITEBYTECODE","1");
@@ -215,7 +230,7 @@ class Launcher {
   if(Splash!=null)Splash.SetStage("正在等待数据库就绪…");
   var starting=Stopwatch.StartNew();
   while(!Ready){
-   if(Child.HasExited){if(StopRequested()&&Child.ExitCode==0){Reason="cancelled_during_start";return 0;}throw new Exception("后台在启动完成前退出，返回 "+Child.ExitCode+"。请查看 runtime\\logs\\backend-"+Run+".log。");}
+   if(Child.HasExited){if(StopRequested()&&Child.ExitCode==0){Reason="cancelled_during_start";return 0;}throw StartupFailure(Child.ExitCode);}
    if(StopRequested()){Reason="cancelled_during_start";return 0;}
    try{var h=Json.Deserialize<Dictionary<string,object>>(Request("GET","/api/portable-launch/health",Port,Token));
     if(!String.Equals((string)h["home"],Home,StringComparison.OrdinalIgnoreCase)||(string)h["run_id"]!=Run||Convert.ToInt32(h["backend_pid"])!=Child.Id||!Convert.ToBoolean(h["running"]))throw new Exception("就绪应答来自另一软件目录。");
@@ -239,7 +254,13 @@ class Launcher {
     StopSignal.WaitOne(50);
    }
   }else{
-   Tray=new NotifyIcon();Tray.Icon=SystemIcons.Application;Tray.Text="鱼类毒性研究数据库";Tray.Visible=true;
+   Tray=new NotifyIcon();
+#if DESKTOP_V2
+   Tray.Icon=Icon.ExtractAssociatedIcon(Path.Combine(Home,"FishToxicology.exe"))??SystemIcons.Application;
+#else
+   Tray.Icon=SystemIcons.Application;
+#endif
+   Tray.Text="鱼类毒性研究数据库";Tray.Visible=true;
    var menu=new ContextMenuStrip();menu.Items.Add("打开数据库",null,(s,e)=>Browser(Port));menu.Items.Add("退出",null,(s,e)=>RequestStop());Tray.ContextMenuStrip=menu;Tray.DoubleClick+=(s,e)=>Browser(Port);
    using(var timer=new System.Windows.Forms.Timer()){timer.Interval=100;timer.Tick+=(s,e)=>{if(StopRequested()||Child.HasExited)Application.Exit();};timer.Start();Application.Run();}
    if(!StopRequested())throw new Exception("后台意外退出，返回 "+Child.ExitCode+"。请查看日志。");
