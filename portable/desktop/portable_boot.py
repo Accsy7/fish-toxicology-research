@@ -26,7 +26,7 @@ from store_v2 import VERSION, pack, safe, uid
 STATIC={"/":("index.html","text/html; charset=utf-8"),
         "/desktop.css":("desktop.css","text/css; charset=utf-8"),
         "/desktop.js":("desktop.js","text/javascript; charset=utf-8"),
-        "/fish.svg":("fish.svg","image/svg+xml")}
+        "/medaka-filled.png":("medaka-filled.png","image/png")}
 TYPES={"csv":"text/csv; charset=utf-8","sql":"application/sql",
        "xlsx":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 PICKER=threading.Lock()

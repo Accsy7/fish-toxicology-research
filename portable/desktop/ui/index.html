@@ -4,36 +4,37 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="fish-session" content="__SESSION__">
-<meta name="theme-color" content="#112f36">
-<link rel="icon" href="/fish.svg" type="image/svg+xml">
+<meta name="theme-color" content="#26313b">
+<link rel="icon" href="/medaka-filled.png" type="image/png">
 <link rel="stylesheet" href="/desktop.css">
 <title>FishToxicology · 资料库</title>
 <script src="/desktop.js" defer></script>
 </head>
 <body>
 <a class="skip" href="#main">跳到正文</a>
-<div class="shell">
-  <aside id="sidebar">
-    <div class="brand"><img src="/fish.svg" width="36" height="36" alt=""><div><b>FishToxicology</b><small>鱼类毒性研究数据库</small></div></div>
+<header class="masthead">
+  <div class="masthead-inner">
+    <div class="brand">
+      <img src="/medaka-filled.png" width="108" height="27" alt="">
+      <span>Fish Toxicity Research Database <span class="separator">·</span> <span lang="zh-CN">鱼类毒性研究数据库</span></span>
+    </div>
     <nav aria-label="工作区" id="nav"></nav>
-    <div class="sidelast">
-      <p class="scope"><i class="dot"></i><span id="connection">正在连接本机</span></p>
-      <div id="version"></div>
+    <div class="utilities">
+      <button type="button" id="switch" data-act="switch">选择资料库</button>
       <button type="button" data-act="exit" id="exit">退出软件</button>
     </div>
-  </aside>
-  <div class="body">
-    <header class="bar">
-      <strong id="heading">资料库</strong>
-      <div class="actions">
-        <button type="button" class="quiet" id="switch" data-act="switch">选择资料库</button>
-        <button type="button" class="quiet help" data-act="help" id="help">使用说明</button>
-      </div>
-    </header>
-    <main tabindex="-1" id="main" aria-busy="true">
-      <p class="muted">正在读取本机管理记录…</p>
-    </main>
   </div>
+</header>
+<div class="workspace">
+  <div class="data-page-heading">
+    <div><h1 id="heading" lang="en">Data &amp; versions</h1><span id="subtitle">数据与版本</span></div>
+    <button type="button" class="link" data-act="help" id="help" aria-label="User guide 使用说明">使用说明</button>
+  </div>
+  <nav class="data-page-nav" aria-label="数据栏目" id="subnav" hidden></nav>
+  <main tabindex="-1" id="main" aria-busy="true">
+    <p class="muted">正在读取本机管理记录…</p>
+  </main>
+  <footer><span id="connection">正在连接本机</span><span id="version"></span></footer>
 </div>
 <dialog id="modal" aria-labelledby="modal-title"></dialog>
 <div role="status" aria-live="polite" id="toast" hidden></div>

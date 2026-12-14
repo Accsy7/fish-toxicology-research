@@ -8,7 +8,7 @@ const exe=[process.env.PROGRAMFILES,process.env["ProgramFiles(x86)"]]
   .map(d=>path.join(d,"Google","Chrome","Application","chrome.exe")).find(f=>fs.existsSync(f));
 async function main(){
   const browser=await chromium.launch({executablePath:exe,headless:true});
-  const ctx=await browser.newContext({viewport:{width:1400,height:900},locale:"zh-CN",acceptDownloads:true});
+  const ctx=await browser.newContext({viewport:{width:1440,height:960},locale:"zh-CN",acceptDownloads:true});
   const page=await ctx.newPage(),errors=[];
   page.setDefaultTimeout(18000);
   page.on("pageerror",e=>{errors.push(e.message);console.error(e.message)});
@@ -24,8 +24,21 @@ async function main(){
   }
   try{
     await page.goto(base+"/?view=1&tab=data");
-    await visible("从一份资料库开始");
+    await visible("接入已有资料库");
+    await page.locator(".brand img").evaluate(img=>img.decode());
+    assert.equal(await page.locator("#nav [aria-current]").innerText(),"Data & versions");
+    assert.equal(await page.locator("#subnav [aria-current] span").innerText(),"资料下载");
+    const positions=await page.evaluate(()=>{
+      const rect=s=>document.querySelector(s).getBoundingClientRect();
+      return {bar:rect(".masthead").height,x:rect(".data-primary-format").left,
+        y:rect(".data-primary-format").top,alt:rect(".data-alternate-formats").top};
+    });
+    assert(Math.abs(positions.bar-90)<2&&Math.abs(positions.x-120)<12);
+    assert(Math.abs(positions.y-307)<4&&positions.y===positions.alt);
+    assert.equal(await page.locator(".data-alternate-action button:disabled").count(),2);
     await screenshot("start");
+    await page.setViewportSize({width:320,height:720});
+    await screenshot("start-small");
     await page.setViewportSize({width:390,height:840});
     await screenshot("start-mobile");
     await click("attach");
@@ -34,11 +47,11 @@ async function main(){
     await page.locator("#issue .errorbox").waitFor();
     await screenshot("error-mobile");
     await click("close");
-    await page.setViewportSize({width:1400,height:900});
+    await page.setViewportSize({width:1440,height:960});
     await click("new");
     await page.fill("#location",location);
     await click("connect","new");
-    await visible("当前资料库");
+    await visible("检查已有资料");
     await screenshot("library");
     // Stub this single API only. A browser regression check never contacts a publisher.
     let estimateCalls=0;
@@ -54,6 +67,7 @@ async function main(){
     await click("estimate","pubchem");
     await page.locator("#estimate .amber").waitFor();
     assert.match(await page.locator("#estimate").innerText(),/85\.0 GiB/);
+    assert.equal(await page.locator("#space-free").innerText(),"30.0 GiB");
     assert.equal(estimateCalls,1);
     await screenshot("estimate");
     await click("close");
@@ -87,9 +101,13 @@ async function main(){
     await page.locator("#search-form button").click();
     await page.locator("td").filter({hasText:"682"}).first().waitFor();
     console.log("PASS: audit gaps, corrupt import, local stage, private diagnostics, retry and query");
+    await click("goto","library");
+    await page.locator('.data-alternate-action [data-act="export"]').first().waitFor();
     await click("switch");
     await click("example");
     await visible("查询示例");
+    assert.equal(await page.locator(".data-alternate-action [data-act=export]").count(),0);
+    await screenshot("sample");
     await click("look","species");
     await page.locator("#search-form").waitFor();
     await page.locator("#search-form button").click();
@@ -100,6 +118,20 @@ async function main(){
       assert(download.suggestedFilename().endsWith("."+fmt));
       assert(fs.statSync(await download.path()).size>120);
     }
+    await click("goto","library");
+    await page.locator('.data-alternate-action [data-act="export"]').first().waitFor();
+    await screenshot("downloads");
+    for(const fmt of ["xlsx","sql"]){
+      const [download]=await Promise.all([page.waitForEvent("download"),click("export",fmt)]);
+      assert(download.suggestedFilename().startsWith("示例-species-")&&download.suggestedFilename().endsWith("."+fmt));
+      assert(fs.statSync(await download.path()).size>120);
+    }
+    await click("goto","queries");
+    await page.locator("td").filter({hasText:"Oryzias melastigma"}).waitFor();
+    await click("look","names");
+    await page.waitForFunction(()=>document.querySelector("#kind")?.value==="names");
+    assert.equal(await page.locator("#results td").count(),0);
+    await page.selectOption("#kind","species");
     await page.selectOption("#kind","names");
     await page.fill("#term","Norfloxacin");
     await page.locator("#search-form button").click();
@@ -112,19 +144,36 @@ async function main(){
     await visible("查询与导出回读通过");
     await screenshot("acceptance-mobile");
     await click("close");
+    await click("goto","library");
+    await click("goto","coverage");
+    await visible("资料来源");
+    await screenshot("coverage-mobile");
     await click("goto","versions");
     await visible("数据版本");
     await page.locator('[data-act="verify"]').first().waitFor();
     await screenshot("versions-mobile");
     await page.setViewportSize({width:1280,height:840});
+    await screenshot("versions");
     await click("goto","settings");
     await page.selectOption("#connections","2");
     await visible("下载上限已更新。");
+    await page.locator("#toast").waitFor({state:"hidden"});
     await screenshot("settings");
     const [report]=await Promise.all([page.waitForEvent("download"),click("summary")]);
     const body=fs.readFileSync(await report.path(),"utf8");
     assert.equal(JSON.parse(body).example,true);
     assert(!/资料库接收区|Norfloxacin|Oryzias|[a-z]:\\/i.test(body));
+    await click("goto","library");
+    await visible("查询示例");
+    await click("help");
+    await visible("已有资料怎么接入？");
+    await screenshot("guide");
+    await click("close");
+    await click("exit");
+    await visible("退出软件");
+    await page.locator('#modal [data-act="confirm-exit"]').waitFor();
+    await click("close");
+    console.log("PASS: original header and download layout, library-bound export, space estimate and navigation");
     assert.deepEqual(errors,[]);
     // Only the first deliberate attempt to attach a non-library should fail.
     assert.deepEqual(failures,[["/api/connect",409]]);

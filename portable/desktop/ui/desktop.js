@@ -3,6 +3,8 @@ const $ = (s, root=document) => root.querySelector(s);
 const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const token=$('meta[name="fish-session"]').content, modal=$("#modal"), main=$("#main");
 const icons={
+  book:'<path d="M12 5c-3-2-6-2-10-1v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-4-1-7-1-10 1Zm0 0v15"/>',
+  code:'<path d="M5 3h10l4 4v14H5zM14 3v5h5M10 12l-1.5 2 1.5 2m4-4 1.5 2-1.5 2"/>',
   library:'<path d="M3.5 6a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/><path d="M4 10h16"/>',
   tasks:'<rect x="5" y="4.5" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="5" rx="1.5"/><path d="m8 12 1.3 1.3 2-2.5M14 12h2M8 17h8"/>',
   queries:'<circle cx="10" cy="10" r="6.8"/><path d="m15 15 5.6 5.6"/>',
@@ -24,7 +26,10 @@ const icons={
 };
 const icon=k=>`<svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[k]??""}</svg>`;
 const btn=(act,label,cls="",data="",symbol="")=>`<button type="button" class="${cls}" data-act="${act}" data-id="${esc(data)}">${symbol?icon(symbol):""}${esc(label)}</button>`;
-const views={library:"资料库",queries:"查询与导出",tasks:"任务记录",versions:"数据版本",settings:"设置"};
+const topViews={queries:["Search","查询与导出"],tasks:["Tasks","任务记录"],library:["Data & versions","数据与版本"]};
+const dataViews={library:["Downloads","资料下载"],coverage:["Coverage","收录范围"],
+  versions:["Sources & batches","来源与批次"],settings:["Local tools","本地维护"]};
+const views={...topViews,...dataViews};
 const labels={base:"基础库",names:"PubChem 同义词",documents:"个人文献",pubchem:"PubChem 分子结构",
   bioassay:"PubChem BioAssay",ecotox:"EPA ECOTOX",pathways:"Reactome 与 GOA",archive:"独立归档文件"};
 const jobs={...labels,ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
@@ -81,7 +86,7 @@ function go(next){
   if(modal.open)modal.close();
   if(!views[next])return;
   if(view!==next){
-    offset=0;queryResult=null;window.scrollTo(0,0);
+    offset=0;window.scrollTo(0,0);
     clearTimeout(toastTimer);$("#toast").hidden=true;
   }
   view=next;renderKey="";refresh();
@@ -94,44 +99,6 @@ function file(blob,name){
 function badge(label,cls=""){return `<span class="badge ${cls}">${esc(label)}</span>`}
 function actions(...bs){return `<div class="actions">${bs.join("")}</div>`}
 function section(title,copy,buttons=""){return `<div class="section"><div><h2>${esc(title)}</h2><p>${esc(copy)}</p></div>${buttons}</div>`}
-function art(){
-  // Original vector field-guide illustration. All artwork ships in the app.
-  const ticks=Array.from({length:26},(_,i)=>`<path d="M${36+14*i} 184v${i%5?5:10}"/>`).join("");
-  const spine=Array.from({length:19},(_,i)=>{
-    const x=134+10*i,h=31-Math.abs(6-i)*1.9,y=100-4*Math.sin(i/4);
-    return `<path d="M${x-3} ${y}l${h*.53} ${-h}M${x} ${y}l${h*.65} ${h*.86}"/><circle cx="${x}" cy="${y}" r="2.1" fill="#719f96"/>`
-  }).join("");
-  const rays=Array.from({length:12},(_,i)=>`<path d="M329 ${95+i} Q359 ${85+i*3} ${391+Math.sin(i*.6)*3} ${64+i*6.3}"/>`).join("");
-  return `<svg class="art" viewBox="0 0 430 222" aria-hidden="true">
-    <defs><linearGradient id="body" x2="0" y2="1"><stop stop-color="#5f9d94"/><stop offset=".39" stop-color="#bfdbcb"/><stop offset=".7" stop-color="#e6ecdc"/><stop offset="1" stop-color="#edf5e8"/></linearGradient>
-    <pattern id="scale" width="10" height="7" patternUnits="userSpaceOnUse"><path d="M2 0q9 3.5 0 7" fill="none" stroke="#32766e" stroke-width=".65" opacity=".5"/></pattern></defs>
-    <g stroke="#73a69c" stroke-width="1" opacity=".62" fill="none">${ticks}<path d="M36 184h350M90 66V34h43m166 106v19h45"/><circle cx="90" cy="66" r="2"/><circle cx="299" cy="140" r="2"/></g>
-    <g stroke="#417d72" stroke-width="1.2" stroke-linejoin="round">
-    <path d="M231 74q34-56 41-48l12 53M200 127q30 24 96 31l-8-51M327 91q42-20 67-28-7 34 1 74-40-14-68-27" fill="#b0d8c8"/>
-    <g fill="none" opacity=".62">${rays}<path d="m240 71 30-44-21 47 24-39-11 41 15-23M214 132l47 20-29-22 47 24-31-29 41 30-21-40 25 38"/></g>
-    <path id="sil" d="M33 93Q82 61 164 58C240 55 279 89 333 90L333 111C275 112 227 145 150 143Q67 142 34 101l9-3Z" fill="url(#body)"/>
-    <use href="#sil" fill="url(#scale)" opacity=".76"/><g fill="none" stroke-width=".9">${spine}</g>
-    <path d="M107 100 Q197 92 332 101" fill="none" stroke="#396e68" stroke-width="2.8"/>
-    <path d="M32 93q31-22 71-28 29 35-3 71-46-10-66-35l10-3Z" fill="#aecfc0"/>
-    <path d="M34 101q36 5 42 0m21-27q22 32 0 53m10-49q15 17 4 36" fill="none"/>
-    <circle cx="74" cy="89" r="12" fill="#f4e6b6"/><circle cx="74" cy="89" r="8" fill="#153e41"/>
-    <circle cx="71" cy="86" r="2.1" fill="#fff" stroke="none"/>
-    <path d="M115 110q27 2 57 29-43 1-57-29Z" fill="#aed2c2"/><path d="m118 112 48 25-39-14" fill="none"/>
-    </g><g fill="#47857c" font-size="10" letter-spacing="1"><text x="140" y="37" font-style="italic">Oryzias melastigma</text></g></svg>`;
-}
-
-function start(){
-  const items=[
-    ["attach","link","接入已有资料库","换机或升级时，选择原资料库。先检查现有文件，保留原件和下载进度。","选择原资料库"],
-    ["new","plus","新建资料库","选择一个本机文件夹。创建空库后，再按需要导入或获取资料。","选择存放位置"],
-    ["example","sample","打开示例库","用一小组虚构记录体验查询、导出和回读。示例与个人资料分开。","打开示例库"]
-  ];
-  return `<section class="welcome"><div class="hero-copy"><span class="eyebrow">FISH TOXICOLOGY　/　DESKTOP</span>
-    <h1>从一份资料库开始</h1><p>管理鱼类毒性资料，查询物种和化学品记录，<br>按版本核对数据来源。</p></div>${art()}</section>
-    <div class="choices">${items.map(([act,i,t,p,label])=>`<article class="panel choice"><span class="glyph">${icon(i)}</span>
-    <h2>${t}</h2><p>${p}</p>${btn(act,label,act==="attach"?"primary":"secondary")}</article>`).join("")}</div>
-    <div class="footnote">${icon("shield")}<span>资料和操作记录保存在本机。只有选择获取在线资料后，程序才会连接对应来源。</span>${btn("help","换机说明","link")}</div>`
-}
 const sourceInfo={
   base:["db","从原有基础库接入物种表，按配套清单核对文件。","核对基础库"],
   names:["link","从 CID 与名称的对应记录检索同义词。可导入 .gz 原件。","获取官方版"],
@@ -142,40 +109,76 @@ const sourceInfo={
   documents:["read","从本人旧版资料中核对可用文献，支持导出已核验 PDF。","接入文献"]
 };
 const kindFor={base:"species",names:"names",ecotox:"ecotox",pubchem:"pubchem",bioassay:"cid",pathways:"reactome"};
-function library(){
-  if(!state.library)return start();
-  const item=current(),s=sample(),vs=state.versions.filter(v=>v.active),space=state.space;
-  const activeJob=state.jobs.items.find(busy);
-  const inbox=state.jobs.items.find(j=>j.status==="failed"||j.status==="blocked"||j.status==="interrupted");
-  const pending=inbox&&!state.jobs.items.some(j=>j.kind===inbox.kind&&j.updated>inbox.updated&&j.status==="complete");
-  const rows=(s?["base","names"]:Object.keys(sourceInfo)).map(k=>{
-    const [symbol,blurb,label]=sourceInfo[k],v=active(k);
-    const partial=v&&v.required&&v.required>v.count;
-    const use=k==="documents"?btn("docs","查看资料","link"):btn("look","查询","link",kindFor[k]);
-    const task=k==="names"?"names_online":k;
-    const running=state.jobs.items.find(j=>busy(j)&&(j.kind===task||(k==="names"&&j.kind==="names_local")||(k==="ecotox"&&j.kind==="ecotox_local")));
-    let bs=v?use:"";
-    if(!s){
-      if(k==="names")bs+=btn("import","本地导入","link");
-      if(k==="ecotox")bs+=btn("import-epa","本地导入","link");
-      bs+=running?btn("goto","查看任务","secondary","tasks"):btn("source",v&&["base","documents"].includes(k)?"重新核对":v?"检查更新":label,"secondary",task);
-    }
-    return `<li class="item"><span class="glyph small">${icon(symbol)}</span><div class="copy"><h3>${esc(labels[k])} ${badge(v?(partial?"部分接入":s?"示例":"已接入"):"未接入",v?(partial?"amber":"green"):"")}</h3>
-      <p>${esc(v?v.label:blurb)}</p></div><div class="actions">${bs}</div></li>`
-  }).join("");
-  return `${section(s?"示例库":"当前资料库",item.location,actions(s?btn("switch","切换资料库","secondary"):btn("open","打开目录","secondary","library","library"),s?btn("look","查询示例","primary","species","queries"):btn("audit","检查已有资料","primary","","shield")))}
-    ${s?`<div class="notice">${icon("sample")}<span>仅用于体验。示例编号和结果不能用于研究或整库验收。</span>${btn("new","新建资料库","link")}</div>`:""}
-    <div class="stats">
-      <div>${icon("db")}<span>已接入组件</span><strong>${vs.filter(v=>v.component!=="archive").length} <small>/ ${s?2:7} 类</small></strong></div>
-      <div>${icon("drive")}<span>资料盘可用空间</span><strong>${bytes(space?.free)}</strong></div>
-      <div>${icon("tasks")}<span>本库任务记录</span><strong>${nfmt(state.jobs.total)} <small>项</small></strong></div>
+const formats={base:"db",names:"gz",ecotox:"zip",pubchem:"sdf",bioassay:"csv",pathways:"tsv",documents:"pdf"};
+const sourceNames={base:"Base library",names:"PubChem Synonyms",ecotox:"EPA ECOTOX",pubchem:"PubChem Compound",
+  bioassay:"PubChem BioAssay",pathways:"Reactome & GOA",documents:"Personal documents"};
+const localOnly=k=>k==="base"||k==="documents";
+function libraryActions(k,v){
+  if(!state.library)return btn("about-source","来源说明","link",k,"read");
+  const use=k==="documents"?btn("docs","查看资料","link"):btn("look","查询","link",kindFor[k]);
+  if(sample())return use;
+  const task=k==="names"?"names_online":k;
+  const running=state.jobs.items.find(j=>busy(j)&&(j.kind===task||(k==="names"&&j.kind==="names_local")||(k==="ecotox"&&j.kind==="ecotox_local")));
+  return (v?use:"")+(k==="names"?btn("import","本地导入","link"):k==="ecotox"?btn("import-epa","本地导入","link"):"")+
+    (running?btn("goto","查看任务","link","tasks","tasks"):btn("source",v?localOnly(k)?"重新核对":"检查更新":sourceInfo[k][2],
+      "link",task,localOnly(k)?"link":"download"));
+}
+function componentList(coverage=false){
+  const keys=sample()&&!coverage?["base","names"]:Object.keys(sourceInfo);
+  return `<ul class="data-support-list">${keys.map(k=>{
+    const v=active(k),partial=v&&v.required&&v.required>v.count;
+    const status=v?(partial?"部分接入":sample()?"示例":"已接入"):state.library?"未接入":localOnly(k)?"本地核对":"公开来源";
+    const copy=coverage?sourceInfo[k][1]:v?v.label:labels[k];
+    const links=coverage?btn("about-source","来源说明","link",k,"read"):libraryActions(k,v);
+    return `<li><span class="format">${formats[k]}</span><div class="copy"><h3>${esc(sourceNames[k])}</h3>
+      <p>${esc(copy)}</p></div><span class="status ${partial?"amber":v?"green":""}">${status}</span>${actions(links)}</li>`;
+  }).join("")}</ul>`
+}
+function formatPanel(fmt){
+  const q=queryResult?.rows.length?queryResult:null;
+  const excel=fmt==="xlsx",ready=Object.values(kindFor).some(k=>active(kinds[k][1]));
+  const meta=q?`${esc(kinds[q.kind][0])} · ${q.rows.length} 条 · ${esc(q.version)}${q.example?" · 示例":""}`:`.${fmt}　查询后可导出当前页`;
+  const action=q?btn("export","Download","link",fmt,"download"):ready?btn("goto","前往查询","link","queries","queries"):
+    `<button type="button" class="link" disabled>${icon("download")}Download</button>`;
+  return `<section class="data-alternate-format">
+    <div class="data-format-heading">${icon(excel?"read":"code")}
+      <div><h3 lang="en">${excel?"Excel workbook":"SQL export"}</h3>
+      <div class="export-scope">Query results <span>当前页</span></div></div>
     </div>
-    ${activeJob?`<div class="notice">${icon("download")}<span>${esc(jobs[activeJob.kind])}　${esc(activeJob.stage)}</span>${btn("goto","查看进度","link","tasks")}</div>`:""}
-    ${pending?`<div class="notice amber">${icon("warn")}<span>${esc(jobs[inbox.kind])}　${esc(inbox.error?.title||inbox.stage)}</span>${btn("goto","查看处理方法","link","tasks")}</div>`:""}
-    <section class="panel"><div class="group"><h2>数据组件</h2>${btn("goto","查看版本","link","versions","versions")}</div>
-      <ul class="list">${rows}</ul></section>
-    ${s?"":`<div class="footnote">${icon("help")}<span>这里显示已接入的组件。整库另有来源和授权要求。</span>${btn("scope","查看范围","link")}</div>
-      <div class="panel inset">${section("按摘要保存归档","使用同一份 SHA-256 核验主来源和备用来源。归档文件不会自动解压或接入。",btn("archive","添加下载","secondary","","plus"))}</div>`}`;
+    <div class="data-alternate-action"><span>${meta}</span>${action}</div></section>`;
+}
+function library(){
+  const item=current(),s=sample(),count=state.versions.filter(v=>v.active&&v.component!=="archive").length;
+  const activeJob=state.jobs.items.find(busy);
+  const pending=state.jobs.items.find(j=>["failed","blocked","interrupted"].includes(j.status)&&
+    !state.jobs.items.some(later=>later.kind===j.kind&&later.updated>j.updated&&later.status==="complete"));
+  const intro=item?`<p class="location">${esc(item.location)}</p><p>${s?"示例库仅供体验，不能用于研究或验收。":
+    `已接入 ${count} / 7 类组件　·　可用空间 ${bytes(state.space?.free)}`}</p>`:
+    `<p>尚未接入资料库。已有资料可直接接入，首次使用可新建空库。</p>`;
+  const buttons=!item?btn("attach","接入已有资料库","primary","","link")+btn("new","新建资料库","secondary","","plus"):
+    s?btn("look","查询示例","primary","species","queries")+btn("new","新建资料库","secondary","","plus"):
+      btn("audit","检查已有资料","primary","","shield")+btn("open","打开目录","secondary","library","library");
+  const meta=item?btn("goto",`任务记录 (${nfmt(state.jobs.total)})`,"link","tasks")+btn("goto","查看版本","link","versions")+btn("switch","切换资料库","link"):
+    btn("help","换机说明","link")+btn("example","打开示例库","link");
+  return `<div class="data-main-formats">
+    <section class="data-primary-format">
+      <div class="data-format-heading">${icon("db")}<div><h2 lang="en">Current library</h2><span>${s?"示例库":"当前资料库"}</span></div></div>
+      <div class="description">${intro}</div>
+      <div class="install-actions">${buttons}</div>
+      <div class="data-library-meta">${meta}</div>
+    </section>
+    <div class="data-alternate-formats">${formatPanel("xlsx")}${formatPanel("sql")}</div>
+  </div>
+  ${activeJob?`<div class="notice">${icon("download")}<span>${esc(jobs[activeJob.kind])}　${esc(activeJob.stage)}</span>${btn("goto","查看进度","link","tasks")}</div>`:""}
+  ${pending?`<div class="notice amber">${icon("warn")}<span>${esc(jobs[pending.kind])}　${esc(pending.error?.title||pending.stage)}</span>${btn("goto","查看处理方法","link","tasks")}</div>`:""}
+  <section class="data-support-section"><h2>Data components <span>数据组件</span></h2>${componentList()}</section>
+  ${item&&!s?`<div class="inset">${section("按摘要保存归档","按 SHA-256 核验主来源和备用来源。归档文件不会自动解压或接入。",btn("archive","添加下载","secondary","","plus"))}</div>`:""}
+  <div class="footnote">本版按组件接入资料，部分来源另需原件或授权。${btn("goto","查看收录范围","link","coverage")}</div>`;
+}
+function coverage(){
+  return `${section("资料来源","支持按需获取五组公开来源。基础库和个人文献需使用已有文件核对。")}
+    ${componentList(true)}
+    <section class="inset"><h2>另需原件、清单或授权</h2>${scopeDetails()}</section>`;
 }
 function taskRow(j){
   const p=j.progress??{},r=j.receipt??{},b=busy(j),ok=j.status==="complete";
@@ -211,7 +214,7 @@ function tasks(){
   const other=state.libraries.filter(r=>elsewhere[r.id]).map(r=>`<div class="notice">
     ${icon("tasks")}<span>还有 ${nfmt(elsewhere[r.id])} 项任务在其他资料库执行或排队<br>${esc(r.location)}</span>
     ${btn("select-tasks","查看任务","link",r.id)}</div>`).join("");
-  return `${section("任务记录",`共 ${nfmt(total)} 项。${legacy?`另有 ${nfmt(legacy)} 项旧版历史记录。`:""}中断后可手动继续。`,btn("summary","保存诊断摘要","secondary","","download"))}
+  return `${section("任务进度",`共 ${nfmt(total)} 项。${legacy?`另有 ${nfmt(legacy)} 项旧版历史记录。`:""}中断后可手动继续。`,btn("summary","保存诊断摘要","secondary","","download"))}
     ${other}
     ${items.length?items.map(taskRow).join(""):empty("tasks","当前没有任务","接入资料或核验组件后，可在此查看进度和处理方法。")}
     ${paginator(offset,25,offset+items.length<total,"page",total)}`
@@ -239,24 +242,30 @@ const fieldTitles={taxon_id:"物种标识",ncbi_taxid:"NCBI TaxID",scientific_na
   cid:"CID",synonym:"来源名称",lookup_key:"检索键",chemical:"化学品",species:"物种",endpoint:"终点",
   effect:"效应",concentration:"浓度",concentration_unit:"单位",name:"名称",formula:"分子式",pathway_id:"通路编号",
   symbol:"基因符号",negated:"否定注释",relation:"来源关系",assertion_kind:"证据类型",revoked:"已撤销"};
+const kindTitles={species:"Species",names:"Synonyms",ecotox:"Test results",pubchem:"Compound properties",
+  cid:"Bioactivity by CID",aid:"Bioactivity by AID",reactome:"Pathways",hierarchy:"Pathway hierarchy",goa:"GO annotations"};
 function queryView(){
   const enabled=Object.keys(kinds).filter(k=>active(kinds[k][1]));
   if(!enabled.length)return empty("queries","尚无可查询的组件","接入已有资料，或先使用独立的示例库。");
   if(!enabled.includes(selectedKind))selectedKind=enabled[0];
   const opts=enabled.map(k=>`<option value="${k}" ${k===selectedKind?"selected":""}>${esc(kinds[k][0])}</option>`).join("");
+  const links=enabled.map(k=>`<button type="button" data-act="look" data-id="${k}" ${k===selectedKind?'aria-current="page"':""}>
+    ${esc(kindTitles[k])}<span>${esc(kinds[k][0])}</span></button>`).join("");
   const [,component,hint,example]=kinds[selectedKind];
   const g=active(component);
-  return `${section("查询与导出",sample()?"示例数据，仅供体验。":"结果绑定当前版本。导出保留当前页的记录与来源信息。",
-      btn("accept","核对查询和导出","secondary","","shield"))}
-    <section class="panel search">
+  return `<section class="search">
       <form id="search-form">
         <label>查询类型<select id="kind">${opts}</select></label>
         <label>查询内容<input id="term" type="search" maxlength="512" value="${esc(queryResult?.term??example)}" placeholder="${esc(hint)}" autocomplete="off"></label>
         <button type="submit" class="primary">${icon("queries")}查询</button>
       </form>
-      <p>${esc(labels[component])}　${esc(g.revision.slice(0,12))}　${selectedKind==="names"?"精确匹配名称，忽略大小写。同义词记录不能单独确认化学品身份。":esc(hint)}</p>
+      ${btn("accept","核对查询和导出","secondary","","shield")}
+      <p>${sample()?"示例库，仅供体验。　":""}${esc(labels[component])}　${esc(g.revision.slice(0,12))}　${selectedKind==="names"?"精确匹配名称，忽略大小写。同义词记录不能单独确认化学品身份。":esc(hint)}</p>
     </section>
-    <div id="results" aria-live="polite">${queryResult?results():`<p class="subtle">输入查询内容后点击「查询」。</p>`}</div>`
+    <div class="ws-browser-layout">
+      <nav class="collection" aria-label="已接入的查询类型">${links}</nav>
+      <div id="results" aria-live="polite">${queryResult?results():`<p class="subtle">输入查询内容后点击「查询」。</p>`}</div>
+    </div>`
 }
 function results(){
   const q=queryResult,rows=q.rows;
@@ -303,29 +312,42 @@ function settings(){
     </ul></section>`
 }
 function refreshHeader(){
-  const item=current(),connected=state.online&&state.library;
-  $("#nav").innerHTML=Object.entries(views).map(([k,t])=>`<button type="button" data-act="goto" data-id="${k}" ${k===view?'aria-current="page"':""}>${icon(k)}<span>${t}</span>${k==="tasks"&&state.jobs.active?`<b>${state.jobs.active}</b>`:""}</button>`).join("");
-  $("#heading").textContent=views[view];
+  const item=current(),top=dataViews[view]?"library":view;
+  const buttons=(items,selected,bilingual)=>Object.entries(items).map(([k,[en,zh]])=>
+    `<button type="button" data-act="goto" data-id="${k}" aria-label="${en} ${zh}" title="${zh}" ${k===selected?'aria-current="page"':""}>${en}${bilingual?`<span>${zh}</span>`:""}${k==="tasks"&&state.jobs.active?`<b>${nfmt(state.jobs.active)}</b>`:""}</button>`
+  ).join("");
+  function updateNav(nav,html){
+    if(nav.dataset.html===html)return;
+    const id=nav.contains(document.activeElement)?document.activeElement.dataset.id:null;
+    nav.innerHTML=nav.dataset.html=html;
+    if(id)nav.querySelector(`[data-id="${id}"]`)?.focus({preventScroll:true});
+  }
+  updateNav($("#nav"),buttons(topViews,top,false));
+  $("#subnav").hidden=top!=="library";
+  updateNav($("#subnav"),top==="library"?buttons(dataViews,view,true):"");
+  $("#heading").textContent=topViews[top][0];
+  $("#subtitle").textContent=topViews[top][1];
   $("#connection").textContent=state.health?"任务服务异常":"本机服务已连接";
   $("#version").textContent="v"+state.version;
-  $("#help").innerHTML=icon("help")+"<span>使用说明</span>";
-  $("#exit").innerHTML=icon("exit")+"退出软件";
-  $("#switch").innerHTML=icon("db")+`<span>${item?sample()?"示例库":connected?"个人资料库":"资料盘离线":"选择资料库"}</span>`+icon("down");
-  document.title="FishToxicology · "+views[view];
+  $("#help").innerHTML=icon("book")+"<span>User guide</span><small>使用说明</small>";
+  $("#switch").innerHTML=`<span>${item?sample()?"示例库":state.online?"个人资料库":"资料盘离线":"选择资料库"}</span>`+icon("down");
+  $("#switch").title=item?.location||"选择资料库";
+  document.title="FishToxicology · "+views[view][1];
 }
 function render(){
   refreshHeader();
   const missing=state.library&&!state.online&&view!=="settings"&&view!=="tasks";
-  const busyKeys=["library","tasks","versions"].includes(view);
+  const busyKeys=["library","tasks","versions","coverage"].includes(view);
   const key=JSON.stringify([state.library,state.online,view,state.health,state.versions,state.connections,
-    busyKeys?state.jobs:state.cache,offset,state.libraries]);
+    busyKeys?state.jobs:view==="settings"?state.cache:null,offset,state.libraries]);
   if(key===renderKey)return;
   const focus=document.activeElement;
   const focused=main.contains(focus)&&focus.dataset?.act?[focus.dataset.act,focus.dataset.id]:null;
-  if(view==="queries"&&renderKey&&queryResult?.generation!==active(kinds[selectedKind]?.[1])?.id)queryResult=null;
+  // Keep exports available only for this library and this exact revision.
+  if(queryResult&&(!state.online||queryResult.generation!==active(kinds[queryResult.kind][1])?.id))queryResult=null;
   renderKey=key;
   main.setAttribute("aria-busy","false");
-  const panels={library,queries:queryView,tasks,versions,settings};
+  const panels={library,coverage,queries:queryView,tasks,versions,settings};
   main.innerHTML=(state.health?detail(state.health):"")+(missing?detail(state.location_error)+btn("switch","切换资料库","primary"):panels[view]());
   if(focused)[...main.querySelectorAll("button")].find(b=>b.dataset.act===focused[0]&&b.dataset.id===focused[1])?.focus({preventScroll:true});
 }
@@ -383,16 +405,19 @@ function help(){
   show("使用说明",`<div class="guide">
     <h3>已有资料怎么接入？</h3><p>退出旧软件，选择「接入已有资料库」。如有 .21 软件，请同时选择它的目录。接入前请保留原目录、清单、分片和文献。</p>
     <h3>只剩部分文件怎么办？</h3><p>先检查已有资料。同义词原件可以单独导入。缺少对应清单或版本不明的分片会保留，不能视为已核验。</p>
-    <h3>如何核对结果？</h3><p>完成接入后退出并重开软件，在「查询与导出」中核对物种、同义词和导出内容。个人文献另行打开核对。示例库只用于熟悉操作。</p>
-    <h3>重试与切换版本</h3><p>在「任务记录」继续中断的任务。来源已换版时，返回资料库重新获取。可在「数据版本」中先核对文件，再切回已保留的版本。</p>
+    <h3>如何核对结果？</h3><p>完成接入后退出并重开软件，在「Search 查询与导出」中核对物种、同义词和导出内容。个人文献另行打开核对。示例库只用于熟悉操作。</p>
+    <h3>重试与切换版本</h3><p>在「Tasks 任务记录」继续中断的任务。来源已换版时，返回资料库重新获取。可在「来源与批次」中先核对文件，再切回已保留的版本。</p>
     <h3>退出和卸载</h3><p>关闭浏览器标签页后任务仍会运行。使用「退出软件」或通知区域的「退出」完全关闭。开始菜单和安装目录均有卸载入口，资料和管理记录会保留。</p></div>`,
     btn("scope","支持范围","link")+btn("close","知道了","primary"),true)
 }
-function scope(){
-  show("资料与版本范围",`<p>桌面版可以按组件取得 PubChem 分子结构、同义词、BioAssay、EPA ECOTOX、Reactome 与 GOA 五组公开来源。具体可用性取决于来源许可、当前版本和网络。</p>
+function scopeDetails(){
+  return `<p>桌面版可以按组件取得 PubChem 分子结构、同义词、BioAssay、EPA ECOTOX、Reactome 与 GOA 五组公开来源。具体可用性取决于来源许可、当前版本和网络。</p>
     <p>原整库清单的下列九类仍需个人材料、专用清单或独立授权。新版没有把它们计入在线可用组件。</p>
     <div class="tags">${["基础库","EPA ToxVal","全文资料","本地 KEGG","分子来源","原始资料","重建来源","来源目录","ToxRef"].map(x=>badge(x)).join("")}</div>
-    <p>整库迁移、旧项目专用分析和第三方全文的分发仍需单独核验。请保留旧版软件和原件。</p>`,btn("close","知道了","primary"))
+    <p>整库迁移、旧项目专用分析和第三方全文的分发仍需单独核验。请保留旧版软件和原件。</p>`;
+}
+function scope(){
+  show("资料与版本范围",scopeDetails(),btn("close","知道了","primary"))
 }
 async function task(kind,args={}){
   await api("task",{kind,args,request_id:crypto.randomUUID()});
@@ -405,7 +430,7 @@ function consent(kind){
     bioassay:"连接 NCBI，下载官方测定目录、活动表和撤销清单，并在本机建立索引。"};
   const online=!["base","documents"].includes(kind);
   show(jobs[kind],`<p>${copy[kind]}</p><p class="path">${esc(current().location)}</p>
-    ${online?`<p>当前可用 ${bytes(state.space?.free)}。下载保留 15 GiB 运行空间。请在具备使用权限时继续。</p>
+    ${online?`<p>当前可用 <span id="space-free">${bytes(state.space?.free)}</span>。下载保留 15 GiB 运行空间。请在具备使用权限时继续。</p>
       <div id="estimate" aria-live="polite"><p class="muted">估算时只联网读取官方目录、版本或文件头，不启动下载任务。</p></div>`:""}
     ${!online&&!state.owner?`<div class="notice amber">未选择旧版软件目录。可通过「接入已有资料库」补充配套清单。</div>`:""}`,
     btn("close","取消")+(online?btn("estimate","联网估算空间","secondary",kind):"")+btn("confirm-task",online?"开始获取":"开始核对","primary",kind))
@@ -430,12 +455,16 @@ async function action(b){
     if(kind==="import"){await task("names_local",{path});return}
     const res=await api("connect",{kind,path,owner:$("#owner")?.value.trim().replace(/^"(.*)"$/,"$1"),request_id:crypto.randomUUID()});
     go(kind==="attach"?"tasks":"library");
-    if(res.notice)failure(res.notice);else if(kind==="new")message("已创建空资料库。");
+    if(res.notice)failure(res.notice);
     return;
   }
   if(a==="select"||a==="select-tasks"){
     await api("select",{library:id});
     offset=0;go(a==="select-tasks"?"tasks":"library");return;
+  }
+  if(a==="about-source"){
+    show(labels[id],`<p>${esc(sourceInfo[id][1])}</p><p>${localOnly(id)?"请在「接入已有资料库」时指定旧版软件目录，保留配套清单和原件。":"请先接入或新建个人资料库，再在「资料下载」选择获取。联网前可以查看获取说明，按需估算空间。"}</p>`,
+      (sample()||!state.library?btn("switch","选择资料库","secondary"):btn("goto","前往资料下载","secondary","library"))+btn("close","知道了","primary"));return
   }
   if(a==="source"){consent(id);return}
   if(a==="estimate"){
@@ -446,6 +475,7 @@ async function action(b){
     try{
       const p=await api("estimate",{kind:id});
       if(!target.isConnected||!modal.open||key!==state.library)return;
+      $("#space-free",modal).textContent=bytes(p.free);
       const need=p.budget-p.free;
       target.innerHTML=`<p>公开原件共 ${nfmt(p.files)} 份，${p.rounded?"约 ":""}${bytes(p.bytes)}。</p>
         <p>按新库估算，${p.indexes_extra?"仅原件与运行余量约需":"含建库和运行余量约需"} ${bytes(p.budget)}。
@@ -503,7 +533,10 @@ async function action(b){
     show("已核对的个人资料",`<p>这里只提供已核验 PDF 的副本。HTML 和 XML 保留原格式。</p><ul class="picker">${state.documents.map(d=>`<li><span>${esc(d.name)}</span>${d.kind==="pdf"?btn("pdf","保存 PDF","secondary",d.id,"download"):badge(d.kind.toUpperCase())}</li>`).join("")}</ul>`,btn("close","关闭"),true);return
   }
   if(a==="pdf"){file(await api("document",{id},true),"document-"+id+".pdf");return}
-  if(a==="look"){selectedKind=id;go("queries");return}
+  if(a==="look"){
+    if(selectedKind!==id)queryResult=null;
+    selectedKind=id;go("queries");return;
+  }
   if(a==="querypage"){await search(Number(id));return}
   if(a==="record"){show("记录详情",`<dl>${Object.entries(queryResult.rows[Number(id)]).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v===null?"—":typeof v==="object"?JSON.stringify(v):v)}</dd>`).join("")}</dl>`,btn("close","关闭"),true);return}
   if(a==="export"||a==="sdf"){
@@ -536,7 +569,7 @@ async function action(b){
   }
   if(a==="confirm-exit"){
     await api("exit");stopped=true;clearTimeout(timer);modal.close();
-    document.body.innerHTML='<main class="exit-page"><img src="/fish.svg" width="52" height="52" alt=""><h1>已请求退出软件</h1><p>可关闭此标签页。再次使用时请从开始菜单打开。</p></main>';
+    document.body.innerHTML='<main class="exit-page"><img src="/medaka-filled.png" width="108" height="27" alt=""><h1>已请求退出软件</h1><p>可关闭此标签页。再次使用时请从开始菜单打开。</p></main>';
   }
 }
 document.addEventListener("click",async e=>{
@@ -549,7 +582,7 @@ document.addEventListener("click",async e=>{
 document.addEventListener("submit",async e=>{
   e.preventDefault();
   if(e.target.id!=="search-form")return;
-  const b=$("button",e.target);
+  const b=$('button[type="submit"]',e.target);
   b.disabled=true;
   try{await search()}catch(err){failure(err)}finally{b.disabled=false}
 });
