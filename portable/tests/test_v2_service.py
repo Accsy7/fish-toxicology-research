@@ -108,6 +108,33 @@ class Desktop(unittest.TestCase):
             self.wait(self.service.enqueue(self.key,"names_online",{},uid()),"failed")
             self.assertNotEqual(observed[0],observed[2])
 
+    def test_restore_preserves_old_database_and_checks_integrity(self):
+        from recovery_v2 import restore,validate
+        self.service.configure(2)
+        backup=self.service.store.backup()
+        self.service.configure(3)
+        database=self.service.store.db
+        with self.assertRaises(Fault) as locked:
+            restore(self.home,backup.name)
+        self.assertEqual(locked.exception.code,"locked")
+        self.service.close()
+        old=database.read_bytes()
+        data=backup.read_bytes()
+        backup.write_bytes(data[:-1]+bytes([data[-1]^1]))
+        with self.assertRaises(Fault) as broken:
+            restore(self.home,backup.name)
+        self.assertEqual(broken.exception.code,"hash_mismatch")
+        self.assertFalse((database.parent/"active-store.json").exists())
+        backup.write_bytes(data)
+        recovered=restore(self.home,backup.name)
+        validate(recovered)
+        self.assertNotEqual(recovered,database)
+        self.assertEqual(database.read_bytes(),old)
+        self.service=lib.LibraryService(self.home)
+        self.assertEqual(self.service.connections(),2)
+        self.assertEqual(self.service.state()["library"],self.key)
+        self.assertEqual(self.service.store.db,recovered)
+
     def test_cancel_active_no_publish(self):
         import threading
         started=threading.Event()

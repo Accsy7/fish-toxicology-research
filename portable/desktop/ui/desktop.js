@@ -277,7 +277,7 @@ function settings(){
     <section class="panel"><div class="group"><h2>下载与存储</h2></div><ul class="list">
       ${row("并行下载上限","连接数会随网络情况调整。新任务使用新设置。",['<select id="connections" aria-label="并行下载上限">'+limit+'</select>'])}
       ${row("校验缓存",`已登记 ${nfmt(state.cache)} 项文件摘要。清空后，下次使用会重新核对。`,[btn("cache","清空缓存","secondary")])}
-      ${row("管理记录",state.home,[btn("open","打开目录","link","home"),btn("backup","备份记录","secondary","","db")])}
+      ${row("管理记录",state.home+"　退出软件后可从开始菜单恢复管理记录。",[btn("open","打开目录","link","home"),btn("backup","备份记录","secondary","","db")])}
     </ul></section>
     <section class="panel"><div class="group"><h2>诊断与维护</h2></div><ul class="list">
       ${row("本机诊断","摘要仅包含版本、任务类型、用时和错误代码等。程序不会自动发送。",[btn("open","日志目录","link","logs"),btn("summary","保存摘要","secondary")])}
@@ -461,7 +461,7 @@ async function action(b){
   }
   if(a==="backup"){
     const r=await api("backup");
-    show("管理记录备份已完成",`<p>已用 SQLite 备份并复核管理记录。此文件包含个人路径，不含原始资料和索引。请妥善保存。</p><p class="path">${esc(r.path)}</p>`,
+    show("管理记录备份已完成",`<p>已用 SQLite 备份并复核管理记录。备份包含个人路径，请保管好 .sqlite 和配套 .json。恢复时先退出软件，从开始菜单打开「恢复管理记录」。资料原件和索引需要另行备份。</p><p class="path">${esc(r.path)}</p>`,
       btn("open","打开备份目录","secondary","backup")+btn("close","完成","primary"));return
   }
   if(a==="cache"){show("清空校验缓存","<p>将移除已保存的文件摘要缓存和查询缓存。断点、资料文件、版本和任务记录都会保留。</p>",btn("close","取消")+btn("confirm-cache","清空缓存","primary"));return}

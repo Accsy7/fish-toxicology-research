@@ -131,7 +131,7 @@ def uninstall():
     until=time.monotonic()+12
     while time.monotonic()<until and (APP.exists() or MAINT.exists() or REMOVE.exists()):
         time.sleep(.2)
-    assert not any((APP.exists(),MAINT.exists(),REMOVE.exists()))
+    assert not any((APP.exists(),MAINT.exists(),REMOVE.exists(),(INSTALLED/"Restore.exe").exists()))
     try:
         read_key()
     except FileNotFoundError:
@@ -180,6 +180,18 @@ def main():
         assert api("acceptance",library=key)["passed"]
         print("PASS: in-place repair, restart, saved generation, settings, file readback")
     inspect_files()
+    original=hashof(data)
+    restored=os.environ.copy()
+    restored["FISH_V2_STATE"]=str(STATE)
+    subprocess.run([embedded,"-I","-B","-X","utf8",INSTALLED/"software/app/recovery_v2.py",
+                    "--restore",backup.name],env=restored,timeout=30,check=True)
+    assert hashof(data)==original
+    with launch() as (_,api):
+        assert api("state")["library"]==key
+        assert api("acceptance",library=key)["passed"]
+    assert hashof(data)==original
+    files.extend((STATE/"manager").glob("tasks-*.sqlite"))
+    print("PASS: restored the verified online backup offline and retained the prior management database")
     after={p:hashof(p) for p in files}
     uninstall()
     assert all(hashof(p)==sha for p,sha in after.items())

@@ -63,6 +63,7 @@ Source: "{#BuildRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs 
 
 [Icons]
 Name: "{group}\FishToxicology {#BuildVersion}"; Filename: "{app}\FishToxicology.exe"; WorkingDir: "{app}"
+Name: "{group}\恢复管理记录 {#BuildVersion}"; Filename: "{app}\Restore.exe"
 Name: "{group}\卸载 FishToxicology {#BuildVersion}"; Filename: "{app}\Uninstall.exe"
 
 [Run]

@@ -136,7 +136,15 @@ class Store:
     def __init__(self,home):
         self.home=safe(home)
         self.home.mkdir(parents=True,exist_ok=True)
-        self.db=safe(self.home/"tasks.sqlite")
+        pointer=safe(self.home/"active-store.json")
+        if pointer.exists():
+            config=read_object(pointer,4096)
+            name=config.get("database","")
+            if not isinstance(name,str) or not re.fullmatch(r"tasks-[a-f0-9]{32}\.sqlite",name):
+                raise Fault("damaged_state","管理记录指针无效。")
+            self.db=safe(self.home/name,file=True)
+        else:
+            self.db=safe(self.home/"tasks.sqlite")
         for suffix in ("-wal","-shm","-journal"):
             safe(str(self.db)+suffix)
         self._last={}
@@ -192,6 +200,11 @@ class Store:
                     raise Fault("damaged_state")
             finally:
                 dest.close()
+        with path.open("rb") as stream:
+            sha=hashlib.file_digest(stream,"sha256").hexdigest()
+        meta=dict(schema=SCHEMA,version=VERSION,created=tick(),file=path.name,
+                  sha256=sha,bytes=path.stat().st_size)
+        atomic(path.with_suffix(".json"),pack(meta).encode())
         return path
 
     def get(self,table,key):
