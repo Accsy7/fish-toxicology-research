@@ -38,6 +38,8 @@ async function main(){
     assert(Math.abs(positions.bar-90)<2&&Math.abs(positions.x-120)<12);
     assert(Math.abs(positions.y-307)<4&&positions.y===positions.alt);
     assert.equal(await page.locator(".data-alternate-action button:disabled").count(),2);
+    assert.deepEqual(await page.locator(".data-support-list .format").allTextContents(),
+      ["sqlite3","gz","zip","tsv.gz","sdf.gz","txt · gaf","多格式"]);
     await screenshot("home",false);
     await screenshot("start");
     await click("about-source","ecotox");
@@ -123,6 +125,7 @@ async function main(){
     await click("example");
     await visible("查询示例");
     assert.equal(await page.locator(".data-alternate-action [data-act=export]").count(),0);
+    assert.equal(await page.locator(".data-primary-format .location").count(),0);
     await screenshot("sample");
     await click("look","species");
     await page.locator("#search-form").waitFor();

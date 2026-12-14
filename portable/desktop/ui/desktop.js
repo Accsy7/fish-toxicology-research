@@ -100,19 +100,19 @@ function badge(label,cls=""){return `<span class="badge ${cls}">${esc(label)}</s
 function actions(...bs){return `<div class="actions">${bs.join("")}</div>`}
 function section(title,copy,buttons=""){return `<div class="section"><div><h2>${esc(title)}</h2><p>${esc(copy)}</p></div>${buttons}</div>`}
 const sourceInfo={
-  base:{format:"db",title:"Base library",summary:"基础库与物种名录",action:"核对基础库",
+  base:{format:"sqlite3",title:"Base library",summary:"基础库与物种名录",action:"核对基础库",
     detail:"从原有基础库接入物种表，按配套清单核对文件。"},
   names:{format:"gz",title:"PubChem Synonyms",summary:"化合物同义词与 CID 对照",
     detail:"从 CID 与名称的对应记录检索同义词。可导入 .gz 原件。"},
   ecotox:{format:"zip",title:"EPA ECOTOX",summary:"鱼类毒性试验结果",
     detail:"查询 EPA 的鱼类试验结果、终点和参考文献。"},
-  bioassay:{format:"csv",title:"PubChem BioAssay",summary:"生物活性与测定目录",
+  bioassay:{format:"tsv.gz",title:"PubChem BioAssay",summary:"生物活性与测定目录",
     detail:"按 CID 或 AID 查询生物活性及测定目录。"},
-  pubchem:{format:"sdf",title:"PubChem Compound",summary:"化合物结构与分子属性",
+  pubchem:{format:"sdf.gz",title:"PubChem Compound",summary:"化合物结构与分子属性",
     detail:"按 CID 检索分子属性并定位 SDF 原件。数据量很大。"},
-  pathways:{format:"tsv",title:"Reactome & GOA",summary:"通路层级与基因功能注释",
+  pathways:{format:"txt · gaf",title:"Reactome & GOA",summary:"通路层级与基因功能注释",
     detail:"查询斑马鱼通路、层级关系与 GO 注释。"},
-  documents:{format:"pdf",title:"Personal documents",summary:"个人文献与原件",action:"接入文献",
+  documents:{format:"多格式",title:"Personal documents",summary:"个人文献原件（PDF、HTML 与 XML）",action:"接入文献",
     detail:"从本人旧版资料中核对可用文献，支持导出已核验 PDF。"}
 };
 const kindFor={base:"species",names:"names",ecotox:"ecotox",pubchem:"pubchem",bioassay:"cid",pathways:"reactome"};
@@ -157,8 +157,8 @@ function library(){
   const activeJob=state.jobs.items.find(busy);
   const pending=state.jobs.items.find(j=>["failed","blocked","interrupted"].includes(j.status)&&
     !state.jobs.items.some(later=>later.kind===j.kind&&later.updated>j.updated&&later.status==="complete"));
-  const intro=item?`<p class="location">${esc(item.location)}</p><p>${s?"示例库仅供体验，不能用于研究或验收。":
-    `已接入 ${count} / 7 类组件　·　可用空间 ${bytes(state.space?.free)}`}</p>`:
+  const intro=s?"<p>可查询物种和同义词，体验 Excel、SQL 和 CSV 导出。</p><p>示例数据不能用于研究或验收。</p>":
+    item?`<p class="location">${esc(item.location)}</p><p>已接入 ${count} / 7 类组件　·　可用空间 ${bytes(state.space?.free)}</p>`:
     `<p>尚未接入资料库。换机时请选择原资料库目录。</p>`;
   const buttons=!item?btn("attach","接入已有资料库","primary","","link")+btn("new","新建资料库","secondary","","plus"):
     s?btn("look","查询示例","primary","species","queries")+btn("new","新建资料库","secondary","","plus"):
@@ -432,7 +432,7 @@ async function task(kind,args={}){
 function consent(kind){
   const copy={base:"核对现有基础库文件。只有匹配已知清单的资料才接入。",documents:"将核对 .21 目录中的个人资料。需要复制的文件只会保存到当前资料库，不会联网。",
     ecotox:"连接 EPA，获取当前 ECOTOX 日期归档，建立鱼类结果索引。",names_online:"连接 NCBI，下载官方同义词文件并建立分桶索引。此操作需要较大磁盘空间。",
-    pathways:"连接 Reactome 和 EMBL-EBI，取得通路目录、层级及 GO 注释。",pubchem:"连接 NCBI 并下载当前完整 SDF 快照。原件和索引占用空间很大，可能持续数天。",
+    pathways:"连接 Reactome 和 EMBL-EBI，取得通路目录、层级及 GO 注释。",pubchem:"从 NCBI 获取完整 SDF 快照。文件和索引很大，下载可能需要数天。",
     bioassay:"连接 NCBI，下载官方测定目录、活动表和撤销清单，并在本机建立索引。"};
   const online=!["base","documents"].includes(kind);
   show(jobs[kind],`<p>${copy[kind]}</p><p class="path">${esc(current().location)}</p>
