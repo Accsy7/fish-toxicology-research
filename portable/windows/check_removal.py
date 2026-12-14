@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import zipfile
 
 
 HERE=Path(__file__).resolve().parent
@@ -14,14 +15,14 @@ CSC=Path(os.environ["SystemRoot"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe
 
 def compile_tool(dest,fixture=None):
     args=[str(CSC),"/nologo","/target:winexe","/platform:anycpu","/optimize+","/codepage:65001",
-          "/reference:System.Web.Extensions.dll","/out:"+str(dest),str(HERE/"LegacyRemoval.cs")]
+          "/reference:System.Web.Extensions.dll","/reference:System.IO.Compression.dll","/out:"+str(dest),str(HERE/"LegacyRemoval.cs")]
     if fixture:
         args.extend(["/define:FIXTURE",str(fixture)])
     subprocess.run(args,check=True)
 
 
 def check():
-    if os.name!="nt" or os.environ.get("GITHUB_ACTIONS")!="true":
+    if os.name!="nt" or os.environ.get("GITHUB_ACTIONS")!="true" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted":
         raise SystemExit("Only for a hosted Windows runner")
     runner=Path(os.environ["RUNNER_TEMP"])
     public=runner/"Uninstall.exe"
@@ -34,8 +35,11 @@ def check():
             dest=root/rel
             dest.parent.mkdir(exist_ok=True,parents=True)
             dest.write_bytes(content)
-        def invoke(code,*args,exe=synthetic):
-            operation=subprocess.run([str(exe),*args,str(root)],capture_output=True,timeout=25)
+        def invoke(code,*args,exe=synthetic,archive=None):
+            arguments=[str(exe),*args,str(root)]
+            if archive is not None:
+                arguments.append(str(archive))
+            operation=subprocess.run(arguments,capture_output=True,timeout=25)
             assert operation.returncode==code,(operation.returncode,operation.stdout,operation.stderr)
             return operation.stdout
         kept=["FishToxicology-Library/important.bin","user/personal/notes.txt","runtime/exports/sheet.xlsx",
@@ -52,11 +56,33 @@ def check():
         control=root/"release-manifest.json"
         control.write_bytes(raw)
         fixture=work/"Test.cs"
-        fixture.write_text('class Synthetic{public const string ManifestHash="'+hashlib.sha256(raw).hexdigest()+'";}',"ascii")
+        archived=raw.replace(b'"fixture"',b'"alternate"')
+        assert archived!=raw
+        original=work/"safe.zip"
+        with zipfile.ZipFile(original,"x",compression=zipfile.ZIP_DEFLATED) as output:
+            output.writestr("FishToxicology/release-manifest.json",archived)
+            output.writestr("FishToxicology/app/ignored-fixture.dat",b"ignore")
+        original_bytes=original.read_bytes()
+        archive_pin=hashlib.sha256(hashlib.sha256(original_bytes).digest()).hexdigest()
+        fixture.write_text('class Synthetic{public const string ManifestHash="'+hashlib.sha256(raw).hexdigest()+
+                           '";public const string ArchivePin="'+archive_pin+'";}',"ascii")
         compile_tool(synthetic,fixture)
         invoke(2,"--preview",exe=public)
         invoke(2,"--fixture-confirm",exe=public)
         assert (root/program[0]).is_file()
+        control.write_bytes(archived)
+        invoke(2,"--preview")
+        invoke(2,"--preview",exe=public,archive=original)
+        modified=work/"changed.zip"
+        modified.write_bytes(original_bytes+b"other")
+        invoke(2,"--fixture-confirm",archive=modified)
+        preview=json.loads(invoke(0,"--preview",archive=original))
+        assert preview["version"]=="alternate" and preview["files"]==len(program)
+        control.write_bytes(archived.replace(b"alternate",b"alteredxx"))
+        invoke(2,"--fixture-confirm",archive=original)
+        assert (root/program[0]).is_file()
+        assert not (work/"FishToxicology/app/ignored-fixture.dat").exists()
+        assert original.read_bytes()==original_bytes
         control.write_bytes(raw+b" ")
         invoke(2,"--fixture-confirm")
         assert (root/program[0]).is_file()
@@ -89,7 +115,10 @@ def check():
         real.rename(path)
         link.unlink()
         write(program[3],b"data"+bytes([len(rows)-1]))
-        invoke(0,"--fixture-confirm")
+        control.write_bytes(archived)
+        invoke(0,"--fixture-confirm",archive=original)
+        assert original.read_bytes()==original_bytes
+        print("PASS: trusted ZIP fallback, different ZIP, wrong manifest, no extraction, no modification")
         assert all((root/name).is_file() for name in kept)
         assert all(not (root/name).exists() for name in program)
         assert not control.exists()

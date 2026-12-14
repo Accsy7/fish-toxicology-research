@@ -2,6 +2,7 @@
 // There is no recursive removal of an installation root or a data directory.
 using System;
 using System.IO;
+using System.IO.Compression;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Text;
@@ -29,6 +30,53 @@ internal sealed class LegacyRemoval {
         Synthetic.ManifestHash
 #endif
     };
+
+
+    // Some legacy copies have only a previously verified whole-archive hash.
+    // Pin SHA256(SHA256(zip)) so an installer never needs a private manifest,
+    // example ZIP, list of documents, or credentials in the public build.
+    static readonly HashSet<string> OriginalArchives = new HashSet<string>(StringComparer.OrdinalIgnoreCase) {
+        "515C6D3986D97365A4D662570D017B599A8CDCB0A513D4CE124C0298C78DAA5A", // .16
+        "00BA45ABF5D3024BB7FBA30ACA1EFA77F0639A226D24FEA0B0159361422372F1", // .17
+        "493DB0DD630643369A9039E936AF16C9E09CDEBB4C7806CFE139671ED226454E", // .18
+        "63C000325CB70A5ADE31231B551FD3B1897C6FE355F2FDC044F34B09B76C9ABA", // .19
+        "2DB366FE3E2FB089AA5FDC10E51D5AAAF691263E2D794A1A8C3FEF4A501C7F56", // .20
+#if FIXTURE
+        Synthetic.ArchivePin
+#endif
+    };
+    readonly string archive;
+    bool ArchiveConfirms(string expected,int length) {
+        if(String.IsNullOrWhiteSpace(archive))return false;
+        if(archive.Length<5||archive[1]!=':'||archive[2]!='\\'||archive.Substring(2).Contains(":")||
+           !archive.EndsWith(".zip",StringComparison.OrdinalIgnoreCase)||
+           !String.Equals(archive,Path.GetFullPath(archive),StringComparison.OrdinalIgnoreCase)||
+           new DriveInfo(Path.GetPathRoot(archive)).DriveType==DriveType.Network)
+           throw new IOException("请选择本机保存的原始 ZIP 文件。");
+        using(var guard=new Pinned(Path.GetDirectoryName(archive)))
+        using(var handle=Open(archive,false,false))
+        using(var stream=new FileStream(handle,FileAccess.Read))
+        using(var sha=SHA256.Create()){
+            if(stream.Length<1||stream.Length>512L*1024*1024||
+               !OriginalArchives.Contains(Hash(sha.ComputeHash(stream))))
+                throw new IOException("这个 ZIP 与已登记的原包不符。文件均已保留。");
+            stream.Position=0;
+            using(var zip=new ZipArchive(stream,ZipArchiveMode.Read,true)){
+                ZipArchiveEntry found=null;
+                foreach(var item in zip.Entries){
+                    if(item.Name!="release-manifest.json")continue;
+                    if(found!=null)return false;
+                    found=item;
+                }
+                if(found==null||found.Length!=length)return false;
+                using(var member=found.Open()){
+                    if(Hex(sha.ComputeHash(member))!=expected)
+                        throw new IOException("原包与所选程序的清单不同。请为该目录选择同一版本的原包。");
+                }
+            }
+        }
+        return true;
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     struct HandleInfo {
@@ -89,7 +137,8 @@ internal sealed class LegacyRemoval {
     internal long Bytes;
     internal int Preserved, Removed;
     string manifestHash;
-    public LegacyRemoval(string root) {
+    public LegacyRemoval(string root,string archivePath=null) {
+        archive=archivePath;
         if(String.IsNullOrWhiteSpace(root)||root.Length<4||root[1]!=':'||root[2]!='\\'||root.Substring(2).Contains(":")||
            root.Contains("~")||root.IndexOfAny(new[]{'\0','*','?'})>=0)throw new IOException("请选用本机完整路径。");
         Root=Path.GetFullPath(root).TrimEnd('\\');
@@ -103,7 +152,8 @@ internal sealed class LegacyRemoval {
             if(stream.Length<1||stream.Length>2*1024*1024)throw new IOException("发行清单大小不符。");
             byte[] bytes=new BinaryReader(stream).ReadBytes((int)stream.Length);
             string hex=Hash(bytes);
-            if(!Trusted.Contains(hex))throw new IOException("发行清单未登记或已更改。未移除任何文件。");
+            if(!Trusted.Contains(hex)&&!ArchiveConfirms(hex,bytes.Length))
+                throw new IOException("清单未直接登记。.16 至 .20 可另选原 ZIP 核验。未移除任何文件。");
             release=new JavaScriptSerializer().Deserialize<Release>(Encoding.UTF8.GetString(bytes));
             if(release.schema!="fish-portable-release-v1"||release.software_files==null)
                 throw new IOException("发行版本不兼容。");
@@ -175,13 +225,13 @@ internal sealed class LegacyRemoval {
 }
 
 sealed class RemovalWindow:Form {
-    readonly TextBox path=new TextBox(), review=new TextBox();
-    readonly Button browse=new Button(), confirm=new Button(), close=new Button();
+    readonly TextBox path=new TextBox(), zipPath=new TextBox(), review=new TextBox();
+    readonly Button browse=new Button(), archive=new Button(), confirm=new Button(), close=new Button();
     readonly Label summary=new Label();
     LegacyRemoval plan;
     bool busy;
     public RemovalWindow(string target) {
-        Text="FishToxicology  ·  便携版卸载";ClientSize=new Size(676,510);StartPosition=FormStartPosition.CenterScreen;
+        Text="FishToxicology  ·  便携版卸载";ClientSize=new Size(676,563);StartPosition=FormStartPosition.CenterScreen;
         AutoScaleMode=AutoScaleMode.Dpi;Font=new Font("Microsoft YaHei UI",10);FormBorderStyle=FormBorderStyle.FixedDialog;
         MaximizeBox=false;BackColor=Color.White;
         var header=new Label{Text="仅移除选定版本的程序文件",Font=new Font(Font,FontStyle.Bold)};
@@ -190,16 +240,23 @@ sealed class RemovalWindow:Form {
         note.SetBounds(24,55,625,54);
         path.SetBounds(24,116,493,32);path.ReadOnly=true;
         browse.Text="选择程序目录";browse.SetBounds(525,112,125,36);
-        summary.SetBounds(24,162,626,55);
-        review.SetBounds(24,219,626,205);review.Multiline=true;review.ReadOnly=true;review.ScrollBars=ScrollBars.Both;review.WordWrap=false;
-        confirm.Text="卸载程序";confirm.Enabled=false;confirm.SetBounds(388,450,134,38);
-        close.Text="关闭";close.SetBounds(535,450,115,38);
-        Controls.AddRange(new Control[]{header,note,path,browse,summary,review,confirm,close});
+        zipPath.SetBounds(24,162,493,32);zipPath.ReadOnly=true;
+        archive.Text="选原 ZIP 核验";archive.SetBounds(525,158,125,36);archive.Enabled=false;
+        summary.SetBounds(24,209,626,55);
+        review.SetBounds(24,266,626,205);review.Multiline=true;review.ReadOnly=true;review.ScrollBars=ScrollBars.Both;review.WordWrap=false;
+        confirm.Text="卸载程序";confirm.Enabled=false;confirm.SetBounds(388,500,134,38);
+        close.Text="关闭";close.SetBounds(535,500,115,38);
+        Controls.AddRange(new Control[]{header,note,path,browse,zipPath,archive,summary,review,confirm,close});
         close.Click+=delegate{Close();};
         FormClosing+=(sender,args)=>{if(busy)args.Cancel=true;};
         browse.Click+=delegate{
             using(var dlg=new FolderBrowserDialog{Description="选择包含 FishToxicology.exe 和发行清单的文件夹",ShowNewFolderButton=false}){
                 if(dlg.ShowDialog()==DialogResult.OK)Preview(dlg.SelectedPath);
+            }
+        };
+        archive.Click+=delegate{
+            using(var dlg=new OpenFileDialog{Title="为所选目录提供对应版本的原始 ZIP（.16 至 .20）",Filter="ZIP 文件|*.zip",CheckFileExists=true,Multiselect=false,RestoreDirectory=true}){
+                if(dlg.ShowDialog()==DialogResult.OK)Preview(path.Text,dlg.FileName);
             }
         };
         Shown+=delegate{
@@ -211,11 +268,11 @@ sealed class RemovalWindow:Form {
                 "\n\n资料库、个人资料和修改过的文件会保留。","确认卸载",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes)Apply();
         };
     }
-    void Block(bool value){busy=value;browse.Enabled=close.Enabled=!busy;confirm.Enabled=false;UseWaitCursor=busy;}
-    async void Preview(string folder){
-        Block(true);review.Clear();path.Text=folder;summary.Text="正在逐项比对清单与文件内容…";plan=null;
+    void Block(bool value){busy=value;browse.Enabled=close.Enabled=!busy;archive.Enabled=!busy&&path.TextLength>0;confirm.Enabled=false;UseWaitCursor=busy;}
+    async void Preview(string folder,string original=null){
+        Block(true);review.Clear();path.Text=folder;zipPath.Text=original??"仅 .16 至 .20 需要匹配的原包，无需解压。";summary.Text="正在逐项比对清单与文件内容…";plan=null;
         try{
-            var next=new LegacyRemoval(folder);
+            var next=new LegacyRemoval(folder,original);
             await Task.Run(()=>next.Execute(false));plan=next;
             summary.Text=String.Format("{0}\n可移除 {1:N0} 个文件，约 {2:N1} MiB。另保留 {3} 个异常项。",plan.Version,plan.Removable.Count,plan.Bytes/1048576d,plan.Held.Count);
             var items=new List<string>();
@@ -235,15 +292,15 @@ sealed class RemovalWindow:Form {
         finally{Block(false);plan=null;}
     }
     [STAThread] static int Main(string[] args) {
-        if(args.Length==2&&args[0]=="--preview"){
+        if((args.Length==2||args.Length==3)&&args[0]=="--preview"){
             try{
-                var plan=new LegacyRemoval(args[1]);plan.Execute(false);
+                var plan=new LegacyRemoval(args[1],args.Length==3?args[2]:null);plan.Execute(false);
                 Console.WriteLine(new JavaScriptSerializer().Serialize(new {version=plan.Version,files=plan.Removable.Count,bytes=plan.Bytes,held=plan.Held.Count,preserved=plan.Preserved}));return 0;
             }catch(Exception e){Console.Error.WriteLine(e.Message);return 2;}
         }
 #if FIXTURE
-        if(args.Length==2&&args[0]=="--fixture-confirm"){
-            try{var plan=new LegacyRemoval(args[1]);plan.Execute(false);plan.Execute(true);return plan.Held.Count==0?0:4;}
+        if((args.Length==2||args.Length==3)&&args[0]=="--fixture-confirm"){
+            try{var plan=new LegacyRemoval(args[1],args.Length==3?args[2]:null);plan.Execute(false);plan.Execute(true);return plan.Held.Count==0?0:4;}
             catch(Exception e){Console.Error.WriteLine(e.Message);return 2;}
         }
 #endif
