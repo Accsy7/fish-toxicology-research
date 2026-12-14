@@ -34,6 +34,13 @@ jobs:
           & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /reference:System.Web.Extensions.dll "/out:$env:RUNNER_TEMP\FishToxicology.exe" Launcher.cs StartupWindow.cs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-FileHash "$env:RUNNER_TEMP\FishToxicology.exe" | Format-List
+      - name: Compile and exercise the standalone removal tool
+        run: python -I -B -X utf8 portable/windows/check_removal.py
+      - name: Detect the hosted installer compiler
+        run: |
+          Get-Command ISCC.exe -ErrorAction SilentlyContinue | Format-List Path
+          Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe" -ErrorAction SilentlyContinue | Select-Object FullName
+          Write-Output "Installer inventory complete"
       - name: Install the portable reader's database engine
         run: >-
           python -m pip install --only-binary=:all: -r portable/requirements.txt openpyxl==3.1.5
@@ -58,6 +65,12 @@ jobs:
         with:
           name: offline-synonyms-source
           path: ${{ runner.temp }}/offline/
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: portable-removal-tool
+          path: ${{ runner.temp }}/Uninstall.exe
           if-no-files-found: error
           retention-days: 30
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
