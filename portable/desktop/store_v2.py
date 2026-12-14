@@ -48,6 +48,8 @@ CREATE TABLE IF NOT EXISTS event(
 CREATE INDEX IF NOT EXISTS byjob ON event(job,sequence);
 CREATE TABLE IF NOT EXISTS verified(
  path TEXT PRIMARY KEY, identity TEXT NOT NULL, sha TEXT NOT NULL, updated INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS source_digest(
+ path TEXT PRIMARY KEY, identity TEXT NOT NULL, md5 TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS legacy(
  library TEXT NOT NULL REFERENCES library(id), legacy_id TEXT NOT NULL, status TEXT NOT NULL,
  imported INTEGER NOT NULL, PRIMARY KEY(library,legacy_id));
@@ -440,26 +442,40 @@ class Store:
             items.append(data)
         return dict(total=total,active=active,legacy=old,items=items)
 
-    def hash(self,path,cancel=lambda:None,*,force=False,report=None):
+    def hash(self,path,cancel=lambda:None,*,force=False,report=None,md5=None):
         path=safe(path,file=True)
         before=identity(path)
         if not force:
             with self.connection() as con:
                 cached=con.execute("SELECT sha FROM verified WHERE path=? AND identity=?",(str(path),before)).fetchone()
+                if cached and md5:
+                    original=con.execute("SELECT md5 FROM source_digest WHERE path=? AND identity=?",
+                                         (str(path),before)).fetchone()
+                    if original and original[0]!=md5:
+                        raise Fault("hash_mismatch",path.name)
+                    if not original:
+                        cached=None
             if cached:
                 return cached[0]
         sha=hashlib.sha256()
+        publisher=hashlib.md5() if md5 else None
         total=path.stat().st_size
         with path.open("rb") as src:
             while data:=src.read(4*1024**2):
                 cancel()
                 sha.update(data)
+                if publisher:
+                    publisher.update(data)
                 if report:
                     report("核对文件摘要",label=path.name,done=src.tell(),total=total,unit="bytes")
         if identity(path)!=before:
             raise Fault("source_changed",path.name)
         value=sha.hexdigest()
+        if publisher and publisher.hexdigest()!=md5:
+            raise Fault("hash_mismatch",path.name)
         with self.connection(write=True) as con:
+            if publisher:
+                con.execute("INSERT OR REPLACE INTO source_digest VALUES(?,?,?)",(str(path),before,md5))
             con.execute("INSERT OR REPLACE INTO verified VALUES(?,?,?,?)",(str(path),before,value,tick()))
         return value
 
@@ -469,6 +485,7 @@ class Store:
 
     def clear_cache(self):
         with self.connection(write=True) as con:
+            con.execute("DELETE FROM source_digest")
             count=con.execute("DELETE FROM verified").rowcount
         return count
 

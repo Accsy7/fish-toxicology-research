@@ -34,6 +34,18 @@ def member(root, stem, kind):
     return safe(root / folder / (stem + suffix))
 
 
+def validate_coverage(manifest,snapshot,found):
+    from components.current_pubchem_sdf import _identity
+    stems=[r['name'].removesuffix('.sdf.gz') for r in manifest['entries']]
+    if (manifest.get('snapshot_id')!=snapshot or _identity(manifest['entries'])!=snapshot
+            or len(stems)!=len(set(stems)) or set(stems)!=set(found)
+            or any(set(items)!=set(TYPES) for items in found.values())):
+        raise ValueError('原件及查询索引未覆盖本次上游清单的全部分片。')
+    bands=sorted(tuple(map(int,STEM.fullmatch(stem).groups())) for stem in stems)
+    if any(a>b or (i and a<=bands[i-1][1]) for i,(a,b) in enumerate(bands)):
+        raise ValueError('PubChem 分片的 CID 范围重叠或无效。')
+
+
 def activate(home, target, rows):
     """Install one pointer only after all snapshot members were successfully built."""
     root = safe(Path(target).absolute() / 'current-pubchem-sdf')
@@ -62,15 +74,7 @@ def activate(home, target, rows):
     root = root/snapshot
     manifest_raw = safe(root/'snapshot.json').read_bytes()
     manifest = json.loads(manifest_raw)
-    from components.current_pubchem_sdf import _identity
-    stems=[r['name'].removesuffix('.sdf.gz') for r in manifest['entries']]
-    if (manifest.get('snapshot_id')!=snapshot or _identity(manifest['entries'])!=snapshot
-            or len(stems)!=len(set(stems)) or set(stems)!=set(found)
-            or any(set(items)!=set(TYPES) for items in found.values())):
-        raise ValueError('原件及查询索引未覆盖本次上游清单的全部分片。')
-    bands=sorted(tuple(map(int,STEM.fullmatch(stem).groups())) for stem in stems)
-    if any(a>b or (i and a<=bands[i-1][1]) for i,(a,b) in enumerate(bands)):
-        raise ValueError('PubChem 分片的 CID 范围重叠或无效。')
+    validate_coverage(manifest,snapshot,found)
     value={'schema':1,'snapshot':snapshot,'root':str(root),'shards':found,
            'manifest_sha256':hashlib.sha256(manifest_raw).hexdigest()}
     cfg=state_file(home)

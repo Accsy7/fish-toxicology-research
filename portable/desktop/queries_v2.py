@@ -143,6 +143,9 @@ def molecule(pin,cid,raw=False):
             break
     else:
         return None
+    snapshot=d.name
+    if stem in pin.data.get("origins",{}):
+        d=member(pin.root,pin.data["origins"][stem])
     items={}
     for kind in (("raw","locator","gzidx") if raw else ("projection","raw")):
         path=sdf.member(d,stem,kind)
@@ -152,7 +155,11 @@ def molecule(pin,cid,raw=False):
         else:
             items[kind]=dict(sha256=digest,identity=sdf.stamp(pin.file(path)))
     conf=dict(schema=1,snapshot=d.name,root=str(d),shards={stem:items})
-    return sdf.read_entry(conf,cid,raw)
+    item=sdf.read_entry(conf,cid,raw)
+    if item is not None and not raw:
+        item["snapshot"]=snapshot
+        item["stored_snapshot"]=d.name
+    return item
 
 
 def match_names(pin,term,limit,offset):

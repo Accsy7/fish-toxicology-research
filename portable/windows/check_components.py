@@ -154,6 +154,38 @@ class Adapters(unittest.TestCase):
         self.fresh_profile()
         self.assertEqual(self.query("pubchem","4539")[0]["formula"],"C2H4")
 
+    def test_incremental_snapshot_only_fetches_changed_shards_and_rolls_back(self):
+        def update(label):
+            entries=[]
+            for cid,name in [(12,"constant"),(62,label)]:
+                first,last=((1,50) if cid==12 else (51,100))
+                filename=f"Compound_{first:09}_{last:09}.sdf.gz"
+                raw=gz(f"{cid}\nFixture\nM  END\n> <PUBCHEM_COMPOUND_CID>\n{cid}\n\n"
+                       f"> <PUBCHEM_IUPAC_NAME>\n{name}\n\n$$\n")
+                self.web.data[sdf.BASE+filename]=raw
+                entries.append(dict(name=filename,md5=hashlib.md5(raw).hexdigest()))
+            plan=dict(entries=entries,snapshot_id=sdf._identity(entries))
+            self.build("pubchem",sdf,plan)
+            return self.app.store.current(self.key,"pubchem")
+        a=update("old")
+        self.assertEqual(self.web.calls,2)
+        self.assertEqual(self.query("pubchem","62")[0]["name"],"old")
+        b=update("new")
+        self.assertEqual(self.web.calls,3)
+        self.assertEqual(len(list(self.root.rglob("*.sdf.gz"))),3)
+        self.assertEqual(len(b["receipt"]["origins"]),1)
+        self.assertEqual(self.query("pubchem","62")[0]["name"],"new")
+        first=self.query("pubchem","12")[0]
+        self.assertEqual(first["name"],"constant")
+        self.assertNotEqual(first["snapshot"],first["stored_snapshot"])
+        for old,new in ((a,b),(b,a)):
+            self.wait(self.app.enqueue(self.key,"rollback",dict(generation=old["id"],expected=new["id"]),uid()))
+            self.assertEqual(self.query("pubchem","62")[0]["name"],"old" if old==a else "new")
+        self.fresh_profile()
+        self.assertEqual(self.query("pubchem","12")[0]["name"],"constant")
+        self.assertEqual(self.query("pubchem","62")[0]["name"],"new")
+        print("SHARD_METRICS",json.dumps(dict(initial=2,changed=1,requests=3,physical_files=3,versions=2)))
+
     def test_bioassay(self):
         def table(header,values):
             return gz("\t".join(header)+"\n"+"\t".join(values.get(x,"sample") for x in header)+"\n")

@@ -490,7 +490,7 @@ def build_one(root,entry,path,sha,cancel):
         return _rows(root,entry,proof,paths)
 
 
-def run(target,cancel_check,emit_progress,snapshot=None,*,fetch=None):
+def run(target,cancel_check,emit_progress,snapshot=None,*,fetch=None,reuse=None):
     snapshot=snapshot or inspect(cancel_check,emit_progress)
     entries=snapshot['entries']
     key=snapshot['snapshot_id']
@@ -524,6 +524,13 @@ def run(target,cancel_check,emit_progress,snapshot=None,*,fetch=None):
             finished={job for job in builds if job.done()}
             for job in finished:collect(job)
             builds-=finished
+            if reuse:
+                inherited=reuse(entry)
+                if inherited:
+                    results.extend(inherited)
+                    emit_progress(dict(phase='复用已核对的原件和索引',object=entry['name'],
+                                       completed=i+1,total=len(entries)))
+                    continue
             emit_progress(dict(phase='下载当前 PubChem 分片',object=entry['name'],completed=i,total=len(entries)))
             path,sha=(fetch(entry,root/'raw') if fetch else
                       download(entry,root/'raw',network,cancel_check,emit_progress))

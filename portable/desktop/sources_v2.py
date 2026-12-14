@@ -8,7 +8,7 @@ import tempfile
 
 from assets_v2 import copy_verified, generation, member, relative, signature, verify
 from diagnostics import Fault
-from store_v2 import read_object, safe
+from store_v2 import atomic, pack, read_object, safe
 from transport import allowed, digests, GIB, check_room
 
 
@@ -90,40 +90,114 @@ def index_receipt(ctx,d,kind):
     raise Fault("unsupported")
 
 
+def shard_rows(ctx,folder,entry,known=None):
+    from components import current_pubchem_sdf as sdf
+    name=entry["name"]
+    if (not re.fullmatch(sdf.NAME,name) or not re.fullmatch("[a-f0-9]{32}",entry["md5"])
+            or folder.parent.name!="current-pubchem-sdf" or not re.fullmatch("[0-9a-f]{64}",folder.name)):
+        raise Fault("source_invalid")
+    receipt=folder/"receipts"/(name+".json")
+    if known is not None:
+        verify(ctx,receipt,known[relative(ctx.root,receipt)])
+    proof=read_object(receipt)
+    if proof["snapshot_id"]!=folder.name:
+        raise Fault("source_changed")
+    paths=sdf._paths(folder,name)
+    for k,p in paths.items():
+        ctx.cancel()
+        digest=proof[k]["sha256"]
+        if known is not None and known[relative(ctx.root,p)]!=digest:
+            raise Fault("hash_mismatch")
+        if (safe(p,file=True).stat().st_size!=proof[k]["bytes"] or
+                ctx.store.hash(p,ctx.cancel,report=ctx.report,md5=entry["md5"] if k=="raw" else None)!=digest):
+            raise Fault("hash_mismatch",p.name)
+    return sdf._rows(folder,entry,proof,paths)
+
+
+def reusable_shards(ctx):
+    # Check both the publisher identity for this exact name and the active
+    # generation's SHA-256 receipts. A different snapshot ID alone does not
+    # invalidate an unchanged shard. References always point to physical data.
+    previous=ctx.store.current(ctx.key,"pubchem")
+    if not previous:
+        return None
+    data=previous["receipt"]
+    prior=data.get("md5",{})
+    def get(entry):
+        stem=entry["name"].removesuffix(".sdf.gz")
+        if prior.get(stem)!=entry["md5"]:
+            return None
+        try:
+            folder=member(ctx.root,data.get("origins",{}).get(stem,data["folder"]))
+            rows=shard_rows(ctx,folder,entry,known=data["files"])
+        except (ValueError,KeyError):
+            return None
+        except Fault as exc:
+            if exc.code not in ("missing","hash_mismatch","bad_index","source_changed","source_invalid"):
+                raise
+            ctx.event("previous_retained",{"component":"pubchem","code":exc.code})
+            return None
+        ctx.event("shard_reused",{"bytes":sum(row["bytes"] for row in rows)})
+        return rows
+    return get
+
+
 def sdf_receipt(ctx,d,rows=None):
     from components import current_pubchem_sdf as sdf
     import current_sdf_reader as reader
     info=safe(d/"snapshot.json",file=True)
     snap=read_object(info,64*1024**2)
     entries=snap["entries"]
-    if snap["snapshot_id"]!=d.name or sdf._identity(entries)!=d.name:
+    if (not entries or snap["snapshot_id"]!=d.name or sdf._identity(entries)!=d.name or
+            any(not re.fullmatch(sdf.NAME,e["name"]) or not re.fullmatch("[a-f0-9]{32}",e["md5"])
+                for e in entries)):
         raise Fault("source_invalid")
     files={info:ctx.store.hash(info,ctx.cancel)}
+    layout=safe(d/"inherited.json")
+    md5={e["name"].removesuffix(".sdf.gz"):e["md5"] for e in entries}
     if rows is None:
+        origins=read_object(layout,8*1024**2) if layout.is_file() else {}
+        if set(origins)-set(md5):
+            raise Fault("source_invalid")
         rows=[]
         for i,entry in enumerate(entries):
             ctx.report("核对本机 PubChem 分片",done=i,total=len(entries),unit="files")
-            if not re.fullmatch(sdf.NAME,entry["name"]):
-                raise Fault("source_invalid")
-            proof=read_object(d/"receipts"/(entry["name"]+".json"))
-            if proof["snapshot_id"]!=d.name:
-                raise Fault("source_changed")
-            paths=sdf._paths(d,entry["name"])
-            for k in sdf.TYPES:
-                verify(ctx,paths[k],proof[k]["sha256"],proof[k]["bytes"])
-            rows.extend(sdf._rows(d,entry,proof,paths))
-    # Require all projections and raw locators, disjoint CID ranges and the
-    # exact original snapshot. The temporary legacy pointer is never active.
-    with tempfile.TemporaryDirectory(dir=ctx.store.home) as temp:
-        count=reader.activate(Path(temp),d.parent.parent,rows)
+            stem=entry["name"].removesuffix(".sdf.gz")
+            origin=member(ctx.root,origins[stem]) if stem in origins else d
+            rows.extend(shard_rows(ctx,origin,entry))
     bands={}
+    found={}
+    physical={}
     for row in rows:
-        files[Path(row["path"])]=row["sha256"]
-        if row["kind"]=="raw":
-            stem=row["name"].removesuffix(".sdf.gz")
+        p=safe(row["path"],file=True)
+        stem=row["name"].removesuffix(".sdf.gz")
+        kind=row["kind"]
+        source=p.parent.parent
+        if (kind not in reader.TYPES or stem not in md5 or not reader.STEM.fullmatch(stem)
+                or row["status"]!="verified" or p!=reader.member(source,stem,kind)
+                or source.parent.name!="current-pubchem-sdf" or source.name!=row["snapshot_id"]
+                or p.stat().st_size!=row["bytes"] or physical.setdefault(stem,source)!=source):
+            raise Fault("source_invalid")
+        bucket=found.setdefault(stem,set())
+        if kind in bucket:
+            raise Fault("source_invalid")
+        bucket.add(kind)
+        files[p]=row["sha256"]
+        if kind=="raw":
             bands[stem]=int(row["records"])
-    return generation(ctx,"pubchem",files,folder=relative(ctx.root,d),bands=bands,
-                      count=sum(bands.values()),label=f"PubChem · {count:,} 个 SDF 分片")
+            proof=source/"receipts"/(row["name"]+".json")
+            files[proof]=ctx.store.hash(proof,ctx.cancel)
+    reader.validate_coverage(snap,d.name,found)
+    origins={stem:relative(ctx.root,path) for stem,path in physical.items() if path!=d}
+    if origins:
+        if not layout.exists():
+            atomic(layout,pack(origins).encode())
+        elif read_object(layout,8*1024**2)!=origins:
+            raise Fault("source_changed","分片复用记录发生变化。")
+        files[layout]=ctx.store.hash(layout,ctx.cancel)
+    return generation(ctx,"pubchem",files,folder=relative(ctx.root,d),bands=bands,md5=md5,origins=origins,
+                      count=sum(bands.values()),label=f"PubChem · {len(bands):,} 个 SDF 分片"+
+                      (f" · 复用 {len(origins):,} 个" if origins else ""))
 
 
 def local_eco_plan(ctx):
@@ -222,7 +296,7 @@ def frozen_source(ctx,kind):
         elif kind=="pubchem":
             # The legacy builder publishes a file only after its own full
             # readback. Reuse those digests, avoid reading all terabytes twice.
-            rows=sdf.run(target,ctx.cancel,ctx.emit,snapshot=plan,fetch=pubchem_fetch)
+            rows=sdf.run(target,ctx.cancel,ctx.emit,snapshot=plan,fetch=pubchem_fetch,reuse=reusable_shards(ctx))
             return sdf_receipt(ctx,final,rows)
     return index_receipt(ctx,final,kind)
 
