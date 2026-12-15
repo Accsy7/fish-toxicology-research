@@ -114,8 +114,8 @@ def launch(exe=APP,*,tray=False):
         denied(host,"/api/configure",dict(header,Origin="https://example.invalid"))
         denied(host,"/api/configure",dict(header,Host="localhost"))
         denied(host,"/api/portable-launch/shutdown",header)
-        def api(path,**fields):
-            return json.loads(request(host,"/api/"+path,header,json.dumps(fields).encode()))
+        def api(endpoint,**fields):
+            return json.loads(request(host,"/api/"+endpoint,header,json.dumps(fields).encode()))
         yield host,api
     finally:
         if proc.poll() is None:

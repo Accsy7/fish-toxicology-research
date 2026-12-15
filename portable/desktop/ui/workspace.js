@@ -485,7 +485,7 @@ async function workspaceAction(a,id,b){
     w.restore={path,sha256,token:plan.token};
     show("核对恢复范围",`<div data-workspace-confirm><p>${nfmt(plan.files)} 个文件　·　原件 ${bytes(plan.total)}　·　可用 ${bytes(state.space.free)}</p>
       <ul class="picker restore-versions">${plan.sources.map(c=>`<li><span>${esc(labels[c.component]||c.component)}　·　${nfmt(c.count)} 份
-        <small>当前 ${revisionText(c.current)}　归档 ${revisionText(c.incoming)}</small></span>${badge(c.active?"切换并保留旧版":"新增版本",c.active?"amber":"green")}</li>`).join("")}</ul>
+        <small>当前 ${revisionText(c.current)}　归档 ${revisionText(c.incoming)}</small></span>${badge(c.current===c.incoming?"同版另存":c.active?"切换并保留旧版":"新增版本",c.current===c.incoming?"":c.active?"amber":"green")}</li>`).join("")}</ul>
       ${plan.retained.length?`<p>以下资料保持不变　${esc(plan.retained.map(k=>labels[k]||k).join("、"))}</p>`:""}
       <p class="path">将另存于 ${esc(current().location)}。预览只读清单，恢复时会核对完整摘要。路径变化可能生成新的版本号。</p></div>`,
       btn("close","取消")+btn("ws-restore-start","核对并恢复","primary"));return

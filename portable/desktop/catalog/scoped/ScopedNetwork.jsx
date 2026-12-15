@@ -95,7 +95,7 @@ function Filters({query,tables,onChange}){
    {query.single&&<p>当前仅显示这一条来源记录及其关联对象。</p>}
    {query.focus&&<p>对象标识　{query.focus.value}</p>}
    {applied.map(([k,v])=><p key={k}>{captions[k]||k}　{(Array.isArray(v)?v:[v]).map(x=>k==="domains"?titles[x]||x:k==="support"?x==="all"?"全部非预测资料":names[x]||x:x).join("、")}</p>)}
-   {query.filters?.map((f,i)=><p key={i}>{f.field} {f.op} {f.value}</p>)}
+   {query.filters?.map((f,i)=><p key={i}>{describeQuery({filters:[f]})}</p>)}
   </details>
  </form>
 }
@@ -112,11 +112,12 @@ export function ScopedNetwork({initialQuery,tables,components,software,onOpen,re
  const requestKey=JSON.stringify(query),request=useCollection(query,tables,read),data=request.data;
  const sourceRevision=components.find(c=>c.key===table?.component)?.revision;
  const summary=describeQuery(query);
+ const [showScope,setShowScope]=useState(false);
  const drawerRef=useRef(null),lastFocus=useRef(false);
  const scopeTitle=titles[table?.domain||table?.name]||(table?.title||"资料")+"关系";
  function change(value){onQuery(value);setQuery(value);}
  const [mode,setMode]=useState('overview'),[expanded,setExpanded]=useState(new Set()),[selected,setSelected]=useState(null),[drawer,setDrawer]=useState(()=>window.innerWidth>760),[tool,setTool]=useState('filters'),[edge,setEdge]=useState(null),[hiddenTypes,setHiddenTypes]=useState([]),[checked,setChecked]=useState([]),[selectionSearch,setSelectionSearch]=useState(''),[displayLimit,setDisplayLimit]=useState(''),[draftLimit,setDraftLimit]=useState('');
- useEffect(()=>{setSelected(null);setEdge(null);setExpanded(new Set());setChecked([]);},[requestKey]);
+ useEffect(()=>{setSelected(null);setEdge(null);setExpanded(new Set());setChecked([]);setShowScope(false);},[requestKey]);
  const filtered=useMemo(()=>{
   if(!hiddenTypes.length&&!checked.length)return {nodes:data.nodes,edges:data.edges};
   const hidden=new Set(hiddenTypes),picked=new Set(checked);
@@ -176,7 +177,17 @@ export function ScopedNetwork({initialQuery,tables,components,software,onOpen,re
  return <section className={'scoped-network sn-workbench sn-live-network'+(drawer?' is-drawer-open':'')} data-network-stream-phase={request.phase} data-network-complete={request.complete}>
   <div className="sn-canvas-area">
    <div className="sn-workbench-heading"><div><h2>{scopeTitle}</h2>
-    <p className="sn-query-context" title={summary}>当前{query.single?"记录":query.focus?"对象":"筛选"}范围{example?" · 示例":""} · {sourceRevision?.slice(0,8)}{summary?" · "+summary:""}</p>
+    <p className="sn-query-context">
+      <button type="button" className="sn-context-toggle" title="查看范围与来源版本" aria-expanded={showScope}
+        aria-controls="scope-versions" onClick={()=>setShowScope(v=>!v)}
+        onKeyDown={e=>{if(e.key==="Escape")setShowScope(false)}}>
+        当前{query.single?"记录":query.focus?"对象":"筛选"}范围{example?" · 示例":""} · {sourceRevision?.slice(0,8)}{summary?" · "+summary:""}
+      </button>
+    </p>
+    <div id="scope-versions" role="region" aria-label="范围与来源版本" hidden={!showScope} tabIndex={0}
+      onKeyDown={e=>{if(e.key==="Escape"){setShowScope(false);e.currentTarget.previousElementSibling.firstElementChild.focus()}}}>
+      <strong>{table?.title||table?.name}</strong>　{summary||"未设置其他条件"}<br/>版本　{sourceRevision}
+    </div>
     <p role="status">{status} · {number(request.loaded)} 条记录</p></div>
     <div className="sn-read-actions">
      {request.loading?<button className="ws-link" onClick={request.cancel}>取消读取</button>:

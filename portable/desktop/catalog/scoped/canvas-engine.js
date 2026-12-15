@@ -174,10 +174,18 @@ function drawLabels(ctx){
    if(!large&&!major(n)&&records.nodes.length>85&&!isFocus)continue;
    if(!positions[n.id])continue;
    const p=screenPoint(positions[n.id]);if(p.x<0||p.y<0||p.x>w||p.y>h)continue;
-   const s=labelSize(ctx,fullLabel(n),isFocus?600:400),r=nodeRadius(n)*scale+5;
+   // On a short canvas keep the names of the surrounding objects visible.
+   // The selected observation retains its measurement and stable source ID.
+   const shortLeaf=layoutStyle==="observation"&&compact&&h<245&&n.kind!=="observation";
+   const text=shortLeaf?fullLabel(n).split("\n")[0]:fullLabel(n);
+   const s=labelSize(ctx,text,isFocus?600:400),r=nodeRadius(n)*scale+5;
    const x=Math.max(4,Math.min(p.x-s.w/2,w-s.w-4));
    const choices=[{x,y:p.y+r},{x,y:p.y-r-s.h},{x:p.x+r,y:p.y-s.h/2},{x:p.x-r-s.w,y:p.y-s.h/2}];
    if(layoutStyle==="observation"&&p.y<h*.42)[choices[0],choices[1]]=[choices[1],choices[0]];
+   if(shortLeaf){
+     const edgeX=p.x<w/2?Math.min(x,8):Math.max(x,w-s.w-8);
+     choices.splice(1,0,{x:edgeX,y:choices[0].y});
+   }
    let box=choices.map(c=>({...c,w:s.w,h:s.h})).find(c=>reserve(c,n.id===selected||n.id===hovered));
    if(box)labelPlacements.push({...box,...s,weight:isFocus?600:400,color:'#2e5163',dim:!!selected&&!isFocus});
   }

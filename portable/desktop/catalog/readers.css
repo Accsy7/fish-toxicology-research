@@ -313,3 +313,16 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
  .reader-root .workspace.workspace-search-frame .live-sortable-table[aria-label="chemicals"]:has(th:nth-child(3):last-child) th:nth-child(3){width:94px}
  .reader-root .workspace.workspace-search-frame .live-table-scroll button.ws-name{min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal}
 }
+.reader-root .workspace .sn-query-context .sn-context-toggle{
+  display:block;max-width:100%;font:inherit;line-height:inherit;color:inherit;border:0;padding:0 16px 0 0;position:relative;
+  background:none;box-shadow:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;cursor:pointer
+}
+.reader-root .workspace .sn-query-context .sn-context-toggle::after{content:"⌄";position:absolute;right:0;top:0}
+.reader-root .workspace .sn-query-context .sn-context-toggle[aria-expanded=true]::after{transform:rotate(180deg)}
+.reader-root .workspace .sn-context-toggle:is(:hover,:focus-visible){color:#00698c;text-decoration:underline;text-underline-offset:3px}
+.reader-root .workspace #scope-versions{padding:6px 0;overflow:auto;max-height:8em;overflow-wrap:anywhere;font-size:13px;color:#395464;line-height:1.65}
+.reader-root .workspace .sn-live-network .sn-workbench-heading>div:first-child{min-width:0}
+@media(max-width:760px){
+ .reader-root .workspace .sn-live-network .sn-workbench-heading{gap:4px;padding-right:0}
+ .reader-root .workspace .sn-live-network .sn-query-context{max-width:100%}
+}

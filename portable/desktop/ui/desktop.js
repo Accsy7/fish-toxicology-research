@@ -85,7 +85,20 @@ async function api(action,data={},file=false){
   if(!res.ok)throw (await res.json()).error;
   return file?res.blob():res.json();
 }
+let dialogOpener=null;
+function originalFocus(){
+  const el=document.activeElement;
+  return el?.shadowRoot?.activeElement||el;
+}
+modal.addEventListener("close",()=>{
+  if(modal.open)return;
+  const el=dialogOpener;
+  dialogOpener=null;
+  if(el?.isConnected&&(!document.activeElement||document.activeElement===document.body))
+    el.focus({preventScroll:true});
+});
 function show(title,body,actions="",wide=false){
+  if(!modal.open)dialogOpener=originalFocus();
   modal.className=wide?"wide":"";
   modal.innerHTML=`<div class="d-head"><h2 id="modal-title">${esc(title)}</h2><button type="button" class="quiet icon" data-act="close" aria-label="关闭">${icon("close")}</button></div>
     <div class="d-body">${body}<div id="issue"></div></div>${actions?`<div class="d-foot">${actions}</div>`:""}`;
@@ -318,7 +331,7 @@ function tasks(){
   const other=state.libraries.filter(r=>elsewhere[r.id]).map(r=>`<div class="notice">
     ${icon("tasks")}<span>还有 ${nfmt(elsewhere[r.id])} 项任务在其他资料库执行或排队<br>${esc(r.location)}</span>
     ${btn("select-tasks","查看任务","link",r.id)}</div>`).join("");
-  return `${section("任务进度",`共 ${nfmt(total)} 项。${legacy?`另有 ${nfmt(legacy)} 项旧版历史记录。`:""}中断后可手动继续。`,btn("summary","保存诊断摘要","secondary","","download"))}
+  return `${section("任务进度",`共 ${nfmt(total)} 项。${legacy?`另有 ${nfmt(legacy)} 项旧版历史记录。`:""}中断后可手动继续。`,btn("summary","预览诊断摘要","secondary","","read"))}
     ${other}
     ${items.length?items.map(taskRow).join(""):empty("tasks","当前没有任务","接入资料或核验组件后，可在此查看进度和处理方法。")}
     ${paginator(offset,25,offset+items.length<total,"page",total)}`
@@ -422,12 +435,13 @@ function settings(){
       ${row("并行下载上限","连接数会随网络情况调整。新任务使用新设置。",['<select id="connections" aria-label="并行下载上限">'+limit+'</select>'])}
       ${row("校验缓存",`已登记 ${nfmt(state.cache)} 项文件摘要。清空后，下次使用会重新核对。`,[btn("cache","清空缓存","secondary")])}
       ${current()?row(sample()?"示例资料":"当前资料库",current().location,[btn("open","打开目录","link","library")]):""}
-      ${row("管理记录",state.home+"　退出软件后可从开始菜单恢复管理记录。",[btn("open","打开目录","link","home"),btn("backup","备份记录","secondary","","db")])}
+      ${row("管理记录",state.home+"　保存设置与任务历史，备份记录不含资料原件。",[btn("open","打开目录","link","home"),btn("backup","备份记录","secondary","","db")])}
+      ${current()&&!sample()?row("资料备份","完整 ZIP 可在新库恢复当前启用的原件与索引。建议选择独立磁盘。",[btn("ws-restore-library","从备份恢复","link"),state.versions.some(v=>v.active)?btn("ws-download","备份当前库","secondary","zip"):""]):""}
     </ul></section>
     ${copyRows()}
     <section class="panel"><div class="group"><h2>诊断与维护</h2></div><ul class="list">
-      ${row("本机诊断","摘要仅包含版本、任务类型、用时和错误代码等。程序不会自动发送。",[btn("open","日志目录","link","logs"),btn("summary","保存摘要","secondary")])}
-      ${row("卸载桌面版","开始菜单或本版安装目录的 Uninstall.exe 仅移除桌面程序。资料、设置和任务记录保留。旧便携版请用随交付提供的旧版卸载工具。",[btn("open","打开安装目录","secondary","app")])}
+      ${row("本机诊断","可先查看版本、任务类型、用时和错误代码。程序不会自动发送。",[btn("open","日志目录","link","logs"),btn("summary","预览摘要","secondary")])}
+      ${row("桌面程序",state.installation,[btn("removal-info","卸载说明","link"),btn("open","打开安装目录","secondary","app")])}
       ${row("使用说明","了解资料接入、程序退出和换机注意事项。",[btn("help","查看说明","secondary")])}
     </ul></section>`
 }
@@ -731,10 +745,26 @@ async function action(b){
   }
   if(a==="cache"){show("清空校验缓存","<p>将移除已保存的文件摘要缓存和查询缓存。断点、资料文件、版本和任务记录都会保留。</p>",btn("close","取消")+btn("confirm-cache","清空缓存","primary"));return}
   if(a==="confirm-cache"){const r=await api("cache",{confirmed:true});modal.close();message(`已清空 ${r.removed} 项校验缓存。`);refresh();return}
+  if(a==="removal-info"){
+    show("程序与个人资料",`<h3>卸载桌面版 · ${esc(state.version)}</h3>
+      <p>退出软件后，在开始菜单选择本版卸载项，或运行以下文件。</p>
+      <p class="path">${esc(state.installation)}\\Uninstall.exe</p>
+      <h3>核对并移除旧便携版</h3><p>使用交付目录的「旧版卸载」工具，选择旧程序目录。部分早期版本还需匹配的原 ZIP。</p>
+      <p class="dialog-data-note">两种方式都保留资料库、个人文档、设置、下载断点和导出文件。</p>`,
+      btn("open","打开安装目录","secondary","app")+btn("close","关闭","primary"));return
+  }
   if(a==="summary"){
-    const s=await api("summary");
-    file(new Blob([JSON.stringify(s,null,2)],{type:"application/json"}),"FishToxicology-report.json");
-    message("摘要已交给浏览器保存，未自动发送。");return
+    const data=await api("summary");
+    const problems=data.tasks.filter(t=>t.error);
+    show("预览诊断摘要",`<p>${esc(data.version)}　·　最近 ${nfmt(data.tasks.length)} 项任务　·　${nfmt(problems.length)} 项有错误记录</p>
+      <p>下方是将保存的全部内容。仅保存到本机，不会自动发送。</p>
+      <pre class="diagnostic-text" tabindex="0" aria-label="诊断摘要文件内容">${esc(JSON.stringify(data,null,2))}</pre>`,
+      btn("close","取消")+btn("save-summary","保存到本机","primary","","download"));return
+  }
+  if(a==="save-summary"){
+    const contents=$(".diagnostic-text",modal).textContent;
+    file(new Blob([contents],{type:"application/json"}),"FishToxicology-report.json");
+    modal.close();message("摘要已交给浏览器保存，未自动发送。");return
   }
   if(a==="open-backup"){await api("open",{kind:"completed-backup",job:id});return}
   if(a==="open"){await api("open",{kind:id});return}
@@ -748,11 +778,12 @@ async function action(b){
   }
 }
 document.addEventListener("click",async e=>{
-  const b=e.target.closest("button[data-act]");if(!b||b.disabled)return;
-  b.disabled=true;
+  const b=e.target.closest("button[data-act]");
+  if(!b||b.disabled||b.getAttribute("aria-busy")==="true")return;
+  // Leave the invoking button focusable so a native dialog can return keyboard focus.
   b.setAttribute("aria-busy","true");
   try{await action(b)}catch(error){failure(error)}
-  finally{b.disabled=false;b.removeAttribute("aria-busy")}
+  finally{b.removeAttribute("aria-busy")}
 });
 document.addEventListener("submit",async e=>{
   e.preventDefault();

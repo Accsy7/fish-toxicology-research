@@ -266,6 +266,7 @@ export function Comparison({ctx,picked,facets,close}){
        if(signal.aborted)return;
        try{
         const page=await ctx.read("profile",{table:item.table,key:item.key,limit:50,offset:existing?.observations.length||0,criteria:evidenceFilters(facets)},signal);
+        if(page.more&&!page.observations.length)throw new Error("这一页没有返回记录，请重试未读资料。");
         count+=page.observations.length;
         existing={...page,observations:[...(existing?.observations||[]),...page.observations]};
         pages.set(item.id,existing);
@@ -285,7 +286,8 @@ export function Comparison({ctx,picked,facets,close}){
    return p?p.observations.map(o=>({...o,substance:rowName(p.record),substance_key:p.key,identity_table:item.table,observation_table:p.source,original:o})):[]
  });
  const more=pages.size<picked.length||[...pages.values()].some(p=>p.more);
- const complete=!busy&&!more&&!errors.size;
+ const unlinked=[...pages.values()].filter(p=>!p.source).length;
+ const complete=!busy&&!more&&!errors.size&&!unlinked;
  const [rowOffset,paginate]=useState(0);
  const groups=[["all","全部类型"],["experiment","实验结果"],["inferred","推定注释"],["pending","待核对记录"],["predictions","模型预测"],["other","其他或未标注"]];
  const coverage=tab==="coverage",type=tab==="predictions"?"predictions":group;
@@ -297,7 +299,9 @@ export function Comparison({ctx,picked,facets,close}){
  const shown=rows.slice(rowOffset,rowOffset+50);
  const download=()=>{
    const tables=[...new Set([...picked.map(i=>i.table),...[...pages.values()].map(p=>p.source)].filter(Boolean))];
-   const query={tables,criteria:evidenceFilters(facets),selection_size:picked.length,loaded:pages.size,group:coverage?"coverage":type};
+   const query={tables,criteria:evidenceFilters(facets),selection_size:picked.length,loaded:pages.size,
+     source_records:all.length,exported_rows:rows.length,pending_or_failed:picked.length-[...pages.values()].filter(p=>!p.more).length,
+     unlinked,group:coverage?"coverage":type};
    const records=coverage?rows:rows.map(({original,...row})=>({...row,support_label:support(original),review_label:review(original),observation_json:JSON.stringify(original)}));
    csv(ctx,coverage?"selected-substances-summary.csv":"selected-"+type+".csv",records,coverage?"comparison_summary":"comparison_records",query,complete)
  };
@@ -312,6 +316,7 @@ export function Comparison({ctx,picked,facets,close}){
     </div>
    </div>
    {[...errors.entries()].map(([key,value])=><p key={key} role="alert">{picked.find(p=>p.id===key)?.name} · {value}</p>)}
+   {unlinked>0&&<p role="status">{unlinked} 种物质缺少可关联的记录来源。详见资料概览。</p>}
    {!busy&&more&&<button className="ws-link" onClick={()=>retry(x=>x+1)}>{errors.size?"重试未读资料":"继续读取结果"}</button>}
    <div className="ws-subtabs">{[["conditions","记录与条件"],["coverage","资料概览"],["predictions","已保存预测"]].map(([v,t])=>
      <button key={v} aria-pressed={tab===v} onClick={()=>{tabTo(v);paginate(0)}}>{t}</button>)}

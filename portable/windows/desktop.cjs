@@ -169,9 +169,14 @@ async function main(){
     assert((await issue.innerText()).includes("检查同义词原件格式"));
     assert((await issue.innerText()).includes("hash_mismatch"));
     await screenshot("import-error");
-    const [privateReport]=await Promise.all([page.waitForEvent("download"),click("summary")]);
+    await click("summary");
+    const previewJSON=await page.locator(".diagnostic-text").textContent();
+    assert(!/虚构同义词|资料库接收区|[a-z]:\\/i.test(previewJSON));
+    await screenshot("diagnostic-preview");
+    const [privateReport]=await Promise.all([page.waitForEvent("download"),click("save-summary")]);
     const reportText=fs.readFileSync(await privateReport.path(),"utf8");
     assert(!/虚构同义词|资料库接收区|[a-z]:\\/i.test(reportText));
+    assert.equal(reportText,previewJSON);
     assert.equal(JSON.parse(reportText).tasks[0].error,"hash_mismatch");
     const fixed=path.join(location,"合成替代原件.gz");
     fs.writeFileSync(fixed,gzipSync("682\tExampleName\n"));
@@ -339,8 +344,25 @@ async function main(){
     await records.first().filter({hasText:"示例物质 A"}).waitFor();
     await search.locator('input[aria-label="Select 示例物质 A"]').check();
     await search.locator('input[aria-label="Select 示例物质 B"]').check();
+    // Exercise a real partial comparison. Only the second synthetic profile fails, once.
+    let profileRequests=0;
+    await page.route(base+"/api/profile",async route=>{
+      if(++profileRequests===1)return route.continue();
+      await route.fulfill({status:503,json:{error:{code:"busy",title:"此项读取暂不可用",action:"请稍后重试。"}}});
+    },{times:2});
     await researchButton("Compare · 比较所选物质").click();
     const dialog=search.getByRole("dialog");
+    await dialog.getByText(/仅含已读部分/).waitFor();
+    const partialCount=await dialog.locator("tbody tr").count();
+    assert(partialCount>0&&partialCount<14);
+    const partialCSV=await readComparison("导出已读 "+partialCount+" 条记录");
+    assert(partialCSV.includes('"false"')&&partialCSV.includes('""pending_or_failed"":1'));
+    await screenshot("catalog-partial",false);
+    await researchButton("资料概览").click();
+    assert((await dialog.locator("tbody").innerText()).includes("读取失败"));
+    assert((await readComparison("导出概览")).includes("读取失败"));
+    await researchButton("记录与条件").click();
+    await researchButton("重试未读资料").click();
     await dialog.getByText(/条符合当前条件的结果/).waitFor();
     assert.equal(await dialog.locator("tbody tr").count(),14);
     await screenshot("catalog-comparison",false);
@@ -735,6 +757,10 @@ async function main(){
     await resizeGraph(390,840,true);
     await scopeButton("展开右侧工具栏").waitFor();
     await screenshot("network-scope-mobile",false);
+    await scopeCanvas.locator(".sn-context-toggle").press("Enter");
+    assert((await scopeCanvas.locator("#scope-versions:visible").innerText()).includes("EX-001"));
+    await scopeCanvas.locator(".sn-context-toggle").press("Escape");
+    assert.equal(await scopeCanvas.locator("#scope-versions:visible").count(),0);
     await scopeButton("展开右侧工具栏").click();
     await scopeTab("范围与筛选").focus();
     await page.keyboard.press("ArrowRight");
@@ -749,7 +775,7 @@ async function main(){
     await page.waitForFunction(()=>{
       const host=document.querySelector(".scoped-host").shadowRoot.querySelector(".graph-workspace");
       const data=JSON.parse(host.dataset.networkMetrics||"{}");
-      return data.fit_count>0&&!data.view_transition?.active&&data.labels_drawn>0&&data.layout_style==="observation"
+      return data.fit_count>0&&!data.view_transition?.active&&data.labels_drawn===5&&data.layout_style==="observation"
     });
     await screenshot("network-scope-mobile-tools",false);
     await scopeTab("节点与连线").focus();
@@ -1076,7 +1102,13 @@ async function main(){
     await click("ws-current-files");await page.locator(".inventory-table tbody tr").first().waitFor();
     await click("goto","settings");
     console.log("PASS: independent copy management and retained source bindings");
-    const [report]=await Promise.all([page.waitForEvent("download"),click("summary")]);
+    await click("removal-info");
+    assert((await page.locator("dialog .path").innerText()).endsWith("\\Uninstall.exe"));
+    await screenshot("removal-info");
+    await page.keyboard.press("Escape");
+    assert(await page.locator('[data-act="removal-info"]').evaluate(el=>el===document.activeElement));
+    await click("summary");
+    const [report]=await Promise.all([page.waitForEvent("download"),click("save-summary")]);
     const body=fs.readFileSync(await report.path(),"utf8");
     assert.equal(JSON.parse(body).example,true);
     assert(!/资料库接收区|Norfloxacin|Oryzias|[a-z]:\\/i.test(body));
@@ -1154,7 +1186,7 @@ async function main(){
     console.log("PASS: original header and download layout, aligned components, stale and cross-library exports cleared, space estimate and navigation");
     assert.deepEqual(errors,[]);
     // Only the first deliberate attempt to attach a non-library should fail.
-    assert.deepEqual(failures,[["/api/connect",409]]);
+    assert.deepEqual(failures,[["/api/connect",409],["/api/profile",503]]);
     console.log("PASS: installed Chrome UI on loopback, mobile and desktop layouts, query, exports, diagnostics");
   }catch(e){
     await screenshot("failure");

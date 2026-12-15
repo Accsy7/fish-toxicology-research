@@ -619,7 +619,7 @@ class LibraryService:
         key=self.store.selected()
         result=dict(version=VERSION,library=key,libraries=self.store.libraries(),
                     jobs=self.store.jobs(key,offset),versions=self.store.versions(key) if key else [],
-                    home=str(self.home),connections=self.connections(),cache=self.store.count_cache(),
+                    home=str(self.home),installation=str(APP_ROOT),connections=self.connections(),cache=self.store.count_cache(),
                     unavailable=LIMITATIONS,health=self.failure,space=None,online=False,documents=[])
         if key:
             if history is not None:

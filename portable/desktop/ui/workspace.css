@@ -513,3 +513,8 @@ dialog.global-search[open]{display:flex;flex-direction:column}
   .export-plan .export-name>span{gap:4px}
   .restore-versions li{flex-wrap:wrap}
 }
+.picker li>.badge{flex:none}
+.export-plan .range-fields+p,.export-plan .export-name+p{margin-top:15px}
+.export-plan .range-fields label input{margin-bottom:0}
+.diagnostic-text{white-space:pre-wrap;overflow-wrap:anywhere;max-height:40vh;overflow:auto;padding:12px;background:#f4f8fa;font:13px/1.6 Consolas,monospace}
+.dialog-data-note{font-size:13px;color:var(--quiet)}
