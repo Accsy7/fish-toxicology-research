@@ -41,7 +41,7 @@ const dataViews={library:["Downloads","整库下载"],coverage:["Coverage","收�
 const views={...topViews,...dataViews,...searchViews,tasks:["Tasks","任务记录"],inventory:["Files","本地文件"]};
 const labels={personal:"个人文档",supplement:"其他来源",base:"基础库",names:"PubChem 同义词",documents:"个人文献",pubchem:"PubChem 分子结构",
   bioassay:"PubChem BioAssay",ecotox:"EPA ECOTOX",pathways:"Reactome 与 GOA",archive:"独立归档文件"};
-const jobs={...labels,export_library:"导出资料",personal_import:"导入个人文档",personal_restore:"恢复文档备份",personal_index:"解析已有文献",ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
+const jobs={...labels,export_library:"导出资料",personal_import:"导入个人文档",personal_embed:"建立语义索引",personal_restore:"恢复文档备份",personal_index:"解析已有文献",ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
   rollback:"切换数据版本",verify:"重新核验版本",example:"建立示例库"};
 const states={queued:"排队中",running:"执行中",cancelling:"正在停止",complete:"已完成",cancelled:"已停止",
   failed:"失败",blocked:"需要处理",interrupted:"已中断"};
@@ -579,10 +579,6 @@ async function action(b){
   }
 
   if(a==="docs"){go("papers");return}
-  if(a==="legacy-list"){
-    show("已核对的个人资料",`<p>这里只提供已核验 PDF 的副本。HTML 和 XML 保留原格式。</p><ul class="picker">${state.documents.map(d=>`<li><span>${esc(d.name)}</span>${d.kind==="pdf"?btn("pdf","保存 PDF","secondary",d.id,"download"):badge(d.kind.toUpperCase())}</li>`).join("")}</ul>`,btn("close","关闭"),true);return
-  }
-  if(a==="pdf"){file(await api("document",{id},true),"document-"+id+".pdf");return}
   if(a==="look"){
     if(selectedKind!==id)queryResult=null;
     selectedKind=id;go("queries");return;

@@ -161,7 +161,7 @@ class Context:
         return dict(message=f"{text}，核对 {n:,} 项。"),[change]
 
     def save_hint(self,component):
-        if self.library["mode"]=="example" or component in ("base","documents"):
+        if self.library["mode"]=="example" or component in ("base","documents","personal"):
             return
         current=self.store.current(self.key,component)
         if not current:
@@ -262,6 +262,13 @@ class Context:
                         raise Fault("source_invalid")
                     return sources.index_receipt(self,d,component)
                 examine(component,legacy)
+        personal=self.store.current(self.key,"personal")
+        if personal:
+            def personal_check():
+                assets.recheck(self,"personal",personal["revision"],personal["receipt"],force=False)
+                return dict(component="personal",revision=personal["revision"],receipt=personal["receipt"],
+                            expected=personal["id"])
+            examine("personal",personal_check)
         def archive_hint():
             path=self.hint("archive")
             if not path:
@@ -289,6 +296,12 @@ class Context:
             return dict(message="示例库可用，仅供熟悉操作。"),assets.example(self)
         if self.library["mode"]=="example":
             raise Fault("no_library","请先创建或选择正式资料库。")
+        if self.kind=="personal_embed":
+            from semantic_v2 import build
+            return build(self)
+        if self.kind in ("personal_index","personal_restore","personal_import"):
+            from documents_v2 import build
+            return build(self)
         if self.kind in ("names_local","names_online"):
             change=assets.names(self,self.kind=="names_online")
         elif self.kind=="base":
@@ -466,11 +479,23 @@ class LibraryService:
                 record["mode"]=="example" and kind not in ("example","verify","rollback","audit","export_library")):
             raise Fault("invalid_request","示例与个人资料必须分开管理。")
         fields={"export_library":{"token","scope","format","query","tables"},
+                "personal_import":{"paths"},"personal_restore":{"path"},"personal_index":{"generation"},
+                "personal_embed":{"generation","port","model","local_consent"},
                 "ecotox_local":{"path","sha256"},"names_local":{"path"},"verify":{"generation","expected"},"rollback":{"generation","expected"},
                 "archive":{"urls","sha256"}}
         if not isinstance(args,dict) or set(args)!=fields.get(kind,set()):
             raise Fault("invalid_request")
-        if kind in ("names_local","ecotox_local"):
+        if kind=="personal_import":
+            from documents_v2 import FORMATS
+            paths=args["paths"]
+            if not isinstance(paths,list) or not 1<=len(paths)<=64 or not all(isinstance(p,str) for p in paths):
+                raise Fault("invalid_request","请选择 1 至 64 份文档。")
+            for p in paths:
+                if safe(p,file=True).suffix.lower().lstrip(".") not in FORMATS:
+                    raise Fault("document","不支持此文档格式。")
+        if kind in ("personal_embed","personal_index") and not args.get("generation"):
+            raise Fault("version_conflict")
+        if kind in ("names_local","ecotox_local","personal_restore"):
             safe(args["path"],file=True)
         if kind=="export_library":
             from catalogue_v2 import stamp
@@ -510,6 +535,9 @@ class LibraryService:
                 root=scoped(self,item)
                 disk=shutil.disk_usage(root)
                 result.update(online=True,space=dict(free=disk.free,total=disk.total))
+                personal=self.store.current(key,"personal")
+                if personal:
+                    result["semantic"]=personal["receipt"].get("semantic")
                 doc=self.store.current(key,"documents")
                 if doc:
                     result["documents"]=[{k:v for k,v in d.items() if k in ("id","kind","name")}

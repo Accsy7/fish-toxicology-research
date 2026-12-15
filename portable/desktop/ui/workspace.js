@@ -392,8 +392,3 @@ document.addEventListener("submit",async e=>{
     if(f.id==="jump-form")await runInventory({...work.fileQuery,offset:(Number($("#jump-page").value)-1)*work.files.limit})
   }catch(err){failure(err)}
 });
-
-function showPapers(panel){
-  panel.innerHTML=state.documents.length?section("个人文献","已核对原件与摘要。",btn("legacy-list","查看原件","secondary","","book")):
-    empty("book","当前没有个人文献","请先在资料库接入原件。");
-}

@@ -11,6 +11,8 @@ import zipfile
 
 # title, action, whether an unassisted network retry is appropriate
 MESSAGES = {
+    "document": ("无法处理个人文档", "请核对原件类型、大小和完整性，或重新选择有效备份。已有资料会保留。", False),
+    "model": ("本机语义检索不可用", "核对本机模型服务和索引。关键词检索仍可用。", False),
     "permission": ("没有读取或写入权限", "确认该文件夹可用，或改选本人可写的本机目录。", False),
     "network_access": ("来源拒绝访问", "确认该版本允许下载。有获准原件时请使用本地导入。", False),
     "not_found": ("来源已移除该版本", "核对发布清单。换版前先保留现有文件。", False),

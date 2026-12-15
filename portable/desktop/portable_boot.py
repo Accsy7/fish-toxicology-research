@@ -28,6 +28,7 @@ STATIC={"/":("index.html","text/html; charset=utf-8"),
         "/workspace.css":("workspace.css","text/css; charset=utf-8"),
         "/workspace.js":("workspace.js","text/javascript; charset=utf-8"),
         "/atlas.js":("atlas.js","text/javascript; charset=utf-8"),
+        "/papers.js":("papers.js","text/javascript; charset=utf-8"),
         "/network.js":("network.js","text/javascript; charset=utf-8"),
         "/desktop.js":("desktop.js","text/javascript; charset=utf-8"),
         "/medaka-filled.png":("medaka-filled.png","image/png")}
@@ -37,7 +38,7 @@ PICKER=threading.Lock()
 
 
 def pick(kind):
-    if kind not in ("folder","names","ecotox") or os.name!="nt":
+    if kind not in ("folder","names","ecotox","papers","restore") or os.name!="nt":
         raise Fault("unsupported")
     if not PICKER.acquire(blocking=False):
         raise Fault("busy","已有文件选择窗口。")
@@ -151,6 +152,14 @@ def api(s,action,data):
         result=metadata(snap,args)
         snap.ensure()
         return result
+    if action in ("papers","reader","original"):
+        from documents_v2 import search,read
+        args=data.get("args")
+        if not isinstance(args,dict) or not args.get("generation"):
+            raise Fault("invalid_request")
+        if action=="papers":
+            return search(app,key,args)
+        return read(app,key,args,original=action=="original")
     if action=="query":
         return s.queries.query(key,data["args"])
     if action=="acceptance":

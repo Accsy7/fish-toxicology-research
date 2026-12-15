@@ -1,0 +1,141 @@
+"""Only synthetic materials, only on the hosted QA volume."""
+from io import BytesIO
+import hashlib
+import json
+import os
+from pathlib import Path
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+import zipfile
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(ROOT/"desktop"),str(ROOT/"app")]
+from catalogue_v2 import Snapshot
+from diagnostics import Fault
+from documents_v2 import BACKUP,LEGACY_BACKUP,archive_sources,read,search,segments
+from library_v2 import LibraryService
+from store_v2 import uid
+
+
+class Documents(unittest.TestCase):
+    def setUp(self):
+        tmp=tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP"))
+        self.addCleanup(tmp.cleanup)
+        self.folder=Path(tmp.name)
+        self.app=LibraryService(self.folder/"state")
+        self.addCleanup(self.app.close)
+        self.key=self.app.connect("new",str(self.folder))["library"]
+
+    def job(self,kind,**args):
+        key=self.app.enqueue(self.key,kind,args,uid())
+        end=time.monotonic()+45
+        while time.monotonic()<end:
+            j=self.app.store.get("job",key)
+            if j["status"]=="complete":
+                return json.loads(j["receipt"])
+            if j["status"] not in ("queued","running"):
+                self.fail(j)
+            time.sleep(.03)
+        self.fail("task timeout")
+
+    def test_documents_and_restore(self):
+        a=self.folder/"示例资料.md"
+        b=self.folder/"fixture.csv"
+        a.write_text("first\n第二行 synthetic token\n<script>literal text</script>\n",encoding="utf8")
+        b.write_bytes(b'field,value\n"comma,value",2\n')
+        result=self.job("personal_import",paths=[str(a),str(b)])
+        self.assertEqual(result["added"],2)
+        cur=self.app.store.current(self.key,"personal")
+        self.assertEqual(self.job("personal_import",paths=[str(a)])["duplicates"],1)
+        data=search(self.app,self.key,dict(generation=cur["id"],term="SYNTHETIC"))
+        row=data["rows"][0]
+        self.assertEqual(row["location"],"第 2 行")
+        query=dict(id=row["document_id"],generation=cur["id"])
+        self.assertEqual(read(self.app,self.key,query,original=True)[0],a.read_bytes())
+        self.assertEqual(len(read(self.app,self.key,query)["rows"]),3)
+        snap=Snapshot(self.app,self.key)
+        saved=self.job("export_library",format="documents",scope="all",query={},tables=[],token=snap.token)
+        path=snap.root/".fish-v2"/"exports"/saved["file"]
+        self.assertEqual(len(list(archive_sources(path,lambda:None))),2)
+        second=self.folder/"next"
+        second.mkdir()
+        self.key=self.app.connect("new",str(second))["library"]
+        self.assertEqual(self.job("personal_restore",path=str(path))["added"],2)
+        current=self.app.store.current(self.key,"personal")
+        self.assertEqual(read(self.app,self.key,dict(query,generation=current["id"]),original=True)[0],a.read_bytes())
+        self.assertNotIn("示例资料",json.dumps(self.app.summary(),ensure_ascii=False))
+        a.write_bytes(b"more")
+        self.job("personal_import",paths=[str(a)])
+        with self.assertRaises(Fault):
+            read(self.app,self.key,dict(query,generation=current["id"]))
+        latest=self.app.store.current(self.key,"personal")
+        self.assertEqual(latest["receipt"]["count"],3)
+        self.job("rollback",generation=current["id"],expected=latest["id"])
+        self.assertEqual(self.app.store.current(self.key,"personal")["receipt"]["count"],2)
+
+    def test_legacy_projection_and_integrity(self):
+        raw=b"public mock"
+        sha=hashlib.sha256(raw).hexdigest()
+        meta=dict(schema=LEGACY_BACKUP,documents={"sha256:"+sha:dict(store="safe",metadata=dict(
+            label="fixture.txt",original="raw.txt",source_bytes=len(raw),source_sha256=sha))},
+            files=[dict(path="safe/raw.txt",bytes=len(raw),sha256=sha)])
+        for i,content in enumerate((raw,b"public nope")):
+            path=self.folder/f"test{i}.zip"
+            with zipfile.ZipFile(path,"w") as z:
+                z.writestr("workspace-manifest.json",json.dumps(meta))
+                z.writestr("safe/raw.txt",content)
+            if i:
+                with self.assertRaises(Fault):
+                    list(archive_sources(path,lambda:None))
+            else:
+                self.assertEqual(list(archive_sources(path,lambda:None))[0][2],raw)
+        with zipfile.ZipFile(self.folder/"extra.zip","w") as z:
+            z.writestr("workspace-manifest.json",json.dumps(meta))
+            z.writestr("../unwanted",b"no")
+        with self.assertRaises(Fault):
+            list(archive_sources(self.folder/"extra.zip",lambda:None))
+
+    def test_extraction(self):
+        from openpyxl import Workbook
+        from pypdf import PdfWriter
+        book=Workbook()
+        sheet=book.active
+        sheet.title="原文"
+        sheet.append(["heading",123,"=B1+2"])
+        data=BytesIO()
+        book.save(data)
+        line=next(segments(data.getvalue(),"xlsx",lambda:None))
+        self.assertEqual(line[1],"原文 · 第 1 行")
+        self.assertIn("C1 =B1+2",line[2])
+        self.assertIn("未保存",line[2])
+        pdf=PdfWriter()
+        pdf.add_blank_page(width=220,height=240)
+        pdfdata=BytesIO()
+        pdf.write(pdfdata)
+        self.assertEqual(list(segments(pdfdata.getvalue(),"pdf",lambda:None)),[])
+        self.assertIn("B",next(segments(b"A\tB","tsv",lambda:None))[2])
+        self.assertEqual(next(segments(b"<script>ignore</script><p>OK</p>","html",lambda:None))[2],"OK")
+
+    def test_local_semantic_index(self):
+        src=self.folder/"private.txt"
+        src.write_bytes(b"Other\nMatch")
+        self.job("personal_import",paths=[str(src)])
+        params=dict(port=8778,model="fixture",local_consent=True)
+        def fake(port,model,terms):
+            return [[1.,0.] if term=="Match" else [0.,1.] for term in terms]
+        with patch("semantic_v2.embeddings",side_effect=fake):
+            generation=self.app.store.current(self.key,"personal")["id"]
+            self.job("personal_embed",**params,generation=generation)
+            cur=self.app.store.current(self.key,"personal")
+            args=dict(params,term="Match",semantic=True,generation=cur["id"])
+            hit=search(self.app,self.key,args)["rows"][0]
+            self.assertEqual(hit["ordinal"],2)
+            self.assertEqual(hit["similarity"],1)
+            with self.assertRaises(Fault):
+                search(self.app,self.key,dict(args,local_consent=False))
+            with self.assertRaises(Fault):
+                search(self.app,self.key,dict(args,model="changed"))
+        self.assertEqual({t["name"] for t in Snapshot(self.app,self.key).info()["tables"]},{"documents","passages"})

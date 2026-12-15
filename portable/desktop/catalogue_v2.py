@@ -188,6 +188,8 @@ class Snapshot:
                     tables=db.execute("PRAGMA table_list").fetchall()
                     for item in sorted(tables,key=lambda r:r["name"]):
                         name=item["name"]
+                        if component=="personal" and name.startswith("_personal_"):
+                            continue
                         if item["schema"]!="main" or item["type"]!="table" or name.startswith("sqlite_"):
                             continue
                         cols=db.execute("PRAGMA table_info("+ident(name)+")").fetchall()

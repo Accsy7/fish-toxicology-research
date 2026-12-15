@@ -15,9 +15,9 @@ from diagnostics import Fault, classify
 
 VERSION = "2.0.0-rc.3"
 SCHEMA = 2
-KINDS = {"export_library","audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
+KINDS = {"personal_import","personal_index","personal_restore","personal_embed","export_library","audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
 STATES = ("queued","running","cancelling","cancelled","complete","interrupted","failed","blocked")
-COMPONENTS = ("base","names","documents","pubchem","bioassay","ecotox","pathways","archive")
+COMPONENTS = ("base","personal","names","documents","pubchem","bioassay","ecotox","pathways","archive")
 DDL = """
 BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS library(
