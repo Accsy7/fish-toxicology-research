@@ -32,7 +32,29 @@ internal static class BuildIcon {
             }
         }
     }
+    static void WizardMark(string folder,string source) {
+        using(var fish=Image.FromFile(source))
+        using(var panel=new Bitmap(492,942,PixelFormat.Format24bppRgb))
+        using(var g=Graphics.FromImage(panel)){
+            g.Clear(Color.FromArgb(37,49,59));
+            g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+            int height=(int)Math.Round(fish.Height*348.0/fish.Width);
+            g.DrawImage(fish,new Rectangle(72,(panel.Height-height)/2,348,height));
+            using(var rule=new SolidBrush(Color.FromArgb(0,145,188)))
+                g.FillRectangle(rule,0,panel.Height-8,panel.Width,8);
+            panel.Save(Path.Combine(folder,"setup-side.bmp"),ImageFormat.Bmp);
+        }
+        using(var bytes=new MemoryStream(Raster(164)))
+        using(var mark=Image.FromStream(bytes))
+        using(var small=new Bitmap(220,220,PixelFormat.Format24bppRgb))
+        using(var g=Graphics.FromImage(small)){
+            g.Clear(Color.White);
+            g.DrawImage(mark,new Rectangle(28,28,164,164));
+            small.Save(Path.Combine(folder,"setup-mark.bmp"),ImageFormat.Bmp);
+        }
+    }
     static void Main(string[] args) {
+        if(args.Length==3)WizardMark(args[1],args[2]);
         int[] sizes={16,20,24,32,40,48,64,128,256};
         var frames=new List<byte[]>();
         using(var outFile=new BinaryWriter(new FileStream(args[0],FileMode.CreateNew,FileAccess.Write))){

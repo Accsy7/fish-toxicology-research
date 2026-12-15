@@ -212,7 +212,7 @@ def compile_windows(work,dest):
     builder=work/"BuildIcon.exe"
     icon=dest/"software/app/FishToxicology.ico"
     run([COMPILER,"/nologo","/target:exe","/reference:System.Drawing.dll","/out:"+str(builder),HERE/"BuildIcon.cs"])
-    run([builder,icon])
+    run([builder,icon,work,SOURCE/"desktop/ui/medaka-filled.png"])
     info=work/"Product.cs"
     info.write_text('using System.Reflection; [assembly: AssemblyProduct("FishToxicology")] '
                     '[assembly: AssemblyFileVersion("'+FILE_VERSION+'")] '
@@ -264,7 +264,7 @@ def package(work,platform_only=False):
     recipe.write_text((HERE/"setup.iss").read_text("utf8"),"utf-8-sig")
     compiler=Path(os.environ["ProgramFiles(x86)"])/"Inno Setup 6/ISCC.exe"
     run([compiler,"/Qp","/DBuildVersion="+VERSION,"/DFileVersion="+FILE_VERSION,"/DBuildRoot="+str(dest),
-         "/DBuildOutput="+str(output),recipe])
+         "/DBuildOutput="+str(output),"/DBuildArt="+str(work),recipe])
     setup=next(output.glob("*.exe"))
     print("DESKTOP INSTALLER",setup.name,setup.stat().st_size,sha(setup))
 

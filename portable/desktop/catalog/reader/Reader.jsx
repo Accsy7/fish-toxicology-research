@@ -324,7 +324,7 @@ export function Comparison({ctx,picked,facets,close}){
      <div>{[...errors.entries()].map(([key,value])=><p key={key} role="alert">{picked.find(p=>p.id===key)?.name} · {value}</p>)}
       {unlinked>0&&<p role="status">{unlinked} 种物质缺少关联来源，详见资料概览。</p>}</div>
      {!busy&&more&&<button className="ws-link" onClick={()=>retry(x=>x+1)}>{errors.size?"重试未读资料":"继续读取结果"}</button>}
-   </div>
+   </div>}
    <div className="ws-subtabs">{[["conditions","记录与条件"],["coverage","资料概览"],["predictions","已保存预测"]].map(([v,t])=>
      <button key={v} aria-pressed={tab===v} onClick={()=>{tabTo(v);paginate(0)}}>{t}</button>)}
      {tab==="conditions"&&<select aria-label="比较资料类型" value={group} onChange={e=>{selectGroup(e.target.value);paginate(0)}}>
