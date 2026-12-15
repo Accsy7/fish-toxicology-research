@@ -235,7 +235,7 @@ async function main(){
     const settled=async p=>{
       await p.waitForFunction(()=>{
         const el=document.querySelector(".qa-state");
-        return el?.dataset.nodes>7700&&el?.dataset.edges>15000&&JSON.parse(el.dataset.labels).length>=2
+        return el?.dataset.nodes>7700&&el?.dataset.edges>15000&&JSON.parse(el.dataset.regions).length===3
           &&!document.querySelector(".fish-loader");
       });
       await p.locator(".canvas-toolbar img").first().evaluate(img=>img.decode());
@@ -252,6 +252,7 @@ async function main(){
     assert.equal(await graphics.locator(".module-compact button").count(),12);
     assert.equal(await page.locator(".data-page-heading:visible").count(),0);
     const graphInfo=await stats.evaluate(el=>({...el.dataset,engine:document.querySelector("#network-canvas").dataset.engine}));
+    assert.deepEqual(JSON.parse(graphInfo.regions).map(x=>x.id).sort(),["molecules","organisms","records"]);
     console.log("CATALOG_METRICS",JSON.stringify({nodes:+graphInfo.nodes,edges:+graphInfo.edges,drawn:+graphInfo.drawnEdges,
        frame:artboard,drawer:tools,engine:graphInfo.engine,layout_ms:Math.round(+graphInfo.layoutMs)}));
     await screenshot("network",false);
@@ -275,6 +276,7 @@ async function main(){
     await tool("搜索").click();
     await graphics.locator(".search-results .result").first().click();
     await page.waitForFunction(()=>document.querySelector(".qa-state")?.dataset.focusLevel==="1");
+    await page.waitForFunction(()=>JSON.parse(document.querySelector(".qa-state").dataset.labels).some(x=>x.id==="chemical:D01"));
     await tool("展开关系").click();
     await tool("聚焦关系").waitFor();
     await tool("固定位置").click();
