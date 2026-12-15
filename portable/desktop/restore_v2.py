@@ -174,4 +174,9 @@ def restore(ctx):
     if before!=identity(source) or stamp(ctx.service,ctx.key)[0]!=args["token"]:
         raise Fault("version_conflict")
     changes=[rebase(ctx,r,c,destinations) for c,r in doc["receipts"].items()]
-    return dict(message=f"核对并恢复 {len(changes)} 组资料，共 {len(destinations):,} 个文件。原有版本已保留。"),changes
+    # Save the baseline atomically with activation. A failed restore cannot
+    # supersede the previous baseline and receipts contain no file locations.
+    transfer=dict(session=ctx.service.session,sha256=sha,files=len(destinations),
+                  versions={c["component"]:c["revision"] for c in changes})
+    return dict(message=f"核对并恢复 {len(changes)} 组资料，共 {len(destinations):,} 个文件。原有版本已保留。",
+                transfer=transfer),changes

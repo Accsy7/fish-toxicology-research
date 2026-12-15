@@ -202,6 +202,9 @@ def receive(stage):
             token,counts=inventory(snap)
             assert token==os.environ["INVENTORY"]
             assert Queries(q.app).acceptance(q.key)["passed"]
+            staged=run("verify_library")["verification"]
+            assert staged["archive_sha256"]==expected and staged["archive_matches"]
+            assert not staged["restarted"] and not staged["verified_recovery"]
             # No access to the producer's profile. Move the received media out of
             # the way before a different process opens the restored profile.
             ARCHIVE.rename(TEMP/"detached-receiver-media.zip")
@@ -222,6 +225,12 @@ def receive(stage):
             assert digest(path)==actual
             verified+=path.stat().st_size
         assert i==int(os.environ["FILE_COUNT"])
+        proof=run("verify_library")["verification"]
+        assert proof["verified_recovery"] and proof["restarted"] and proof["archive_matches"],proof
+        assert proof["files"]==i and proof["bytes"]==verified and proof["archive_sha256"]==expected
+        assert all(c["ok"] for c in proof["checks"])
+        assert {c["kind"] for c in proof["checks"]}=={"species","names","sdf","pdf"}
+        save("verification",report=proof)
         snap.ensure()
         checks=q.reader.acceptance(q.key)
         assert checks["passed"] and not checks["example"]

@@ -27,6 +27,8 @@ concurrency:
 jobs:
   windows:
     name: Windows recovery and launcher
+    outputs:
+      removal: ${{ steps.legacy.outputs.digest }}
     runs-on: windows-2025
     timeout-minutes: 18
     env:
@@ -47,7 +49,12 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-FileHash "$env:RUNNER_TEMP\FishToxicology.exe" | Format-List
       - name: Compile and exercise the standalone removal tool
-        run: python -I -B -X utf8 portable/windows/check_removal.py
+        id: legacy
+        run: |
+          python -I -B -X utf8 portable/windows/check_removal.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $digest = (Get-FileHash "$env:RUNNER_TEMP\Uninstall.exe" -Algorithm SHA256).Hash.ToLowerInvariant()
+          "digest=$digest" >> $env:GITHUB_OUTPUT
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -335,3 +342,136 @@ jobs:
           path: ${{ runner.temp }}/qualification/*.json
           if-no-files-found: error
           retention-days: 30
+
+  provenance:
+    name: Attest and verify the exact Windows candidate
+    needs: [windows, toolkit, browser, desktop, sender, receiver]
+    if: >-
+      needs.sender.outputs.tier == 'full' &&
+      github.repository == 'Accsy7/fish-toxicology-research' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      (github.ref == 'refs/heads/fix/portable-v2' || github.ref == 'refs/heads/main')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      # No checkout, installation or execution of project code with the signing identity.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-installer
+          path: subjects
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: portable-removal-tool
+          path: subjects
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: qualification-*
+          path: evidence/records
+          merge-multiple: true
+      - name: Bind the two tested hashes to this run and its cross-host records
+        env:
+          SETUP: ${{ needs.desktop.outputs.setup }}
+          TOOL: ${{ needs.windows.outputs.removal }}
+          LIBRARY: ${{ needs.sender.outputs.library }}
+          SIZE: ${{ needs.sender.outputs.size }}
+          COUNT: ${{ needs.sender.outputs.count }}
+          INVENTORY: ${{ needs.sender.outputs.inventory }}
+        run: |
+          python3 -I -B - <<'PY'
+          import hashlib, json, os, pathlib, re
+          env = os.environ
+          folder = pathlib.Path('subjects')
+          records = pathlib.Path('evidence/records')
+          def require(ok):
+              if not ok:
+                  raise SystemExit("Candidate or qualification record mismatch")
+          def digest(path):
+              require(path.is_file() and not path.is_symlink())
+              with path.open('rb') as src:
+                  return hashlib.file_digest(src, 'sha256').hexdigest()
+          names = {'sender','interruption','transfer','restored','restart','verification'}
+          require(all(p.is_file() and p.suffix == '.json' and p.stat().st_size < 65536 for p in records.iterdir()))
+          data = {p.stem:json.loads(p.read_bytes()) for p in records.iterdir()}
+          require(names <= data.keys())
+          sent, received, transfer = data['sender'],data['restart'],data['transfer']
+          version = sent['version']
+          require(re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+(?:-rc[.][0-9]+)?', version))
+          for key in names:
+              r = data[key]
+              require(r['commit'] == env['GITHUB_SHA'] and r['run'] == env['GITHUB_RUN_ID'])
+              require(r['tier']=='full' and r['version']==version and r['synthetic'] is True)
+              require(r['private_library_accepted'] is False)
+          require(sent['sha256']==env['LIBRARY'] and sent['bytes']==transfer['library_bytes']==int(env['SIZE'])>2**31)
+          require(sent['files']==received['verified_files']==int(env['COUNT'])>=14760)
+          require(sent['inventory']==received['inventory']==env['INVENTORY'])
+          require(received['media_detached'] and data['restored']['wrong_digest_rejected'])
+          report = data['verification']['report']
+          require(report['verified_recovery'] and report['archive_sha256']==sent['sha256'])
+          require(report['files']==sent['files'] and report['bytes']==received['verified_bytes'])
+          require(transfer['damaged_block_refetched'] and transfer['verified_reuse_bytes']>0)
+          require(transfer['intact_extra_refetches']==transfer['completed_reopen_http_requests']==0)
+          binaries = {f'FishToxicology-Setup-{version}-x64.exe':env['SETUP'].lower(), 'Uninstall.exe':env['TOOL'].lower()}
+          require({p.name:digest(p) for p in folder.iterdir()}==binaries)
+          manifest = dict(schema=1,version=version,repository=env['GITHUB_REPOSITORY'],source=env['GITHUB_SHA'],
+                          ref=env['GITHUB_REF'],run=env['GITHUB_RUN_ID'],attempt=env['GITHUB_RUN_ATTEMPT'],
+                          workflow=env['GITHUB_WORKFLOW_REF'],sha256=binaries,windows_authenticode=False,
+                          qualification='hosted-synthetic',private_library_accepted=False,public_release=False,
+                          records={p.name:digest(p) for p in sorted(records.iterdir())})
+          (folder/'candidate.json').write_text(json.dumps(manifest,indent=2,sort_keys=True)+chr(10))
+          PY
+          (cd subjects && sha256sum *.exe candidate.json > SHA256SUMS.txt && sha256sum --check SHA256SUMS.txt)
+          cp subjects/{candidate.json,SHA256SUMS.txt} evidence/
+      - id: provenance
+        name: Issue GitHub build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: 'subjects/*'
+          create-storage-record: false
+      - name: Verify signed subjects offline and reject a one-byte change
+        env:
+          BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          ATTESTATION: ${{ steps.provenance.outputs.attestation-url }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" evidence/provenance.jsonl
+          printf '%s\n' "$ATTESTATION" > evidence/attestation-url.txt
+          gh attestation trusted-root > evidence/trusted-root.jsonl
+          verify=(--repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF"
+                  --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/portable.yml"
+                  --deny-self-hosted-runners --bundle evidence/provenance.jsonl
+                  --custom-trusted-root evidence/trusted-root.jsonl)
+          for f in subjects/*; do gh attestation verify "$f" "${verify[@]}"; done
+          cp subjects/Uninstall.exe "$RUNNER_TEMP/Uninstall.exe"
+          printf x >> "$RUNNER_TEMP/Uninstall.exe"
+          if gh attestation verify "$RUNNER_TEMP/Uninstall.exe" "${verify[@]}"; then
+            echo 'Modified subject unexpectedly verified' >&2
+            exit 1
+          fi
+          echo 'PASS: locally verified bundle rejected modified EXE'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Verify independently against GitHub by subject digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for f in subjects/*; do
+            for delay in 0 5 10 20 40 60; do
+              sleep "$delay"
+              if gh attestation verify "$f" --repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/portable.yml" --deny-self-hosted-runners; then
+                break
+              fi
+              if [[ $delay == 60 ]]; then exit 1; fi
+            done
+            echo "PASS: public provenance $f"
+          done

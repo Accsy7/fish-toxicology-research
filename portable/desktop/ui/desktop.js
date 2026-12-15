@@ -42,7 +42,7 @@ const dataViews={library:["Downloads","整库下载"],coverage:["Coverage","收�
 const views={...topViews,...dataViews,...searchViews,tasks:["Tasks","任务记录"],inventory:["Files","本地文件"]};
 const labels={...Object.fromEntries(Object.entries(extraSources).map(([k,v])=>["legacy-"+k,v])),personal:"个人文档",supplement:"其他来源",base:"基础库",names:"PubChem 同义词",documents:"个人文献",pubchem:"PubChem 分子结构",
   bioassay:"PubChem BioAssay",ecotox:"EPA ECOTOX",pathways:"Reactome 与 GOA",archive:"独立归档文件"};
-const jobs={...labels,catalog_zip:"导入 .21 换机清单",base_media:"恢复基础分发库",restore_library:"恢复整库归档",adopt_legacy:"接入旧版资料",export_library:"导出资料",personal_import:"导入个人文档",personal_embed:"建立语义索引",personal_restore:"恢复文档备份",personal_index:"解析已有文献",ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
+const jobs={...labels,verify_library:"核验当前库",catalog_zip:"导入 .21 换机清单",base_media:"恢复基础分发库",restore_library:"恢复整库归档",adopt_legacy:"接入旧版资料",export_library:"导出资料",personal_import:"导入个人文档",personal_embed:"建立语义索引",personal_restore:"恢复文档备份",personal_index:"解析已有文献",ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
   rollback:"切换数据版本",verify:"重新核验版本",example:"建立示例库"};
 const states={queued:"排队中",running:"执行中",cancelling:"正在停止",complete:"已完成",cancelled:"已停止",
   failed:"失败",blocked:"需要处理",interrupted:"已中断"};
@@ -287,6 +287,25 @@ function recoveryAction(j){
   const [action,title,target]=local[j.kind]||["goto","查看资料库","library"];
   return btn(action,title,"secondary",target)
 }
+let receiptDownload;
+function showReceipt(j){
+  const r=j?.receipt?.verification;
+  if(!r)throw new Error("请重新打开该任务的核验回执。");
+  receiptDownload=r;
+  const reading={species:"海水青鳉",names:"Norfloxacin · CID 4539",sdf:"CID 4539 结构",pdf:"文献 PDF"};
+  const names=keys=>keys.map(k=>esc(labels[k]||k)).join("、");
+  const gaps=r.components.filter(c=>c.missing||c.skipped);
+  show(r.verified_recovery?"恢复核验通过":"当前库核验回执",`
+    <p>${esc(new Date(r.utc).toLocaleString())}　·　${nfmt(r.components.length)} 个组件　·　${nfmt(r.files)} 份文件　·　${bytes(r.bytes)}</p>
+    ${r.notes.map(n=>`<p>${esc(n)}</p>`).join("")}
+    ${r.changed.length?`<p>已变化或未启用　${names(r.changed)}</p>`:""}
+    ${r.additional.length?`<p>另有启用　${names(r.additional)}</p>`:""}
+    ${gaps.map(c=>`<p>${names([c.component])}　缺 ${nfmt(c.missing)} 项，跳过 ${nfmt(c.skipped)} 项</p>`).join("")}
+    <ul class="checks">${r.checks.map(c=>`<li><b>${esc(reading[c.kind])}</b><span>${esc(c.ok?(c.formats?.join("、").toUpperCase()||"原件"):c.code)}</span>${badge(c.ok?"通过":"待处理",c.ok?"green":"amber")}</li>`).join("")}</ul>
+    ${r.archive_sha256?`<details><summary>上次恢复的备份摘要</summary><p class="path">SHA-256　${esc(r.archive_sha256)}</p></details>`:""}
+    <p class="hint">只覆盖核验时启用的资料。回执含文件数量、检查结果及备份摘要，不含文件名、路径或正文。</p>`,
+    btn("close","关闭","link")+btn("save-receipt","保存回执","primary"));
+}
 function taskRow(j){
   const p=j.progress??{},r=j.receipt??{},b=busy(j),ok=j.status==="complete";
   const percent=p.total&&p.done!=null?Math.min(100,100*p.done/p.total):null;
@@ -297,7 +316,7 @@ function taskRow(j){
       ${p.rate?`<span>${bytes(p.rate)}/s</span>`:""}${p.reused?`<span>复用 ${bytes(p.reused)}</span>`:""}
       ${p.connections?`<span>${esc(p.connections)} 个连接</span>`:""}${p.wait?`<span>等待 ${esc(p.wait)} 秒</span>`:""}</div>`;
   const retry=["cancelled","interrupted","failed","blocked"].includes(j.status);
-  const issues=ok&&["audit","adopt_legacy","catalog_zip"].includes(j.kind)&&(r.issues||r.checked?.some(c=>c.error||c.partial||c.pending));
+  const issues=ok&&["audit","adopt_legacy","catalog_zip","verify_library"].includes(j.kind)&&(r.issues||r.checked?.some(c=>c.error||c.partial||c.pending));
   const actionFor=c=>{
     if(c.error?.code!=="missing"||c.error.detail)return c.error?.action;
     const help={names:"可从资料库页导入原件或获取公开版。",documents:"请在整库下载中导入 .21 清单，确认原件位置后点「接入文献」。",ecotox:"可从资料库页获取，或导入获准的日期归档。"};
@@ -320,9 +339,9 @@ function taskRow(j){
     ${ok&&r.file&&j.kind==="export_library"?`<p class="path">${r.backup_folder?esc(r.backup_folder)+"<br>":""}${bytes(r.bytes)}　·　SHA-256　${esc(r.sha256)}</p>`:""}
     ${checks?`<ul class="checks">${checks}</ul>`:""}
     <div class="task-footer"><small>${esc(j.id.slice(0,8))} ${j.parent_id?" · 接续任务":""}</small>
-    ${actions(ok&&r.file&&j.kind==="export_library"?btn("ws-digest","复制摘要","link",j.id,"copy"):"",ok&&r.file&&j.kind==="export_library"?r.backup_folder?btn("open-backup","打开备份目录","secondary",j.id,"library"):btn("open","打开导出目录","secondary","exports","library"):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
+    ${actions(ok&&r.file&&j.kind==="export_library"?btn("ws-digest","复制摘要","link",j.id,"copy"):"",ok&&r.file&&j.kind==="export_library"?r.backup_folder?btn("open-backup","打开备份目录","secondary",j.id,"library"):btn("open","打开导出目录","secondary","exports","library"):"",ok&&r.verification?btn("receipt","核验回执","secondary",j.id):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
         b&&j.batch&&j.status!=="cancelling"?btn("ws-end-group","停止整批","link",j.batch):"",
-        issues&&!sample()?btn("goto","前往资料库","secondary","library"):"",
+        issues&&!sample()&&j.kind!=="verify_library"?btn("goto","前往资料库","secondary","library"):"",
         retry?recoveryAction(j):"")}</div>
     </article>`
 }
@@ -434,7 +453,7 @@ function settings(){
       ${row("个人文档","导入、阅读、检索和备份个人资料。",[btn("goto","文档管理","secondary","papers","book")])}
       ${row("并行下载上限","连接数会随网络情况调整。新任务使用新设置。",['<select id="connections" aria-label="并行下载上限">'+limit+'</select>'])}
       ${row("校验缓存",`已登记 ${nfmt(state.cache)} 项文件摘要。清空后，下次使用会重新核对。`,[btn("cache","清空缓存","secondary")])}
-      ${current()?row(sample()?"示例资料":"当前资料库",current().location,[btn("open","打开目录","link","library")]):""}
+      ${current()?row(sample()?"示例资料":"当前资料库",current().location,[btn("open","打开目录","link","library"),!sample()&&state.versions.some(v=>v.active)?btn("verify-library","核验当前库","secondary"):""]):""}
       ${row("管理记录",state.home+"　保存设置与任务历史，备份记录不含资料原件。",[btn("open","打开目录","link","home"),btn("backup","备份记录","secondary","","db")])}
       ${current()&&!sample()?row("资料备份","完整 ZIP 可在新库恢复当前启用的原件与索引。建议选择独立磁盘。",[btn("ws-restore-library","从备份恢复","link"),state.versions.some(v=>v.active)?btn("ws-download","备份当前库","secondary","zip"):""]):""}
     </ul></section>
@@ -750,9 +769,22 @@ async function action(b){
     const raw=await api(a,{args:{kind,term,limit,offset,generation},format:id},true);
     file(raw,(example?"示例-":"")+kind+"-"+version+"-"+(offset+1)+"."+(id||"sdf"));return;
   }
+  if(a==="verify-library"){
+    show("核验当前库",`<p>逐份读取启用文件，核对 SHA-256，再检查查询和导出。全程离线，可在任务页停止。</p><p>换机后请先完全退出程序再重新打开。核验会与上次恢复的备份范围比对。</p>`,
+      btn("close","取消","link")+btn("run-verification","开始核验","primary",state.library));return
+  }
+  if(a==="run-verification"){
+    if(state.library!==id||sample())throw new Error("资料库已切换，请重新选择。");
+    return task("verify_library")
+  }
+  if(a==="receipt")return showReceipt(state.jobs.items.find(j=>j.id===id));
+  if(a==="save-receipt"&&receiptDownload){
+    file(new Blob([JSON.stringify(receiptDownload,null,2)],{type:"application/json"}),`FishToxicology-核验-${receiptDownload.utc.slice(0,10)}.json`);
+    return
+  }
   if(a==="accept"){
     const r=await api("acceptance");
-    show(r.passed?"查询与导出回读通过":"查询与导出仍有缺项",`<p>${r.example?"当前为示例数据，仅用于体验。":"本次核对仅覆盖两项查询与对应导出。"}整库尚未验收。</p>
+    show(r.passed?"查询与导出回读通过":"查询与导出仍有缺项",`<p>${r.example?"当前为示例数据，仅用于体验。":"本次核对仅覆盖两项查询与对应导出。逐份核验请前往本机设置。"}</p>
       ${r.checks.map(c=>`<h3>${c.kind==="species"?"Oryzias melastigma":"Norfloxacin"}</h3>${c.ok?`<p>${icon("ok")} ${c.kind==="species"?"物种标识":"CID"} ${esc(c.identifier)}　${c.formats.join("、").toUpperCase()} 回读一致</p>`:detail(c.error)}`).join("")}`,
       btn("close","完成","primary"));return
   }

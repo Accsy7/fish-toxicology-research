@@ -315,6 +315,9 @@ class Context:
     def work(self):
         if self.kind in ("verify","rollback"):
             return self.verify_previous()
+        if self.kind=="verify_library":
+            from receiver_v2 import verify_library
+            return verify_library(self),[]
         if self.kind=="audit":
             return self.audit()
         if self.kind in PUBLIC and self.args.get("reuse_generation"):
@@ -374,6 +377,7 @@ class Context:
 
 class LibraryService:
     def __init__(self,home):
+        self.session=uid()
         self.home=safe(home)
         self.home.mkdir(parents=True,exist_ok=True)
         self.lock=lease(self.home/".service.lock")

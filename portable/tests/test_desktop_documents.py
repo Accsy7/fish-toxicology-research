@@ -41,6 +41,34 @@ class Documents(unittest.TestCase):
             time.sleep(.03)
         self.fail("task timeout")
 
+    def test_verification_reads_real_bytes_even_with_primed_cache(self):
+        note=self.folder/"not-in-receipt.txt"
+        note.write_bytes(b"confidential text")
+        self.job("personal_import",paths=[str(note)])
+        proof=self.job("verify_library")["verification"]
+        self.assertFalse(proof["verified_recovery"])
+        self.assertIsNone(proof["archive_sha256"])
+        self.assertFalse(proof["restarted"])
+        for secret in (note.name,str(self.folder),"confidential"):
+            self.assertNotIn(secret,json.dumps(proof))
+        snap=Snapshot(self.app,self.key)
+        rel=snap.pins["personal"].data["items"][0]["path"]
+        path=snap.path("personal",rel)
+        old=path.stat()
+        path.write_bytes(b"X"*old.st_size)
+        os.utime(path,ns=(old.st_atime_ns,old.st_mtime_ns))
+        key=self.app.enqueue(self.key,"verify_library",{},uid())
+        end=time.monotonic()+15
+        while time.monotonic()<end:
+            j=self.app.store.get("job",key)
+            if j["status"] not in ("running","queued"):
+                break
+            time.sleep(.03)
+        self.assertEqual(json.loads(j["error"])["code"],"hash_mismatch")
+        self.assertFalse(j["receipt"])
+        self.assertEqual(snap.ids,Snapshot(self.app,self.key).ids)
+        self.assertEqual(note.read_bytes(),b"confidential text")
+
     def test_documents_and_restore(self):
         a=self.folder/"示例资料.md"
         b=self.folder/"fixture.csv"
@@ -176,6 +204,12 @@ class Documents(unittest.TestCase):
             self.addCleanup(self.app.close)
             restored=Snapshot(self.app,self.key)
             self.assertEqual(restored.ids["names"],original.ids["names"])
+            proof=self.job("verify_library")["verification"]
+            self.assertEqual(proof["archive_sha256"],trusted)
+            self.assertTrue(proof["restarted"])
+            self.assertFalse(proof["archive_matches"])
+            self.assertEqual(proof["additional"],["names"])
+            self.assertFalse(proof["verified_recovery"])
             self.assertEqual(int(match_names(restored.pins["names"],"Retain",5,0)[0][0]["cid"]),9827)
             personal=restored.pins["personal"]
             query=dict(generation=personal.g["id"],id=personal.data["items"][0]["id"])
