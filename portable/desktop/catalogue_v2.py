@@ -422,17 +422,21 @@ class Snapshot:
         if limit is not None:
             query+=" LIMIT ? OFFSET ?"
             values.extend((limit,offset))
+        with self.sqlite_rows(handle,query,values) as rows:
+            yield rows
+
+    @contextmanager
+    def sqlite_rows(self,handle,query,values):
         with handle as db:
-            if engine=="sqlite":
-                stopped=[]
-                def check():
-                    try:
-                        self.cancel()
-                    except Fault as exc:
-                        stopped.append(exc)
-                        return 1
-                    return 0
-                db.set_progress_handler(check,20000)
+            stopped=[]
+            def check():
+                try:
+                    self.cancel()
+                except Fault as exc:
+                    stopped.append(exc)
+                    return 1
+                return 0
+            db.set_progress_handler(check,20000)
             try:
                 cursor=db.execute(query,values)
                 fields=[d[0] for d in cursor.description]

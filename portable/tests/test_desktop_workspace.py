@@ -69,6 +69,14 @@ class Workspace(unittest.TestCase):
         self.assertEqual(len(last["observations"]),2)
         self.assertFalse(last["more"])
         self.assertTrue(all(r["chemical_id"]=="D01" for r in first["observations"]+last["observations"]))
+        criteria=dict(filters=[dict(field="domain",op="eq",value="properties"),dict(field="value",op="ge",value="30")])
+        subset=profile(self.snap,dict(table=t,key="D01",criteria=criteria))
+        self.assertEqual([r["record_id"] for r in subset["observations"]],["EX-038"])
+        self.assertFalse(subset["more"])
+        self.assertEqual(subset["revision"],subset["source_revision"])
+        for bad in [None,dict(sql="1=1"),dict(filters=[dict(field="missing",op="eq",value="x")])]:
+            with self.assertRaises(Fault):
+                profile(self.snap,dict(table=t,key="D01",criteria=bad))
         self.assertFalse(profile(self.snap,dict(table=t,key="D07"))["observations"])
         with self.assertRaises(Fault):
             profile(self.snap,dict(table=t,key="D03' OR 1=1 --"))
@@ -271,6 +279,10 @@ class Workspace(unittest.TestCase):
                 self.assertEqual(len(snap.query(dict(table=ids["observations"],term="Z"))["rows"]),1)
                 p=profile(snap,dict(table=ids["chemicals"],key="test-key"))
                 self.assertEqual([r["record_id"] for r in p["observations"]],["R1"])
+                for domain,expected in [("toxicity",["R1"]),("environment",[])]:
+                    criteria=dict(filters=[dict(field="domain",op="eq",value=domain)])
+                    matched=profile(snap,dict(table=ids["chemicals"],key="test-key",criteria=criteria))
+                    self.assertEqual([r["record_id"] for r in matched["observations"]],expected)
                 g=network(snap,dict(table=ids["chemicals"]))
                 x=next(n for n in g["nodes"] if n["label"]=="CAS X")
                 more=network(snap,dict(table=ids["chemicals"],focus=x["focus"]))

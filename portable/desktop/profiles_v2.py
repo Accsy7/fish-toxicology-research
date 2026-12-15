@@ -4,7 +4,7 @@ import json
 import re
 import zlib
 
-from catalogue_v2 import ident, rdonly, request_int, request_text, unpack_record, MAX_RECORD
+from catalogue_v2 import rdonly, request_int, request_text, MAX_RECORD
 from diagnostics import Fault
 from queries_v2 import molecule, integer
 from store_v2 import pack
@@ -35,7 +35,7 @@ def exact(snap,t,column,key,limit,offset=0):
         return list(records)
 
 
-def observation_page(snap,t,identifiers,key,offset,limit):
+def observation_page(snap,t,identifiers,key,offset,limit,criteria):
     # Public reference data can use a separate observations database. A name or
     # bare number can be shared by unrelated records, so never join by either.
     obs=related(snap,t,"observations",["record_id"],False)
@@ -43,20 +43,31 @@ def observation_page(snap,t,identifiers,key,offset,limit):
         obs=related(snap,dict(component="base"),"observations",["record_id"],False)
     if not obs:
         return [],None,"未接入实验与性质表"
+    # Apply conditions to *all* matching records before pagination, including
+    # records in a separate observation file. Only validated table fields and
+    # bound values enter the query. Cancellation also interrupts the join.
+    if not isinstance(criteria,dict) or set(criteria)-{"filters","term"}:
+        raise Fault("invalid_request")
+    clause,values,_=snap.select(obs,criteria)
     if t["name"]=="chemicals" and obs["component"]==t["component"] and "chemical_id" in obs["columns"]:
-        return exact(snap,obs,"chemical_id",key,limit,offset),obs["id"],"按 chemical_id 关联"
-    index=related(snap,obs,"identifiers",["namespace","identifier","record_id"])
-    if not identifiers or not index:
-        return [],None,"缺少与原始记录对应的标识"
-    params=[json.dumps(list(identifiers)),limit,offset]
-    # Bounded, stable pages, including records reached by more than one alias.
-    query="""SELECT * FROM observations WHERE record_id IN (
-        SELECT i.record_id FROM json_each(?) AS p CROSS JOIN identifiers i
-        WHERE i.namespace=json_extract(p.value,'$[0]') AND i.identifier=json_extract(p.value,'$[1]')
-        ) ORDER BY record_id LIMIT ? OFFSET ?"""
-    with closing(rdonly(snap.path(obs["component"],obs["paths"][0]))) as db:
-        rows=[unpack_record(obs["columns"],r) for r in db.execute(query,params)]
-    return rows,obs["id"],"按同一来源标识关联，需核对盐型、混合物和制剂"
+        identity="chemical_id=?"
+        values.append(key)
+        link="按 chemical_id 关联"
+    else:
+        index=related(snap,obs,"identifiers",["namespace","identifier","record_id"])
+        if not identifiers or not index:
+            return [],None,"缺少与原始记录对应的标识"
+        identity="""record_id IN (
+            SELECT i.record_id FROM json_each(?) AS p CROSS JOIN identifiers i
+            WHERE i.namespace=json_extract(p.value,'$[0]') AND i.identifier=json_extract(p.value,'$[1]')
+            )"""
+        values.append(json.dumps(sorted(identifiers)))
+        link="按同一来源标识关联，需核对盐型、混合物和制剂"
+    query=("SELECT * FROM observations"+clause+(" AND " if clause else " WHERE ")+identity+
+           " ORDER BY record_id LIMIT ? OFFSET ?")
+    handle=closing(rdonly(snap.path(obs["component"],obs["paths"][0])))
+    with snap.sqlite_rows(handle,query,values+[limit,offset]) as records:
+        return list(records),obs["id"],link
 
 
 def profile(snap,params):
@@ -103,11 +114,13 @@ def profile(snap,params):
         if fields.get(field):
             ids.add((namespace,str(fields[field])))
     cids=sorted({v for ns,v in ids if ns=="PubChemCID" and re.fullmatch("[1-9][0-9]{0,11}",v)})
-    obs,source,link=observation_page(snap,t,ids,key,offset,limit+1)
+    obs,source,link=observation_page(snap,t,ids,key,offset,limit+1,params.get("criteria",{}))
     answer=dict(key=key,record=row,identifiers=sorted(ids),families=sorted(set(families)),
                 observations=obs[:limit],source=source,link=link,more=len(obs)>limit,offset=offset,limit=limit,
                 cid=cids[0] if len(cids)==1 and "pubchem" in snap.pins else None,
-                revision=snap.pins[t["component"]].g["revision"][:12],token=snap.token)
+                revision=snap.pins[t["component"]].g["revision"],
+                source_revision=snap.pins[snap.table(source)["component"]].g["revision"] if source else None,
+                token=snap.token)
     snap.ensure()
     if len(pack(answer).encode())>8*1024**2:
         raise Fault("invalid_request","记录较长，请通过原始资料表查看。")

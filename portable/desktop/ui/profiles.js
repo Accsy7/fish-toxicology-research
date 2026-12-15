@@ -117,9 +117,27 @@ function compareGroup(c){
 function compareCurrent(c){
   return c===work.compare&&modal.open&&!!$("#comparison-body")
 }
+function initialCriteria(){
+  const q=work.query,t=currentTable(q?.table);
+  const fromRecords=t?.name==="observations";
+  const table=work.cat.tables.find(t=>t.name==="observations"&&!t.derived&&t.component==="base");
+  const domain=fromRecords?t.domain:"",filters=fromRecords?[...(q.filters||[])]:[];
+  if(domain)filters.unshift({field:"domain",op:"eq",value:domain});
+  return {table,criteria:{term:fromRecords?q.term||"":"",filters}}
+}
+function compareFilters(c){
+  if(!c.table)return "";
+  const {term,filters}=c.criteria;
+  const count=filters.length+(term?1:0);
+  return `<details class="criteria-picker" name="compare-options"><summary>筛选实验与性质${count?" · "+count+" 项":""}</summary>
+    <div class="criteria-panel"><label>关键词<input type="search" id="cmp-term" maxlength="512" value="${esc(term)}" placeholder="名称、编号或来源"></label>
+      <div id="cmp-conditions">${filters.map(f=>conditionRow(c.table,f,"ws-cmp-remove")).join("")}</div>
+      <div>${actions(btn("ws-cmp-add","添加条件","secondary","","plus"),btn("ws-cmp-apply","应用筛选","primary"),btn("ws-cmp-reset","清除条件","link"))}
+        <small>应用到所有组，重新读取匹配记录。物质选择保留。</small></div></div></details>`
+}
 function openComparison(items){
   if(!items.length)return;
-  const c=work.compare={items,begin:0,size:4,loaded:new Map(),errors:new Map(),ticket:0,stopped:false};
+  const c=work.compare={...initialCriteria(),items,begin:0,size:4,loaded:new Map(),errors:new Map(),ticket:0,stopped:false};
   show(items.length===1?"Substance · 物质档案":"Compare substances · 比较物质",
     `<div data-workspace-confirm id="comparison-body"><div id="comparison-controls"></div>
      <div id="comparison-status" role="status"></div><div id="comparison-grid"></div></div>`,
@@ -138,9 +156,9 @@ function compareControls(c){
         (c.begin?btn("ws-cmp-page","上一组","secondary",c.begin-c.size):"")+
         (c.begin+c.size<n?btn("ws-cmp-page","下一组","secondary",c.begin+c.size):""))}
     </div>
-    ${n>1?`<details class="group-picker"><summary>选择比较对象</summary><div class="table-picker">
+    <div class="comparison-options">${n>1?`<details class="group-picker" name="compare-options"><summary>选择比较对象</summary><div class="table-picker">
       ${c.items.map((v,i)=>`<label><input type="checkbox" name="compare-group" value="${i}" ${selected.has(v.id)?"checked":""}><span>${esc(v.name)}<small>${esc(v.key)} · ${esc(currentTable(v.table).title)}</small></span></label>`).join("")}
-    </div>${btn("ws-cmp-chosen","比较当前勾选","secondary")}<small>　可自选 1 – 6 种</small></details>`:""}`;
+    </div>${btn("ws-cmp-chosen","比较当前勾选","secondary")}<small>　可自选 1 – 6 种</small></details>`:""}${compareFilters(c)}</div>`;
 }
 function lowFields(row){
   return Object.fromEntries(Object.entries(row||{}).map(([k,v])=>[k.toLowerCase(),v]))
@@ -150,9 +168,13 @@ const profileNames={toxicity:"毒性",properties:"理化性质",environment:"环
 function displayObservation(row){
   const property=row.property_name||row.endpoint||row.record_id;
   const number=row.value_text||row.value;
+  let exposure={};
+  if(row.exposure_conditions){
+    try{exposure=JSON.parse(row.exposure_conditions)||{}}catch{}
+  }
   const source=[row.provider||row.source_id,row.record_id].filter(Boolean).join(" · ");
-  const context=[row.species||(row.taxon_id!=null?"物种 "+row.taxon_id:""),row.medium,
-    row.temperature_c!=null?row.temperature_c+" °C":"",row.ph!=null?"pH "+row.ph:"",row.life_stage].filter(Boolean);
+  const context=[row.species||(row.taxon_id!=null?"物种 "+row.taxon_id:""),row.medium||exposure.medium,
+    row.temperature_c!=null?row.temperature_c+" °C":"",row.ph!=null?"pH "+row.ph:"",row.life_stage||exposure.life_stage].filter(Boolean);
   return `<details class="obs"><summary><span>${esc(profileNames[row.domain]||row.domain||"原始记录")} · ${esc(property)}</span>
     <b>${number!=null?esc((row.qualifier||"")+number+" "+(row.unit||"")):"—"}</b>
     <small>${esc([source,...context,profileNames[row.support_type]||row.support_type].filter(Boolean).join(" · "))}</small></summary>
@@ -173,7 +195,8 @@ function drawComparison(c){
   $("#comparison-status").innerHTML=`<span>本组已读取 <b>${n} / ${group.length}</b>　·　共 ${nfmt(c.loaded.size)} 种</span>
     <progress value="${n}" max="${group.length}"></progress>
     ${c.busy?btn("ws-cmp-stop","停止读取","link"):pending?btn("ws-cmp-resume",c.stopped?"继续读取":"重试失败项","link"):""}
-    <small>按来源并排展示，未换算单位。展开记录可查看原文和实验条件。</small>`;
+    ${btn("ws-cmp-focus",c.focus?"显示全部字段":"只看实验与性质","link")}
+    <small>保留来源单位。展开记录可查看原文和实验条件。</small>`;
   const header=group.map((v,i)=>{
     const d=lowFields(results[i]?.record);
     const name=d.preferred_name||d.name||d.name_zh||d.title||v.name;
@@ -194,17 +217,21 @@ function drawComparison(c){
   const evidence=group.map((v,i)=>{
     const p=results[i],err=c.errors.get(v.id);
     if(!p)return err?detail(err):c.stopped?'<div class="paused-note">已停止，尚未读取</div>':comparePlaceholder();
-    return `<div class="obs-set">${p.observations.map(displayObservation).join("")||'<small>未找到关联记录</small>'}
+    const empty=!p.source?p.link:c.criteria.term||c.criteria.filters.length?"没有符合筛选条件的关联记录":"未找到关联记录";
+    return `<div class="obs-set">${p.observations.map(displayObservation).join("")||"<small>"+esc(empty)+"</small>"}
       ${p.more?btn("ws-cmp-more","继续读取记录","link",i,"plus"):""}</div>`
   });
-  const info=results.map((p,i)=>p?`<small>${esc(p.link)}</small><details class="profile-raw"><summary>原始字段 · ${esc(p.revision)}</summary>${rowDetails(p.record)}</details>
+  const info=results.map((p,i)=>p?`<small>${esc(p.link)}</small><details class="profile-raw"><summary>原始字段 · ${esc(p.revision.slice(0,12))}</summary>${rowDetails(p.record)}</details>
     ${p.cid?btn("ws-cmp-sdf","结构原件 · CID "+p.cid,"link",i,"download"):""}`:"");
   const target=$("#comparison-grid"),scroll=target.scrollTop,x=target.scrollLeft;
-  const opened=[...target.querySelectorAll("td")].map(cell=>[...cell.querySelectorAll("details")].map(d=>d.open));
-  target.innerHTML=`<table><thead><tr><th>比较项目</th>${header}</tr></thead>
-    <tbody>${drawings}${values}${line("关联方式",info,true)}${line("实验与性质",evidence,true)}</tbody></table>`;
-  target.querySelectorAll("td").forEach((cell,i)=>cell.querySelectorAll("details").forEach((d,j)=>{d.open=!!opened[i]?.[j]}));
-  structures.forEach((v,i)=>{if(v)drawStructure($('[data-structure="'+i+'"]',target),v)});
+  const opened=new Set([...target.querySelectorAll("td details[open]")].map(d=>d.dataset.cell));
+  target.innerHTML=`<table data-columns="${group.length}"><thead><tr><th>比较项目</th>${header}</tr></thead>
+    <tbody>${c.focus?"":drawings+values+line("关联方式",info,true)}${line("实验与性质",evidence,true)}</tbody></table>`;
+  target.querySelectorAll("td").forEach(cell=>cell.querySelectorAll("details").forEach((d,j)=>{
+    d.dataset.cell=cell.parentElement.firstElementChild.textContent+"-"+cell.cellIndex+"-"+j;
+    d.open=opened.has(d.dataset.cell)
+  }));
+  if(!c.focus)structures.forEach((v,i)=>{if(v)drawStructure($('[data-structure="'+i+'"]',target),v)});
   target.scrollTop=scroll;target.scrollLeft=x
 }
 async function loadGroup(c){
@@ -217,7 +244,7 @@ async function loadGroup(c){
     if(c.loaded.has(v.id))continue;
     if(!compareCurrent(c)||ticket!==c.ticket)return;
     try{
-      const data=await readData(c,"profile",{token:work.cat.token,table:v.table,key:v.key});
+      const data=await readData(c,"profile",{token:work.cat.token,table:v.table,key:v.key,criteria:c.criteria});
       if(!compareCurrent(c)||ticket!==c.ticket)return;
       c.loaded.set(v.id,data)
     }catch(e){
@@ -229,24 +256,32 @@ async function loadGroup(c){
   c.busy=false;drawComparison(c)
 }
 function saveComparison(c){
-  const rows=[["library","table","source","revision","key","name","identifiers","families","link","record_json","observation_json","more"]];
+  const columns=["record_id","domain","property_name","endpoint","qualifier","value","value_text","unit","species","taxon_id",
+    "life_stage","medium","temperature_c","ph","exposure_conditions","support_type","provider","source_id","reference","asset_path","source_row"];
+  const rows=[["library","table","source","revision","key","name","identifiers","families","link","record_json",
+    "observation_source","observation_revision","criteria",...columns,"observation_json","more"]];
   for(const v of c.items){
     const p=c.loaded.get(v.id);
     if(!p)continue;
     const t=currentTable(v.table);
     const fields=lowFields(p.record);
     const header=[sample()?"example":"library",t.name,t.source,p.revision,p.key,fields.preferred_name||fields.name||fields.title||v.name,JSON.stringify(p.identifiers),
-      JSON.stringify(p.families),p.link,JSON.stringify(p.record)];
-    for(const r of p.observations.length?p.observations:[null])rows.push([...header,r?JSON.stringify(r):"",p.more?"yes":"no"])
+      JSON.stringify(p.families),p.link,JSON.stringify(p.record),
+      currentTable(p.source)?.source,p.source_revision,JSON.stringify(c.criteria)];
+    for(const r of p.observations.length?p.observations:[null]){
+      let extra={};
+      if(r?.exposure_conditions){try{extra=JSON.parse(r.exposure_conditions)||{}}catch{}}
+      rows.push([...header,...columns.map(k=>r?.[k]??extra[k]),r?JSON.stringify(r):"",p.more?"yes":"no"])
+    }
   }
   const cell=v=>{
     const s=String(v??"");
-    return '"'+(/^\s*[=+@-]|^[\t\r\n]/.test(s)?"'":"")+s.replaceAll('"','""')+'"'
+    return '"'+(typeof v!=="number"&&/^\s*[=+@-]|^[\t\r\n]/.test(s)?"'":"")+s.replaceAll('"','""')+'"'
   };
   file(new Blob(["\ufeff",rows.map(r=>r.map(cell).join(",")).join("\r\n"),"\r\n"],{type:"text/csv;charset=utf-8"}),
     (sample()?"示例-":"")+"comparison-"+c.loaded.size+".csv")
 }
-async function compareAction(a,id){
+async function compareAction(a,id,b){
   if(a==="clear"){work.chosen.clear();refreshSelection();return}
   if(a==="open")return openComparison([...work.chosen.values()]);
   if(a==="single")return openComparison([chemicalRow(currentTable(work.query.table),work.selectedRow)]);
@@ -262,6 +297,26 @@ async function compareAction(a,id){
   }
   const c=work.compare;
   if(!compareCurrent(c))return;
+  if(a==="focus"){
+    c.focus=!c.focus;
+    $("#comparison-grid").scrollTop=0;drawComparison(c);return
+  }
+  if(a==="remove"){b.closest(".condition").remove();return}
+  if(a==="add"){
+    const target=$("#cmp-conditions");
+    if(target.children.length>=12)throw new Error("最多可添加 12 项条件。");
+    const field=c.table.columns.includes("property_name")?"property_name":c.table.columns[0];
+    target.insertAdjacentHTML("beforeend",conditionRow(c.table,{field},"ws-cmp-remove"));
+    $("input",target.lastElementChild).focus();return
+  }
+  if(a==="apply"||a==="reset"){
+    const filters=a==="apply"?readConditions($("#cmp-conditions")):[];
+    if(filters.some(f=>f.op!=="empty"&&!f.value.trim()))throw new Error("请填写筛选值或移除空白条件。");
+    c.criteria={filters,term:a==="apply"?$("#cmp-term").value.trim():""};
+    c.loaded.clear();c.focus=true;
+    $("#issue").replaceChildren();$("#comparison-grid").replaceChildren();
+    compareControls(c);return loadGroup(c)
+  }
   if(a==="export")return saveComparison(c);
   if(a==="stop"){stopReading(c);c.stopped=true;c.busy=false;c.ticket++;drawComparison(c);return}
   if(a==="resume")return loadGroup(c);
@@ -271,7 +326,7 @@ async function compareAction(a,id){
       const blob=await api("sdf",{args:{generation:active("pubchem").id,term:previous.cid}},true);
       file(blob,"PubChem-"+previous.cid+".sdf");return
     }
-    const data=await api("profile",{args:{token:work.cat.token,table:v.table,key:v.key,offset:previous.observations.length,limit:24}});
+    const data=await api("profile",{args:{token:work.cat.token,table:v.table,key:v.key,criteria:c.criteria,offset:previous.observations.length,limit:24}});
     if(compareCurrent(c)&&previous===c.loaded.get(v.id)){
       c.loaded.set(v.id,{...data,observations:[...previous.observations,...data.observations]});
       drawComparison(c)

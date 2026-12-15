@@ -150,12 +150,12 @@ async function downloadScope(fmt,scope){
   args.token??=work.fileToken;
   await exportPlan(args);
 }
-function conditionRow(t,f={}){
+function conditionRow(t,f={},remove="ws-remove-condition"){
   const operators=[["contains","包含"],["eq","等于"],["prefix","开头为"],["ge","≥"],["le","≤"],["empty","为空"]];
   if(t.engine==="sqlite"&&t.columns.includes("exposure_conditions"))operators.push(["stage","生命阶段等于"]);
   return `<div class="condition"><select aria-label="字段" class="key">${options(t.columns.map(k=>[k,fieldName(k)+(k!==fieldName(k)?" · "+k:"")]),f.field)}</select>
     <select class="op" aria-label="条件">${options(operators,f.op)}</select><input aria-label="筛选值" type="text" maxlength="1024" value="${esc(f.value||"")}" placeholder="输入筛选值" ${f.op==="empty"?"disabled":""}>
-    <button type="button" class="quiet icon" data-act="ws-remove-condition" aria-label="移除条件">${icon("close")}</button></div>`
+    <button type="button" class="quiet icon" data-act="${remove}" aria-label="移除条件">${icon("close")}</button></div>`
 }
 function browserForm(t,q){
   return `${topics(t)}<form id="browse-form" class="query-tools">
@@ -167,10 +167,13 @@ function browserForm(t,q){
     <div class="source-note"><span>${esc(labels[t.component])}　/　${esc(t.source)}${t.parts>1?" 等 "+nfmt(t.parts)+" 个分片":""}　/　${esc(t.name)}${sample()?"　"+badge("示例","amber"):""}</span>${actions(btn("ws-scan","跨表检索","link","","queries"),btn("ws-fields","查看字段","link",t.id,"list"))}</div>
   </form>`
 }
+function readConditions(f){
+  return [...f.querySelectorAll(".condition")].map(r=>({field:$(".key",r).value,op:$(".op",r).value,value:$("input",r).value}))
+}
 function readBrowse(){
   const f=$("#browse-form");
   return {token:work.cat.token,table:$("#browse-table",f).value,term:$("#browse-term",f).value.trim(),limit:work.page,offset:0,
-    filters:[...f.querySelectorAll(".condition")].map(r=>({field:$(".key",r).value,op:$(".op",r).value,value:$("input",r).value}))}
+    filters:readConditions(f)}
 }
 async function showBrowse(panel,selected){
   const id=selected||work.query?.table||firstTable();
@@ -354,7 +357,7 @@ async function workspaceAction(a,id,b){
     staleBrowse();$("#browse-results").innerHTML='<p class="subtle">已停止读取。点击「查询」可重新开始。</p>';return
   }
   if(a==="topic"||a==="scan"||a.startsWith("scan-"))return scanAction(a,id);
-  if(a.startsWith("cmp-"))return compareAction(a.slice(4),id);
+  if(a.startsWith("cmp-"))return compareAction(a.slice(4),id,b);
   if(a.startsWith("graph-")||a==="quick-graph"||a==="browse-graph"||a==="record-graph")return graphAction(a,id,b);
   if(a==="zip-list"){
     show("从换机包导入清单",`<p>选择原版 .21 换机 ZIP，无需另行解压。将核对并保存 5 份清单，再检查此资料库中的现有文件。</p>
@@ -471,7 +474,7 @@ async function workspaceAction(a,id,b){
     if(state.library===lib){offset=0;go("tasks")}
     return
   }
-  if(a==="download")return downloadScope(id,work.scopes[id]);
+  if(a==="download")return downloadScope(id,$('[data-scope="'+id+'"]')?.value);
   if(a==="selection")return exportPlan(exportArgs(id,"selection",{},checked("tables")));
   if(a==="sqlite"){
     const db=work.databases,entry=db.items[Number(id)];

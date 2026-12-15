@@ -193,7 +193,7 @@ function library(){
   const buttons=!item?btn("attach","接入已有资料库","primary","","link")+btn("new","新建资料库","secondary","","plus"):
     !sampleReady?btn("goto",activeJob?"正在准备示例资料":"查看准备记录","secondary","tasks","tasks"):s?btn("look","查询示例","primary","species","queries")+btn("new","新建资料库","secondary","","plus"):
       btn("audit","检查已有资料","primary","","shield")+btn("ws-collect","检查并补齐","secondary","","download");
-  const meta=item?(count?btn("ws-download","SQLite only","link","sqlite3")+btn("ws-download","导出当前库","link","zip"):btn("goto","收录范围","link","coverage"))+btn("open","打开目录","link","library"):
+  const meta=item?(count?btn("ws-download","SQLite only","link","sqlite3")+btn("ws-download","导出当前库","link","zip"):btn("goto","收录范围","link","coverage"))+(!s?btn("ws-base-media","基础分发库","link"):"")+btn("open","打开目录","link","library"):
     btn("help","换机说明","link")+btn("example","打开示例库","link");
   return `<div class="data-main-formats">
     <section class="data-primary-format">
