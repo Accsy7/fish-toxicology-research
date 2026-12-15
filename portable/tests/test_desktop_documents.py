@@ -109,6 +109,75 @@ class Documents(unittest.TestCase):
         with self.assertRaises(Fault):
             plan(self.app,self.key,dict(path=str(restored.root/".fish-v2"/"exports"/selected["file"])))
 
+    def test_standalone_backup_partial_restore_and_restart(self):
+        import gzip
+        from exports_v2 import metadata
+        from restore_v2 import plan
+        from queries_v2 import match_names
+        note=self.folder/"原始笔记.md"
+        note.write_bytes(b"offline backup source")
+        self.job("personal_import",paths=[str(note)])
+        initial=Snapshot(self.app,self.key)
+        args=dict(format="zip",scope="all",query={},tables=[],token=initial.token)
+        backup=self.folder/"另存的备份"
+        backup.mkdir()
+        for unsafe in [self.folder/"missing",initial.root,self.app.home,self.app.store.home]:
+            with self.assertRaises(Fault):
+                metadata(initial,dict(args,query=dict(backup_folder=str(unsafe))))
+        args["query"]=dict(backup_folder=str(backup))
+        preview=metadata(initial,args)
+        self.assertEqual(Path(preview["output"]),backup)
+        args["query"]["filename"]=preview["suggested_filename"]
+        receipt=self.job("export_library",**args)
+        self.assertEqual(receipt["file"],preview["suggested_filename"])
+        archive=backup/receipt["file"]
+        trusted=hashlib.sha256(archive.read_bytes()).hexdigest()
+        self.assertEqual(trusted,receipt["sha256"])
+        self.assertNotIn(str(backup),json.dumps(self.app.summary(),ensure_ascii=False))
+        initial.root.rename(self.folder/"unplugged-source")
+        note.rename(self.folder/"unplugged-note")
+        target=self.folder/"new-target"
+        target.mkdir()
+        home=self.folder/"new-manager"
+        from contextlib import ExitStack
+        active=ExitStack()
+        self.addCleanup(active.close)
+        self.app=LibraryService(home)
+        active.callback(self.app.close)
+        self.key=self.app.connect("new",str(target))["library"]
+        names=self.folder/"index.gz"
+        names.write_bytes(gzip.compress(b"9827\tRetain\n"))
+        self.job("names_local",path=str(names))
+        original=Snapshot(self.app,self.key)
+        preview=plan(self.app,self.key,dict(path=str(archive)))
+        self.assertEqual(preview["retained"],["names"])
+        self.assertIsNone(preview["sources"][0]["current"])
+        self.assertEqual(preview["sources"][0]["incoming"],initial.pins["personal"].g["revision"])
+        bad=self.app.enqueue(self.key,"restore_library",dict(path=str(archive),sha256="f"*64,token=preview["token"]),uid())
+        end=time.monotonic()+15
+        while time.monotonic()<end:
+            job=self.app.store.get("job",bad)
+            if job["status"] not in ("running","queued"):
+                break
+            time.sleep(.03)
+        self.assertEqual(json.loads(job["error"])["code"],"hash_mismatch")
+        self.assertEqual(Snapshot(self.app,self.key).ids,original.ids)
+        self.assertFalse((original.root/".fish-v2"/"restored").exists())
+        self.job("restore_library",path=str(archive),sha256=trusted,token=preview["token"])
+        again=plan(self.app,self.key,dict(path=str(archive)))
+        self.assertTrue(again["sources"][0]["current"])
+        active.close()
+        archive.rename(self.folder/"unplugged-backup.zip")
+        with self.subTest("restore does not retain a dependency on either original or archive"):
+            self.app=LibraryService(home)
+            self.addCleanup(self.app.close)
+            restored=Snapshot(self.app,self.key)
+            self.assertEqual(restored.ids["names"],original.ids["names"])
+            self.assertEqual(int(match_names(restored.pins["names"],"Retain",5,0)[0][0]["cid"]),9827)
+            personal=restored.pins["personal"]
+            query=dict(generation=personal.g["id"],id=personal.data["items"][0]["id"])
+            self.assertEqual(read(self.app,self.key,query,original=True)[0],b"offline backup source")
+
     def test_legacy_projection_and_integrity(self):
         raw=b"public mock"
         sha=hashlib.sha256(raw).hexdigest()

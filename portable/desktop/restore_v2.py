@@ -82,7 +82,10 @@ def plan(service,key,args):
     except zipfile.BadZipFile as exc:
         raise Fault("archive_format") from exc
     return dict(token=snap.token,files=len(doc["files"]),total=sum(r["bytes"] for r in doc["files"]),
-        sources=[dict(component=k,count=len(v["files"]),active=k in snap.ids) for k,v in doc["receipts"].items()])
+        retained=sorted(set(snap.ids)-set(doc["receipts"])),
+        sources=[dict(component=k,count=len(v["files"]),active=k in snap.ids,
+                      current=snap.pins[k].g["revision"] if k in snap.pins else None,
+                      incoming=doc["versions"][k]) for k,v in doc["receipts"].items()])
 
 
 def rebase(ctx,receipt,component,destinations):

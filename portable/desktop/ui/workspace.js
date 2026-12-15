@@ -82,35 +82,64 @@ async function hydrateWorkspace(){
   }catch(err){if(panel.isConnected)panel.innerHTML=detail(err)+btn("goto","重新读取","secondary",view)}
 }
 function exportName(fmt,scope){
-  return "catalog-"+scope+"."+fmt;
+  return (scope==="quick"?"快速查询本页":scopeNames[scope])+" · ."+fmt;
 }
 const formatNames={xlsx:"Excel 工作簿",sql:"SQL 脚本",csv:"CSV 明细",schema:"数据库结构",dictionary:"数据字典",sqlite3:"SQLite 原库",manifest:"文件清单",zip:"资料库 ZIP",documents:"个人文档备份"};
 const scopeNames={all:"全库资料",page:"筛选当前页",selection:"指定资料表",filtered:"全部筛选结果",files:"所选文件"};
 function exportArgs(format,scope="all",query={},tables=[]){
   return {format,token:work.cat?.token||work.files?.token,scope,query,tables}
 }
-async function exportPlan(args){
-  const w=work;
+function revisionText(revision){
+  return revision?`<code class="version-short" title="${esc(revision)}">${esc(revision.slice(0,12))}</code>`:"未接入";
+}
+function backupPath(){
+  return $("#backup-folder")?.value.trim().replace(/^"(.*)"$/,"$1")||""
+}
+function exportStem(){
+  const field=$("#export-filename"),ext=field.dataset.ext;
+  let value=field.value.trim();
+  if(value.toLowerCase().endsWith("."+ext))value=value.slice(0,-ext.length-1);
+  if(field.dataset.sample&&value.startsWith("Sample-"))value=value.slice(7);
+  return value
+}
+async function exportPlan(input,updated=false){
+  const args={...input,query:{...input.query}},w=work,source=updated?$("#backup-folder"):null;
   const data=await api("export-plan",{args});
-  if(w!==work)return;
-  const rows=["xlsx","sql","csv"].includes(args.format),t=currentTable(args.query.table);
-  const selection=args.tables.map(id=>currentTable(id)?.title).join("、");
-  const name=formatNames[args.format],scope=args.format==="documents"?"个人文档":args.format==="sqlite3"?args.query.path:scopeNames[args.scope];
-  const details=args.format==="xlsx"?"分表写入原字段，单表超限自动续表。隐藏列保留来源、版本和完整记录。":rows?"按当前版本逐条写入，保留原值及来源。大表可能耗时较长。":"zip"===args.format?"逐个核对文件摘要。完整归档包括原件和索引，不含软件和任务记录。":
-    args.format==="schema"?"生成空表结构，不包含记录、触发器或视图。":"写完后校验导出结果。";
-  work.export=args;
-  show("导出"+name,`<div data-workspace-confirm><dl class="plan">
-    <dt>导出范围</dt><dd>${esc(scope)}${data.example?"　"+badge("示例","amber"):""}${t?" · "+esc(t.title):""}</dd>
+  if(w!==work||updated&&(!modal.open||!source?.isConnected||backupPath()!==args.query.backup_folder))return;
+  const {format:fmt,scope,query:q}=args,rows=["xlsx","sql","csv"].includes(fmt),t=currentTable(q.table);
+  const selection=args.tables.map(id=>currentTable(id)?.title).filter(Boolean).join("、");
+  const backup=!data.example&&scope==="all"&&["zip","documents"].includes(fmt);
+  const title=backup?fmt==="zip"?"备份当前启用资料":"备份个人文档":"导出"+formatNames[fmt];
+  const range=fmt==="documents"?"已导入的个人文档":fmt==="sqlite3"?q.path:fmt==="zip"&&scope==="all"?"当前启用的原件和索引":scopeNames[scope];
+  const limited=["page","filtered"].includes(scope),criteria=limited?CatalogWorkbench.evidence.describeQuery(q):"";
+  const details=fmt==="xlsx"?"主表每条记录一行。长原文按明细编号另列，超出行数自动分表。":
+    rows?"保留来源、版本、导出条件和原始记录。":fmt==="zip"?data.example||scope==="files"?"此 ZIP 仅供查阅，不能恢复成个人资料库。":
+      "可恢复当前启用的资料。未启用的旧版、任务记录、未登记文件、下载断点和程序需另行保留。":
+    fmt==="documents"?"可从个人文档页恢复文档。仅含已导入的原件和文档清单。":
+    fmt==="schema"?"仅含空表结构，不含记录、触发器或视图。":"写完后会回读核对。";
+  const versions=Object.entries(data.versions).map(([k,v])=>esc(labels[k]||k)+" "+revisionText(v));
+  const stem=data.suggested_filename.slice(0,-data.extension.length-1);
+  const label=data.example?"Sample-":"";
+  w.export=args;
+  show(title,`<div data-workspace-confirm class="export-plan"><dl class="plan">
+    <dt>资料库</dt><dd>${data.example?badge("示例","amber"):esc(current().location)}</dd>
+    <dt>导出范围</dt><dd>${esc(range)}${t?" · "+esc(t.title):""}${scope==="page"?" · 第 "+nfmt((q.offset||0)+1)+" 条起，最多 "+nfmt(q.limit||25)+" 条":""}</dd>
+    ${limited?`<dt>查询条件</dt><dd class="export-criteria">${esc(criteria||"未设置筛选或排序")}</dd>`:""}
     ${selection?`<dt>资料表</dt><dd>${esc(selection)}</dd>`:""}
-    <dt>涉及资料</dt><dd>${data.tables?nfmt(data.tables)+" 张表　·　":""}${nfmt(data.files)} 个文件</dd>
-    <dt>源文件大小</dt><dd>${bytes(data.input_bytes)}　·　可用 ${bytes(data.free)}</dd>
-    <dt>保存位置</dt><dd>${esc(data.output)}</dd></dl>
-    <label class="export-name">文件名（可选）<span><input type="text" id="export-filename" maxlength="80" placeholder="自动命名" autocomplete="off"><span>.${esc(data.extension)}</span></span></label>
-    ${rows&&args.scope!=="page"?`<div class="range-fields">${data.tables===1?'<label>从第几条开始<input type="number" id="export-start" min="1" max="1000000000000" value="1" step="1"></label>':""}
+    <dt>来源版本</dt><dd>${versions.length>3?`<details><summary>${nfmt(versions.length)} 个来源</summary>${versions.join("<br>")}</details>`:versions.join("　")}</dd>
+    <dt>涉及资料</dt><dd>${data.tables?nfmt(data.tables)+" 张表　·　":""}${nfmt(data.files)} 个文件　·　原件 ${bytes(data.input_bytes)}</dd>
+    <dt>保存位置</dt><dd class="export-destination">${esc(data.output)}<small>可用 ${bytes(data.free)}${backup&&data.same_volume?" · 和资料库同卷，建议另存到独立磁盘":""}</small></dd></dl>
+    ${backup?`<details class="backup-target" ${updated?"open":""}><summary>另选备份文件夹</summary>
+      ${pathField("backup-folder","位置","留空使用资料库内的导出目录")}
+      <div class="backup-status" role="status">${updated?"位置已核对，请确认后开始备份。":""}</div></details>`:""}
+    <label class="export-name">文件名<span>${label?`<span>${label}</span>`:""}<input type="text" id="export-filename" data-ext="${esc(data.extension)}" data-sample="${label}" maxlength="100" value="${esc(stem)}" required autocomplete="off"><span>.${esc(data.extension)}</span></span></label>
+    ${rows&&scope!=="page"?`<div class="range-fields">${data.tables===1?'<label>从第几条开始<input type="number" id="export-start" min="1" max="1000000000000" value="1" step="1"></label>':""}
       <label>最多导出条数<input type="number" id="export-take" min="1" max="1000000000000" placeholder="全部" step="1"></label></div>`:""}
-    <p>${esc(details)} 源文件大小不代表最终占用。可在任务记录里停止或查看结果。</p>
-    ${data.personal?'<p class="notice amber">所选范围含个人资料，请妥善保管导出文件。</p>':""}</div>`,
-    btn("close","取消")+btn("ws-start-export","开始导出","primary","","download"))
+    <p>${esc(details)}${backup?" 请将任务记录中的 SHA-256 单独保管。":""}</p>
+    <p class="export-hint">原件大小不代表最终占用。遇到同名文件会追加编号，保留原文件。</p>
+    ${data.personal?'<p class="notice amber">含个人资料，请妥善保管。</p>':""}</div>`,
+    btn("close","取消")+btn("ws-start-export",backup?"开始备份":"开始导出","primary","","download"));
+  if(backup)$("#backup-folder").value=q.backup_folder||"";
 }
 async function downloadScope(fmt,scope){
   if(scope==="quick"){
@@ -455,8 +484,10 @@ async function workspaceAction(a,id,b){
     if(!$("#restore-path")||!modal.open||w!==work)return;
     w.restore={path,sha256,token:plan.token};
     show("核对恢复范围",`<div data-workspace-confirm><p>${nfmt(plan.files)} 个文件　·　原件 ${bytes(plan.total)}　·　可用 ${bytes(state.space.free)}</p>
-      <ul class="picker">${plan.sources.map(c=>`<li><span>${esc(labels[c.component])}　·　${nfmt(c.count)} 份</span>${badge(c.active?"切换并保留旧版":"新增版本",c.active?"amber":"green")}</li>`).join("")}</ul>
-      <p class="path">将另存于 ${esc(current().location)}。预览只读取清单，正式恢复会核对归档摘要。</p></div>`,
+      <ul class="picker restore-versions">${plan.sources.map(c=>`<li><span>${esc(labels[c.component]||c.component)}　·　${nfmt(c.count)} 份
+        <small>当前 ${revisionText(c.current)}　归档 ${revisionText(c.incoming)}</small></span>${badge(c.active?"切换并保留旧版":"新增版本",c.active?"amber":"green")}</li>`).join("")}</ul>
+      ${plan.retained.length?`<p>以下资料保持不变　${esc(plan.retained.map(k=>labels[k]||k).join("、"))}</p>`:""}
+      <p class="path">将另存于 ${esc(current().location)}。预览只读清单，恢复时会核对完整摘要。路径变化可能生成新的版本号。</p></div>`,
       btn("close","取消")+btn("ws-restore-start","核对并恢复","primary"));return
   }
   if(a==="restore-start")return task("restore_library",work.restore);
@@ -547,7 +578,14 @@ async function workspaceAction(a,id,b){
   if(a==="start-export"){
     const args=work.export,cap=$("#export-take"),start=$("#export-start");
     if(cap&&!cap.reportValidity()||start&&!start.reportValidity())return;
-    args.query.filename=$("#export-filename").value.trim();
+    const field=$("#export-filename");
+    if(!field.reportValidity())return;
+    args.query.filename=exportStem();
+    if(!args.query.filename)throw new Error("请填写文件名。");
+    const folder=backupPath();
+    if(folder!==(args.query.backup_folder||"")){
+      return exportPlan({...args,query:{...args.query,backup_folder:folder}},true)
+    }
     args.query.take=Number(cap?.value||0);
     args.query.start=Number(start?.value||1);
     return task("export_library",args)
@@ -593,6 +631,11 @@ async function workspaceAction(a,id,b){
 document.addEventListener("input",e=>{
   if(e.target.closest("#browse-form")&&e.target.id!=="browse-table")staleBrowse();
   if(e.target.name==="collect")resetBudget();
+  if(e.target.id==="backup-folder"){
+    const changed=backupPath()!==(work.export.query.backup_folder||"");
+    $(".backup-status",modal).textContent=changed?"请先核对新位置和可用空间。":"";
+    $('[data-act="ws-start-export"]',modal).textContent=changed?"核对位置":"开始备份";
+  }
 });
 document.addEventListener("change",async e=>{
   const el=e.target;

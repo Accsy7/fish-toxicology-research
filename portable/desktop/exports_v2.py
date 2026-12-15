@@ -17,7 +17,7 @@ from xml.sax.saxutils import escape
 from assets_v2 import member
 from catalogue_v2 import Snapshot, ident, request_int, request_text
 from diagnostics import Fault
-from store_v2 import VERSION, pack, safe
+from store_v2 import VERSION, pack, safe, uid
 from transport import check_room, digests, publish, MIB
 
 
@@ -41,6 +41,26 @@ def clean(x):
 
 def export_root(snap):
     return safe(snap.root/".fish-v2"/"exports")
+
+
+def destination(snap,args):
+    """An explicit backup destination must already exist outside managed data."""
+    folder=request_text(args["query"].get("backup_folder",""),2048)
+    if not folder:
+        return export_root(snap)
+    if snap.example or args["format"] not in ("zip","documents") or args["scope"]!="all":
+        raise Fault("invalid_request","仅个人资料库的完整备份可以另选存放位置。")
+    root=safe(folder)
+    if not root.is_dir():
+        raise Fault("missing","请选择已有的备份文件夹。")
+    root=safe(root.resolve(strict=True))
+    from library_v2 import APP_ROOT,recognized
+    protected=[snap.root,snap.service.home,APP_ROOT]
+    protected.extend(Path(lib["location"]) for lib in snap.service.store.libraries())
+    if (any(root.is_relative_to(p) for p in protected) or ".fish-v2" in {p.casefold() for p in root.parts}
+            or any(recognized(p) for p in (root,*root.parents) if p!=p.parent)):
+        raise Fault("unsafe_path","请选择资料库和程序管理目录之外的文件夹。")
+    return root
 
 
 def tables_for(snap,args):
@@ -98,7 +118,9 @@ def metadata(snap,args):
         raise Fault("invalid_request")
     if (fmt in ("zip","documents","sqlite3","manifest") and args["scope"] not in ("all","files")):
         raise Fault("invalid_request")
-    output_name(fmt,args["query"],snap.example,"preview")
+    proposed=output_name(fmt,args["query"],False,uid())
+    target=destination(snap,args)
+    volume=snap.root if target==export_root(snap) else target
     tables=[]
     files=selected_files(snap,args)
     if fmt=="sqlite3":
@@ -118,7 +140,9 @@ def metadata(snap,args):
         snap.select(tables[0],args["query"])
     size=sum(member(snap.root,rel).stat().st_size for _,rel,_ in files)
     return dict(extension=SUFFIX.get(fmt,fmt),token=snap.token,files=len(files),tables=len(tables),input_bytes=size,
-                free=shutil.disk_usage(snap.root).free,example=snap.example,output=str(export_root(snap)),
+                free=shutil.disk_usage(volume).free,example=snap.example,output=str(target),suggested_filename=proposed,
+                same_volume=volume.stat().st_dev==snap.root.stat().st_dev,
+                versions={k:snap.pins[k].g["revision"] for k in sorted({c for c,_,_ in files})},
                 personal=any(c in ("personal","documents") or c.startswith("legacy-") for c,_,_ in files))
 
 
@@ -216,7 +240,7 @@ def save_reference(ctx,snap,fmt,path):
                 dest.write(sql+"\n")
 
 
-def record_line(t,pin,example,row):
+def record_line(t,pin,example,row,selection=None):
     def first(*keys):
         return next((row[k] for k in keys if row.get(k) is not None),"")
     source=t["component"]+"/"+t["name"]+"@"+t["id"]
@@ -225,6 +249,8 @@ def record_line(t,pin,example,row):
             first("unit"),first("species","scientific_name"),first("support_type"),pin.g["revision"],int(example)]
     data=dict(collection=source,version=pin.g["revision"],example=example,software=VERSION,
               source=t["paths"][0] if len(t["paths"])==1 else t["component"]+"/"+t["name"],record=row)
+    if selection is not None:
+        data["selection"]=selection
     return [str(v) for v in prefix],pack(data)
 
 
@@ -239,6 +265,14 @@ def iter_records(ctx,snap,tables,stats):
         begin=request_int(q.get("start",1),1,10**12)-1
         if begin and limit is None:
             limit=10**15
+    # Only include applied query fields. Paths, task IDs and local tokens never leave the application.
+    selection={"scope":scope,"start":begin+1,"take":None if limit==10**15 else limit}
+    if opts:
+        for key in ("term","filters","facets","sort","desc"):
+            if key in opts and opts[key] not in (None,"",[],{}):
+                selection[key]=opts[key]
+    if scope=="selection":
+        selection["tables"]=[t["id"] for t in tables]
     for t in tables:
         if cap and stats["rows"]>=cap:
             break
@@ -249,7 +283,7 @@ def iter_records(ctx,snap,tables,stats):
                 if stats["rows"]%1024==0:
                     ctx.report("写入导出文件",done=stats["rows"],unit="rows",label=t["title"])
                     check_room(snap.root,16*MIB,floor=128*MIB)
-                prefix,line=record_line(t,snap.pins[t["component"]],snap.example,row)
+                prefix,line=record_line(t,snap.pins[t["component"]],snap.example,row,selection)
                 stats["digest"].update((line+"\n").encode())
                 stats["rows"]+=1
                 count+=1
@@ -561,8 +595,10 @@ def run(ctx):
     fmt=args["format"]
     snap=Snapshot(ctx.service,ctx.key,args["token"],ctx.cancel)
     meta=metadata(snap,args)
-    root=export_root(snap)
-    root.mkdir(parents=True,exist_ok=True)
+    root=safe(meta["output"])
+    external=root!=export_root(snap)
+    if not external:
+        root.mkdir(parents=True,exist_ok=True)
     check_room(root,meta["input_bytes"] if fmt in ("zip","sqlite3") else MIB,floor=128*MIB)
     label=output_name(fmt,args["query"],snap.example,ctx.job)
     target=safe(root/label)
@@ -595,4 +631,5 @@ def run(ctx):
         publish(path,target)
     amount=f' · {details["rows"]:,} 条' if "rows" in details else ""
     return dict(message=f"已保存并回读 {label}{amount}",file=label,bytes=size,sha256=digest,
-                format=fmt,scope=args["scope"],example=snap.example,**details),[]
+                format=fmt,scope=args["scope"],example=snap.example,versions=meta["versions"],
+                backup_folder=str(root) if external else None,**details),[]

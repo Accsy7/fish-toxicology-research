@@ -226,16 +226,29 @@ async function main(){
     await click("goto","library");
     await visible("检查已有资料");
     console.log("PASS: import, search, excerpt locations, original bytes, personal backup and idempotent restore");
+    const backupDir=path.join(location,"单独保存的备份");
+    fs.mkdirSync(backupDir);
     await click("ws-download","zip");
+    await page.locator(".backup-target summary").click();
+    await page.fill("#backup-folder",backupDir);
+    await visible("核对位置");await click("ws-start-export");
+    await visible("位置已核对，请确认后开始备份。");
+    assert((await page.locator(".export-destination").innerText()).includes(backupDir));
+    assert((await page.locator(".export-destination").innerText()).includes("同卷"));
+    await screenshot("backup");
+    const archiveStem=await page.inputValue("#export-filename");
     await click("ws-start-export");
-    await page.locator(".task").first().locator('[data-id="exports"]').waitFor();
+    await page.locator(".task").first().locator('[data-act="open-backup"]').waitFor();
     const zipReceipt=await page.locator(".task").first().innerText();
     const sum=zipReceipt.match(/[a-f0-9]{64}/)[0];
-    const libraryZip=fs.readdirSync(docsDir).find(f=>f.includes("-zip-")&&f.endsWith(".zip"));
+    const libraryZip=fs.readdirSync(backupDir).find(f=>f.includes("-zip-")&&f.endsWith(".zip"));
+    assert.equal(libraryZip,archiveStem+".zip");
+    assert.equal(require("node:crypto").createHash("sha256").update(fs.readFileSync(path.join(backupDir,libraryZip))).digest("hex"),sum);
     await click("goto","library");await click("ws-restore-library");
-    await page.fill("#restore-path",path.join(docsDir,libraryZip));
+    await page.fill("#restore-path",path.join(backupDir,libraryZip));
     await page.fill("#restore-sha",sum);await click("ws-restore-plan");
     await page.locator('[data-act="ws-restore-start"]').waitFor();
+    assert.equal(await page.locator(".restore-versions .version-short").count(),4);
     await screenshot("restore");
     await click("ws-restore-start");
     await page.locator(".task").first().locator(".badge.green").waitFor();
@@ -256,6 +269,12 @@ async function main(){
       await click("ws-download",fmt);
       if(fmt==="sqlite3")await click("ws-sqlite","0");
       await page.locator('[data-act="ws-start-export"]').waitFor();
+      const plannedName="Sample-"+await page.inputValue("#export-filename")+"."+await page.locator("#export-filename").getAttribute("data-ext");
+      if(fmt==="zip"){
+        assert.equal(await page.locator("#backup-folder").count(),0);
+        assert((await page.locator("dialog").innerText()).includes("不能恢复成个人资料库"));
+        await screenshot("sample-archive");
+      }
       if(fmt==="xlsx"){
         await screenshot("export-plan");
         assert((await page.locator("dialog").innerText()).includes("全库资料"));
@@ -263,7 +282,7 @@ async function main(){
       await click("ws-start-export");
       await page.locator(".task").first().locator('[data-id="exports"]').waitFor();
       const receipt=await page.locator(".task").first().innerText();
-      assert(receipt.includes("SHA-256")&&receipt.includes("Sample-FishToxicology-"+fmt),receipt);
+      assert(receipt.includes("SHA-256")&&receipt.includes("Sample-FishToxicology-"+fmt)&&receipt.includes(plannedName),receipt);
       if(fmt==="xlsx")await screenshot("export-complete",false);
       await click("goto","library");await visible("查询示例");
     }
@@ -853,6 +872,7 @@ async function main(){
     await page.setViewportSize({width:320,height:840});await screenshot("sources-mobile");
     await page.setViewportSize({width:1440,height:960});
     await click("ws-scope");await click("ws-filtered","csv");
+    assert.equal(await page.locator(".export-criteria").innerText(),"原始值 ≥ 20 · 原始值 降序");
     await page.fill("#export-filename","筛选明细");
     await screenshot("export-range");await click("ws-start-export");
     await page.locator(".task").first().locator('[data-id="exports"]').waitFor();

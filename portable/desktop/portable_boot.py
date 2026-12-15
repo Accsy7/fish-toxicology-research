@@ -163,7 +163,13 @@ def api(s,action,data,cancel=lambda:None):
         return {}
     if action=="open":
         kind=data["kind"]
-        if kind in ("library","exports"):
+        if kind=="completed-backup":
+            job=store.get("job",data["job"])
+            if (not key or job["library"]!=key or store.selected()!=key or job["kind"]!="export_library"
+                    or job["status"]!="complete"):
+                raise Fault("version_conflict")
+            location=json.loads(job["receipt"]).get("backup_folder")
+        elif kind in ("library","exports"):
             if not key or store.selected()!=key:
                 raise Fault("version_conflict")
             location=scoped(app,store.get("library",key))

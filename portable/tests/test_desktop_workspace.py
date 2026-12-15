@@ -346,7 +346,11 @@ class Workspace(unittest.TestCase):
         self.assertEqual(r["rows"],178)
         q=dict(table=self.tables["observations"],filters=[dict(field="domain",op="eq",value="toxicity")],limit=3,offset=3)
         self.assertEqual(self.export("csv","filtered",q)[1]["rows"],1800)
-        self.assertEqual(self.export("csv","page",q)[1]["rows"],3)
+        page,info=self.export("csv","page",q)
+        self.assertEqual(info["rows"],3)
+        with page.open(encoding="utf-8-sig",newline="") as src:
+            self.assertEqual(json.loads(next(csv.DictReader(src))["record_json"])["selection"],
+                             dict(scope="page",start=4,take=3,filters=q["filters"]))
         self.assertEqual(self.export("csv","filtered",dict(q,take=4))[1]["rows"],4)
 
     def test_native_columns_and_safe_range(self):
@@ -358,6 +362,8 @@ class Workspace(unittest.TestCase):
             data=list(csv.DictReader(src))
         self.assertEqual(len(data),7)
         self.assertEqual(data[0]["value"],"35.25")
+        self.assertEqual(json.loads(data[0]["record_json"])["selection"],
+                         dict(scope="filtered",sort="value",desc=True,start=3,take=7))
         self.assertEqual(data[-1]["record_id"],"EX-030")
         path2,_=self.export("csv","filtered",q)
         self.assertNotEqual(path,path2)

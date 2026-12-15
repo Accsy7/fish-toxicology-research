@@ -304,10 +304,10 @@ function taskRow(j){
     ${j.error&&j.status!=="cancelled"?"":`<p>${esc(r.message||j.stage)}</p>`}${extra}
     ${b?`<progress aria-label="完成进度" max="100" ${percent!=null?`value="${percent}"`:""}></progress>`:""}
     ${j.error&&j.status!=="cancelled"?detail(j.error):""}
-    ${ok&&r.file&&j.kind==="export_library"?`<p class="path">${bytes(r.bytes)}　·　SHA-256　${esc(r.sha256)}</p>`:""}
+    ${ok&&r.file&&j.kind==="export_library"?`<p class="path">${r.backup_folder?esc(r.backup_folder)+"<br>":""}${bytes(r.bytes)}　·　SHA-256　${esc(r.sha256)}</p>`:""}
     ${checks?`<ul class="checks">${checks}</ul>`:""}
     <div class="task-footer"><small>${esc(j.id.slice(0,8))} ${j.parent_id?" · 接续任务":""}</small>
-    ${actions(ok&&r.file&&j.kind==="export_library"?btn("ws-digest","复制摘要","link",j.id,"copy"):"",ok&&r.file&&j.kind==="export_library"?btn("open","打开导出目录","secondary","exports","library"):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
+    ${actions(ok&&r.file&&j.kind==="export_library"?btn("ws-digest","复制摘要","link",j.id,"copy"):"",ok&&r.file&&j.kind==="export_library"?r.backup_folder?btn("open-backup","打开备份目录","secondary",j.id,"library"):btn("open","打开导出目录","secondary","exports","library"):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
         b&&j.batch&&j.status!=="cancelling"?btn("ws-end-group","停止整批","link",j.batch):"",
         issues&&!sample()?btn("goto","前往资料库","secondary","library"):"",
         retry?recoveryAction(j):"")}</div>
@@ -601,7 +601,11 @@ async function action(b){
   if(a==="pick"){
     const [field,kind]=id.split(":");
     const target=$("#"+field),result=await api("pick",{kind});
-    if(result.path&&target.isConnected)target.value=result.path;return;
+    if(result.path&&target.isConnected){
+      target.value=result.path;
+      if(field==="backup-folder")target.dispatchEvent(new Event("input",{bubbles:true}));
+    }
+    return;
   }
   if(a==="connect"||a==="example"){
     const kind=a==="example"?"example":id==="restore"?"new":id;
@@ -732,6 +736,7 @@ async function action(b){
     file(new Blob([JSON.stringify(s,null,2)],{type:"application/json"}),"FishToxicology-report.json");
     message("摘要已交给浏览器保存，未自动发送。");return
   }
+  if(a==="open-backup"){await api("open",{kind:"completed-backup",job:id});return}
   if(a==="open"){await api("open",{kind:id});return}
   if(a==="exit"){
     show("退出软件",`<p>${state.jobs.active?`仍有 ${state.jobs.active} 项任务。退出将中断任务，重启后可从记录手动继续。`:"将停止本机服务。下次可从开始菜单重新打开。"}</p>`,

@@ -498,3 +498,18 @@ dialog.global-search[open]{display:flex;flex-direction:column}
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{scroll-behavior:auto!important;transition-duration:0s!important}
 }
+.export-plan .plan dd,.restore-versions li>span{min-width:0;overflow-wrap:anywhere}
+.export-plan summary{cursor:pointer;color:var(--accent);font-weight:500}
+.export-plan .export-destination small,.backup-status,.export-plan .export-hint{display:block;color:var(--quiet);font-size:13px;line-height:1.55}
+.export-plan .export-destination small{margin-top:3px}
+.version-short{font:12px/1.6 Consolas,ui-monospace,monospace;font-variant-numeric:tabular-nums}
+.export-plan .backup-target{margin:12px 0;font-size:14px}
+.backup-status:not(:empty){margin-top:6px}
+.export-plan .export-name>span input{min-width:0}
+.export-plan .export-hint{margin-top:6px}
+.restore-versions li>span small{display:block;margin-top:5px}
+@media(max-width:540px){
+  .export-plan .range-fields{gap:8px}
+  .export-plan .export-name>span{gap:4px}
+  .restore-versions li{flex-wrap:wrap}
+}

@@ -402,7 +402,7 @@ def backup(ctx,snap,path):
         doc["documents"][item["id"]]=dict(store=folder,metadata=dict(
             original=name,label=item["name"],source_sha256=item["id"],source_bytes=item["bytes"]))
         doc["files"].append(dict(path=folder+"/"+name,sha256=item["id"],bytes=item["bytes"]))
-    check_room(snap.root,sum(i["bytes"] for i in items),floor=128*MIB)
+    check_room(path.parent,sum(i["bytes"] for i in items),floor=128*MIB)
     with zipfile.ZipFile(path,"x",compression=zipfile.ZIP_STORED,allowZip64=True) as z:
         z.writestr("workspace-manifest.json",pack(doc).encode())
         for i,(row,item) in enumerate(zip(doc["files"],items)):
