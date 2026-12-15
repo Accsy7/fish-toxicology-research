@@ -176,7 +176,7 @@ export class CatalogRenderer{
   const r=this.canvas.parentElement.getBoundingClientRect(),dpr=Math.min(2,devicePixelRatio||1),padding=r.width<700?40:this.panelClosed?74:r.width<850?315:r.width<1100?345:380;
   const sized=r.width!==this.width||r.height!==this.height||dpr!==this.dpr;if(!sized&&padding===this.paddingRight){this.request();return;}
   // An untouched overview refits; any other view keeps the world point at the centre of the usable area.
-  const overview=this.positions?.length&&!this.selected.size&&!this.manualCamera&&Math.abs(this.camera.z/this.baseZoom-1)<.03;
+  const overview=this.positions?.length&&!this.selected.size&&!this.manualCamera&&Math.abs((this.transition?.target?.z??this.camera.z)/this.baseZoom-1)<.03;
   const before=this.width?{view:this.viewport(),width:this.width,height:this.height}:null;
   this.paddingRight=padding;
   if(sized){this.width=r.width;this.height=r.height;this.dpr=dpr;for(const c of [this.canvas,this.overlay]){c.width=r.width*dpr;c.height=r.height*dpr;}this.ctx.setTransform(dpr,0,0,dpr,0,0);}
@@ -188,7 +188,12 @@ export class CatalogRenderer{
   }
   this.request();
  }
- viewport(){return cameraViewport(this.width,this.height,{left:28,right:this.paddingRight,top:140,bottom:105});}
+ viewport(){
+  const narrow=this.width<=700;
+  return cameraViewport(this.width,this.height,narrow?{
+   left:18,right:18,top:Math.min(170,this.height*.31),bottom:Math.min(187,this.height*.33)
+  }:{left:28,right:this.paddingRight,top:140,bottom:105});
+ }
  fit(animate=true){if(!this.positions?.length)return;this.manualCamera=false;let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(let i=0;i<this.positions.length;i+=2){minX=Math.min(minX,this.positions[i]);maxX=Math.max(maxX,this.positions[i]);minY=Math.min(minY,this.positions[i+1]);maxY=Math.max(maxY,this.positions[i+1]);}const v=this.viewport();const z=Math.min(v.width/(maxX-minX+50),v.height/(maxY-minY+50));this.baseZoom=z;const target=centeredCamera({x:(minX+maxX)/2,y:(minY+maxY)/2},z,v,this.width,this.height);if(this.selected.size)this.focusReturnView={...target};this.to(target,animate);}
  to(target,animate=true,extra={}){this.restoreTarget=null;this.transition=cameraTransition(this.camera,target,{width:this.width,height:this.height,animate:animate&&this.animateCamera,...extra});this.transitionStart=performance.now();this.cameraMs=this.transition.duration;if(!this.transition.duration){this.camera={...target};this.transition=null;}this.request();}
  focus(id,animate=true){const i=this.index?.get(id);if(i===undefined)return;const target=centeredCamera({x:this.positions[2*i],y:this.positions[2*i+1]},Math.max(this.baseZoom*2.4,this.camera.z),this.viewport(),this.width,this.height);this.to(target,animate);}

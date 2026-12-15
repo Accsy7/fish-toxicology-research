@@ -96,7 +96,7 @@ def read_request(s,action,data):
     library=data.get("library")
     if (not isinstance(library,str) or not isinstance(request,str) or
             not re.fullmatch("[0-9a-f-]{32,36}",request) or
-            action not in ("stop-read","browse","profile","network","catalog-graph","observation-graph","atlas","catalogue","inventory")):
+            action not in ("stop-read","browse","research-meta","profile","network","catalog-graph","observation-graph","atlas","catalogue","inventory")):
         raise Fault("invalid_request")
     key=(library,request)
     with READ_LOCK:
@@ -199,7 +199,7 @@ def api(s,action,data,cancel=lambda:None):
         if job["library"]!=key:
             raise Fault("invalid_request")
         return dict(events=store.events(job["id"]))
-    if action in ("catalogue","browse","network","catalog-graph","observation-graph","atlas","atlas-labels","layout","profile","attachment","inventory","export-plan"):
+    if action in ("catalogue","browse","research-meta","network","catalog-graph","observation-graph","atlas","atlas-labels","layout","profile","attachment","inventory","export-plan"):
         from catalogue_v2 import Snapshot
         from network_v2 import network
         from exports_v2 import metadata
@@ -209,6 +209,9 @@ def api(s,action,data,cancel=lambda:None):
         snap=Snapshot(app,key,args.get("token"),cancel)
         if action=="catalogue":
             return snap.info()
+        if action=="research-meta":
+            from research_v2 import menus
+            return menus(snap,args)
         if action=="browse":
             return snap.query(args)
         if action=="layout":

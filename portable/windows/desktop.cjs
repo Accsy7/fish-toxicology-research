@@ -307,6 +307,11 @@ async function main(){
     await page.waitForFunction(()=>document.querySelector(".qa-state")?.dataset.focusLevel==="0");
     await page.setViewportSize({width:390,height:840});
     await tool("收起网络工具").click();
+    await page.waitForFunction(()=>{
+      const note=document.querySelector(".catalog-network-root .view-caption").getBoundingClientRect();
+      const key=document.querySelector(".catalog-network-root .legend").getBoundingClientRect();
+      return note.bottom<key.top;
+    });
     await screenshot("network-mobile",false);
     await tool("展开网络工具").click();
     await screenshot("network-mobile-tools",false);
@@ -361,6 +366,7 @@ async function main(){
     await tool("探索关系").click();
     await settled(page);
     console.log("PASS: original observation viewer loaded all buffers, switched levels, traversed a source edge, opened the source and restored layout");
+    await page.setViewportSize({width:1672,height:816});
     await tool("按表查看关系").first().click();
     const scopeCanvas=page.locator(".scoped-host");
     const scopeButton=name=>scopeCanvas.getByRole("button",{name,exact:true});
@@ -380,7 +386,7 @@ async function main(){
     const scopedArea=await scopeCanvas.locator("canvas").first().boundingBox();
     const scopedDrawer=await scopeCanvas.locator(".sn-drawer").boundingBox();
     console.log("SCOPED_METRICS",JSON.stringify({nodes:localStats.nodes,links:localStats.edges,scopedArea,scopedDrawer}));
-    assert(scopedArea.width>1480&&scopedArea.height>580&&scopedDrawer.width>=300);
+    assert(scopedArea.width>1590&&scopedArea.height>496&&scopedDrawer.width>=300);
     await screenshot("network-scope",false);
     await scopeButton("暂停动效").click();
     await scopeButton("放大画布").click();
@@ -414,6 +420,7 @@ async function main(){
     await scopeButton("展开右侧工具栏").click();
     await scopeButton("Reset · 重置").click();
     await scopeCanvas.getByRole("status").filter({hasText:/3,400 条记录/}).first().waitFor();
+    await page.setViewportSize({width:1440,height:960});
     await click("ws-graph-advanced");
     console.log("PASS: released scoped graph rendered with vis-network, checked a source, projected groups and exported PNG, JSON and CSV");
     await page.locator("#network-canvas").waitFor();

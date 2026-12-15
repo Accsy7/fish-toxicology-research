@@ -256,7 +256,7 @@ class Snapshot:
             raise Fault("missing","当前版本没有这份资料，请检查组件。")
         return t
 
-    def select(self,t,params,*,summary=False):
+    def select(self,t,params,*,summary=False,links=None):
         columns=t["columns"]
         sql=[]
         values=[]
@@ -313,6 +313,15 @@ class Snapshot:
                 values.append(number)
             else:
                 raise Fault("invalid_request","过滤条件不完整。")
+        if "facets" in params:
+            if t["engine"]!="sqlite":
+                raise Fault("invalid_request","当前来源不支持此类跨表筛选。")
+            if links is None:
+                from research_v2 import Relations
+                links=Relations(self,t)
+            conditions,extra=links.conditions(params["facets"])
+            sql.extend(conditions)
+            values.extend(extra)
         sort=params.get("sort","")
         if sort and sort not in columns:
             raise Fault("invalid_request")
@@ -385,16 +394,24 @@ class Snapshot:
                         if not remaining:
                             return
 
+    @staticmethod
+    def source(t):
+        if t.get("derived") and t["name"]=="endpoints":
+            return "(SELECT domain,property_name,count(*) AS records FROM observations GROUP BY domain,property_name)"
+        return ident(t["name"])
+
     @contextmanager
     def stream(self,t,params,limit=None,offset=0):
-        clause,values,order=self.select(t,params,summary=limit is None)
+        links=None
+        if "facets" in params:
+            from research_v2 import Relations
+            links=Relations(self,t)
+        clause,values,order=self.select(t,params,summary=limit is None,links=links)
         engine=t["engine"]
         part=t["paths"]
         if engine=="sqlite":
-            source=ident(t["name"])
-            if t.get("derived") and t["name"]=="endpoints":
-                source="(SELECT domain,property_name,count(*) AS records FROM observations GROUP BY domain,property_name)"
-            handle=closing(rdonly(self.path(t["component"],part[0])))
+            source=self.source(t)
+            handle=links.open() if links else closing(rdonly(self.path(t["component"],part[0])))
         else:
             with parquet() as db:
                 # The driver can hold control throughout a sort or a no-match
@@ -467,8 +484,13 @@ class Snapshot:
                 if size>24*1024**2:
                     raise Fault("invalid_request","本页记录过大，请减小每页条数或使用完整导出。")
                 rows.append(row)
+        extra={}
+        if params.get("with_total") is True:
+            from research_v2 import row_count
+            extra["total"]=(begin+len(rows) if len(rows)<=n and (rows or not begin)
+                            else row_count(self,t,params))
         self.ensure()
-        return dict(rows=rows[:n],more=len(rows)>n,offset=begin,limit=n,token=self.token,
+        return dict(rows=rows[:n],more=len(rows)>n,offset=begin,limit=n,token=self.token,**extra,
                     version=self.pins[t["component"]].g["revision"][:12],example=self.example,
                     elapsed_ms=round((time.monotonic()-start)*1000,1))
 

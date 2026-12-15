@@ -213,6 +213,35 @@ class Workspace(unittest.TestCase):
         with self.assertRaises(Fault):
             atlas(self.snap,dict(table=self.tables["taxa"]))
 
+    def test_research_reader(self):
+        from research_v2 import menus
+        t=self.tables["chemicals"]
+        menu=menus(self.snap,dict(table=t))
+        species=next(r for r in menu["options"]["species"] if r["label"]=="Oryzias melastigma")
+        self.assertEqual(species["id"],"1")
+        self.assertIn("Family A",{r["label"] for r in menu["options"]["class"]})
+        q=dict(table=t,with_total=True,limit=1,facets={"class":["Family A"],"species":["1"],
+               "support":["pending_verification"]})
+        answer=self.snap.query(q)
+        self.assertEqual(answer["total"],3)
+        self.assertEqual(answer["rows"][0]["chemical_id"],"D01")
+        self.assertEqual(self.snap.query(dict(q,offset=1))["rows"][0]["chemical_id"],"D03")
+        page=network(self.snap,dict(q,scoped=True,limit=160))
+        self.assertEqual(page["count"],3)
+        self.assertIsNone(page["next"])
+        path,receipt=self.export("csv","filtered",q)
+        self.assertEqual(receipt["rows"],3)
+        text=path.read_text(encoding="utf-8-sig")
+        self.assertIn("D03",text)
+        self.assertNotIn("D02",text)
+        for key,value in (("species",True),("class",[]),("support",{}),("other",["unknown"])):
+            with self.assertRaises(Fault):
+                self.snap.query(dict(table=t,facets={key:value}))
+        reverse=dict(table=self.tables["observations"],facets={"class":["Family A"],"stage":"juvenile",
+                     "endpoint":["演示指标 1"],"domains":["toxicity"]})
+        rows=self.snap.query(reverse)["rows"]
+        self.assertTrue(rows and all(r["chemical_id"] in ("D01","D03") and r["domain"]=="toxicity" for r in rows))
+
     def test_filters_and_inventory(self):
         q=dict(table=self.tables["observations"],filters=[dict(field="value",op="ge",value="20")],
                sort="value",desc=True,limit=4)
@@ -349,9 +378,9 @@ class Workspace(unittest.TestCase):
                            (zlib.compress(b"XXXXX\t5\tFixture"),))
             with closing(sqlite3.connect(root/"obs.sqlite3")) as db,db:
                 db.executescript("""
-                    CREATE TABLE observations(record_id TEXT PRIMARY KEY,domain TEXT);
+                    CREATE TABLE observations(record_id TEXT PRIMARY KEY,domain TEXT,species TEXT,support_type TEXT);
                     CREATE TABLE identifiers(record_id TEXT,namespace TEXT,identifier TEXT);
-                    INSERT INTO observations VALUES('R1','toxicity'),('R2','environment');
+                    INSERT INTO observations VALUES('R1','toxicity','S1','experimental'),('R2','environment','S2','predicted');
                     INSERT INTO identifiers VALUES('R1','CAS','X'),('R1','DTXSID','Z'),('R2','other','X');
                 """)
             snap=Snapshot(self.app,self.key)
@@ -366,6 +395,9 @@ class Workspace(unittest.TestCase):
                 ids={t["name"]:t["id"] for t in snap.tables.values()}
                 self.assertEqual(len(snap.query(dict(table=ids["chemicals"],term="X"))["rows"]),1)
                 self.assertEqual(len(snap.query(dict(table=ids["observations"],term="Z"))["rows"]),1)
+                for species,count in [("S1",1),("S2",0)]:
+                    q=dict(table=ids["chemicals"],facets={"species":[species]},with_total=True)
+                    self.assertEqual(snap.query(q)["total"],count)
                 p=profile(snap,dict(table=ids["chemicals"],key="test-key"))
                 self.assertEqual([r["record_id"] for r in p["observations"]],["R1"])
                 for domain,expected in [("toxicity",["R1"]),("environment",[])]:

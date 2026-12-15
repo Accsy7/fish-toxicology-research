@@ -78,3 +78,16 @@
 .network-mode .natural-network-root #drawer .drawer-header button{display:flex}
 .network-mode .natural-network-root #workbench:fullscreen{height:100dvh;width:100dvw}
 @media(max-width:570px){.network-back{padding:0 12px;gap:9px}}
+
+@media(max-width:700px){
+ .workspace .catalog-network-root :is(.drawer-closed,.catalog-stage) .view-caption,
+ .workspace .catalog-network-root .view-caption{left:18px;right:18px;bottom:149px;max-width:none;justify-content:space-between;gap:5px}
+ .workspace .catalog-network-root .view-caption button{flex:0 0 28px}
+ .workspace .catalog-network-root .legend{max-width:calc(100vw - 36px);row-gap:4px;column-gap:9px}
+ .workspace .catalog-network-root .canvas-footer{right:12px}
+ .workspace .catalog-network-root .canvas-footer p{line-height:1.6}
+}
+@media(max-height:620px) and (max-width:700px){
+ .workspace .catalog-network-root .canvas-footer p{display:none}
+ .workspace .catalog-network-root .view-caption{bottom:110px}
+}
