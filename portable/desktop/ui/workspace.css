@@ -275,3 +275,8 @@ input[type=checkbox]{appearance:auto;width:16px;height:16px;min-height:16px;marg
  .paper-list .copy{min-width:70%}
  .paper-list .actions{margin-left:auto}
 }
+
+.publisher{color:var(--accent);text-decoration:underline;text-underline-offset:3px;font-size:13px}
+#modal-title,.d-body li{overflow-wrap:anywhere}
+.file-address,.file-hint,.data-alternate-action,.progressinfo,.paper-info{font-variant-numeric:tabular-nums}
+button[aria-busy=true]:not(.link){opacity:.85}

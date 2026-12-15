@@ -122,7 +122,7 @@ async function main(){
     await click("goto","library");
     await page.locator('.data-alternate-action [data-act="export"]').first().waitFor();
     const textFile=path.join(location,"示例笔记.md");
-    const rawNote=Buffer.from("人工示例\n检索片段与原文位置\n<script>text only</script>\n","utf8");
+    const rawNote=Buffer.from("文档阅读示例 · 本页使用合成资料。\n可在检索结果中查看检索片段与原文位置。\n打开文档时，阅读器会标记命中的行，并保留上下文。\n使用右下角的“另存副本”获取原始文件。\n","utf8");
     fs.writeFileSync(textFile,rawNote);
     const papers=async()=>{await click("goto","queries");await click("goto","papers")};
     await papers();
@@ -231,6 +231,8 @@ async function main(){
     await page.selectOption("#atlas-mode","all");
     await page.waitForFunction(()=>document.querySelector("#atlas-canvas").width>500);
     await click("ws-graph-up");
+    await click("ws-graph-fit");
+    await page.waitForFunction(()=>document.querySelector("#graph-zoom").value==="100%");
     await screenshot("network-atlas",false);
     await click("ws-graph-return");
     await page.locator("#network-canvas").waitFor();

@@ -41,7 +41,7 @@ const dataViews={library:["Downloads","整库下载"],coverage:["Coverage","收�
 const views={...topViews,...dataViews,...searchViews,tasks:["Tasks","任务记录"],inventory:["Files","本地文件"]};
 const labels={...Object.fromEntries(Object.entries(extraSources).map(([k,v])=>["legacy-"+k,v])),personal:"个人文档",supplement:"其他来源",base:"基础库",names:"PubChem 同义词",documents:"个人文献",pubchem:"PubChem 分子结构",
   bioassay:"PubChem BioAssay",ecotox:"EPA ECOTOX",pathways:"Reactome 与 GOA",archive:"独立归档文件"};
-const jobs={...labels,restore_library:"恢复整库归档",adopt_legacy:"接入旧版资料",export_library:"导出资料",personal_import:"导入个人文档",personal_embed:"建立语义索引",personal_restore:"恢复文档备份",personal_index:"解析已有文献",ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
+const jobs={...labels,base_media:"恢复基础分发库",restore_library:"恢复整库归档",adopt_legacy:"接入旧版资料",export_library:"导出资料",personal_import:"导入个人文档",personal_embed:"建立语义索引",personal_restore:"恢复文档备份",personal_index:"解析已有文献",ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
   rollback:"切换数据版本",verify:"重新核验版本",example:"建立示例库"};
 const states={queued:"排队中",running:"执行中",cancelling:"正在停止",complete:"已完成",cancelled:"已停止",
   failed:"失败",blocked:"需要处理",interrupted:"已中断"};
@@ -110,7 +110,7 @@ function actions(...bs){return `<div class="actions">${bs.join("")}</div>`}
 function section(title,copy,buttons=""){return `<div class="section"><div><h2>${esc(title)}</h2><p>${esc(copy)}</p></div>${buttons}</div>`}
 const sourceInfo={
   base:{format:"sqlite3",title:"Base library",summary:"基础库与物种名录",action:"核对基础库",
-    detail:"从原有基础库接入物种表，按配套清单核对文件。"},
+    detail:"核对原基础库或导入分发归档。可检索物种、物质、观测、来源及已登记的附表，关系图需配套索引。"},
   names:{format:"gz",title:"PubChem Synonyms",summary:"化合物同义词与 CID 对照",
     detail:"从 CID 与名称的对应记录检索同义词。可导入 .gz 原件。"},
   ecotox:{format:"zip",title:"EPA ECOTOX",summary:"鱼类毒性试验结果",
@@ -122,7 +122,7 @@ const sourceInfo={
   pathways:{format:"txt · gaf",title:"Reactome & GOA",summary:"通路层级与基因功能注释",
     detail:"查询斑马鱼通路、层级关系与 GO 注释。"},
   documents:{format:"多格式",title:"Personal documents",summary:"个人文献原件（PDF、HTML 与 XML）",action:"接入文献",
-    detail:"从本人旧版资料中核对可用文献，支持导出已核验 PDF。"}
+    detail:"核对旧版文献并另存原件，也能提取文字。个人文档可独立导入、检索与备份。"}
 };
 const kindFor={base:"species",names:"names",ecotox:"ecotox",pubchem:"pubchem",bioassay:"cid",pathways:"reactome"};
 const localOnly=k=>k==="base"||k==="documents";
@@ -132,7 +132,7 @@ function libraryActions(k,v){
   if(sample())return v?use:"";
   const task=k==="names"?"names_online":k;
   const running=state.jobs.items.find(j=>busy(j)&&(j.kind===task||(k==="names"&&j.kind==="names_local")||(k==="ecotox"&&j.kind==="ecotox_local")));
-  return (v?use:"")+(k==="names"?btn("import","本地导入","link"):k==="ecotox"?btn("import-epa","本地导入","link"):"")+
+  return (v?use:"")+(k==="base"?btn("ws-base-media","基础分发库","link"):k==="names"?btn("import","本地导入","link"):k==="ecotox"?btn("import-epa","本地导入","link"):"")+
     (running?btn("goto","查看任务","link","tasks","tasks"):btn("source",v?localOnly(k)?"重新核对":"检查更新":sourceInfo[k].action||"获取官方版",
       "link",task,localOnly(k)?"link":"download"));
 }
@@ -226,7 +226,7 @@ function taskRow(j){
       ${p.rate?`<span>${bytes(p.rate)}/s</span>`:""}${p.reused?`<span>复用 ${bytes(p.reused)}</span>`:""}
       ${p.connections?`<span>${esc(p.connections)} 个连接</span>`:""}${p.wait?`<span>等待 ${esc(p.wait)} 秒</span>`:""}</div>`;
   const retry=["cancelled","interrupted","failed","blocked"].includes(j.status);
-  const issues=ok&&j.kind==="audit"&&(r.issues||r.checked?.some(c=>c.error||c.partial||c.pending));
+  const issues=ok&&["audit","adopt_legacy"].includes(j.kind)&&(r.issues||r.checked?.some(c=>c.error||c.partial||c.pending));
   const actionFor=c=>{
     if(c.error?.code!=="missing"||c.error.detail)return c.error?.action;
     const help={names:"可从资料库页导入原件或获取公开版。",documents:"请确认旧版软件目录中的资料清单。",ecotox:"可从资料库页获取，或导入获准的日期归档。"};
@@ -465,7 +465,7 @@ function scopeDetails(includePublic=true){
   const online=`<p>桌面版可以按组件取得 PubChem 分子结构、同义词、BioAssay、EPA ECOTOX、Reactome 与 GOA 五组公开来源。具体可用性取决于来源许可、当前版本和网络。</p>`;
   return `${includePublic?online:""}<p>原整库清单的下列九类仍需个人材料、专用清单或独立授权。新版没有把它们计入在线可用组件。</p>
     <div class="tags">${["基础库","EPA ToxVal","全文资料","本地 KEGG","分子来源","原始资料","重建来源","来源目录","ToxRef"].map(x=>badge(x)).join("")}</div>
-    <p>整库迁移、旧项目专用分析和第三方全文的分发仍需单独核验。请保留旧版软件和原件。</p>`;
+    <p>在「接入旧版资料」按清单预览可用文件。旧项目的专用分析与第三方全文的许可仍需单独核验。请保留旧版软件和原件。</p>`;
 }
 function scope(){
   show("资料与版本范围",scopeDetails(),btn("close","知道了","primary"))

@@ -168,6 +168,45 @@ class Documents(unittest.TestCase):
         self.app.store.set_registration(self.key,g["id"],"enabled")
         self.assertEqual(snap.inventory(dict(generation=g["id"]))["total"],2)
 
+    def test_base_media(self):
+        import media_v2,public_current_base as browser
+        source=self.folder/"input"
+        source.mkdir()
+        owner=self.folder/"fixture/software/app"
+        owner.mkdir(parents=True)
+        data=b"data-only synthetic row"
+        raw=dict(bytes=len(data),sha256=hashlib.sha256(data).hexdigest())
+        doc=dict(schema="fish-full-recovery-manifest-v1",scope="example",
+                 files=[dict(raw,path="data/example.txt",route={"object":"part.bin"})],
+                 objects={"part.bin":dict(raw,kind="file")})
+        key=hashlib.sha256(b"ok").hexdigest()
+        paths={"public-base-recovery.json":doc,
+               "public-base-parts.json":dict(archives=[],manifest_sha256=key),
+               "dataverse-files.json":{"part.bin":1,browser.RELEASE:2}}
+        pins={}
+        for name,value in paths.items():
+            body=json.dumps(value).encode()
+            (owner/name).write_bytes(body)
+            pins[name]=hashlib.sha256(body).hexdigest()
+        params=dict(path=str(source),owner=str(owner.parents[1]))
+        def installed(ctx):
+            from assets_v2 import generation
+            path=ctx.root/"public-base-data/data/example.txt"
+            self.assertEqual(path.read_bytes(),data)
+            return generation(ctx,"base",{path:raw["sha256"]},count=1,label="Synthetic data")
+        with patch.object(browser,"RELEASE_BYTES",2),patch.object(browser,"RELEASE_SHA",key),\
+             patch.object(media_v2,"PINS",pins),patch.object(media_v2,"base",installed),\
+             patch.object(media_v2,"check_room"),patch("full_recovery.space"):
+            info=media_v2.inspect_media(self.app,self.key,params)
+            self.assertEqual(len(info["missing"]),2)
+            self.assertEqual(info["batches"][0]["ids"],[2,1])
+            (source/browser.RELEASE).write_bytes(b"ok")
+            (source/"part.bin").write_bytes(data)
+            self.assertEqual(media_v2.inspect_media(self.app,self.key,params)["ready"],1)
+            self.job("base_media",**params)
+            self.assertEqual(media_v2.inspect_media(self.app,self.key,params)["restored"],1)
+            self.assertEqual((source/"part.bin").read_bytes(),data)
+
     def test_extraction(self):
         from openpyxl import Workbook
         from pypdf import PdfWriter

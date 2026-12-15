@@ -1,0 +1,139 @@
+"""Desktop bridge for the fixed, local Dataverse release reader. No browser credentials."""
+from pathlib import Path
+import tempfile
+
+from assets_v2 import BASE_LIST,base,member,copy_verified
+from diagnostics import Fault
+from library_v2 import scoped
+from store_v2 import read_object,safe
+from transport import check_room,GIB
+
+PINS={
+    "public-base-recovery.json":"ddb7e25e50bf323777408bfc9a58f2350dbd48008fcb4e7b83d971c562e2b91f",
+    "public-base-parts.json":"eee18c90042f5cbf80e8220d4855620caf6221ceecbf081c345794005590dc89",
+    "dataverse-files.json":"d069e6fc866cf4e7ef5b033afee1eaf1fe253da5295dfb7d2d8996531ec7b45c",
+    "reader-files.json.gz":BASE_LIST,
+}
+
+
+def metadata(service,key,args,cancel):
+    record=service.store.get("library",key)
+    if record["mode"]=="example" or key!=service.store.selected():
+        raise Fault("version_conflict")
+    root=scoped(service,record)
+    folder=args.get("owner") or record.get("owner")
+    result={}
+    for name,sha in PINS.items():
+        p=member(root,".fish-v2/catalog/"+name)
+        if not p.exists() and folder:
+            p=member(safe(folder),"software/app/"+name)
+        if not p.is_file():
+            raise Fault("missing","请选择带有原始基础分发库清单的 .21 软件目录。")
+        if service.store.hash(p,cancel)!=sha:
+            raise Fault("hash_mismatch",name)
+        result[name]=p
+    return root,result
+
+
+def prepare(service,key,args,cancel=lambda:None):
+    import public_current_base as current
+    import full_recovery as engine
+    root,paths=metadata(service,key,args,cancel)
+    listing=paths["public-base-recovery.json"]
+    doc,_=engine.manifest(listing)
+    parts=read_object(paths["public-base-parts.json"])
+    ids=read_object(paths["dataverse-files.json"])
+    if parts["manifest_sha256"]!=current.RELEASE_SHA:
+        raise Fault("hash_mismatch")
+    split={row["name"]:row["parts"] for row in parts["archives"]}
+    src=safe(args["path"]) if args.get("path") else None
+    if src and not src.is_dir():
+        raise Fault("missing","请选择存放基础库下载文件的目录。")
+    media=current.BrowserMedia(src,doc["objects"],split)
+    target=member(root,"public-base-data")
+    remaining={row["path"] for row in doc["files"]}
+    if target.exists():
+        state=engine.status(listing,target)
+        if state["changed_files"]:
+            raise Fault("hash_mismatch","已恢复文件发生变化。请保留原件，换一个空资料库恢复。")
+        remaining=set(state["missing_files"])
+        media.verified_target=True
+    needed={}
+    size=0
+    for row in doc["files"]:
+        if row["path"] in remaining:
+            needed.setdefault(row["route"]["object"],[]).append(row)
+            size+=row["bytes"]
+    layouts={}
+    missing=[]
+    if not (media.has_manifest or media.verified_target):
+        missing.append((current.RELEASE,current.RELEASE_BYTES))
+    largest=0
+    for name in needed:
+        cancel()
+        obj=doc["objects"][name]
+        paths_for_file=media.layout(name,obj)
+        if paths_for_file:
+            layouts[name]=paths_for_file
+            if len(paths_for_file)>1 or paths_for_file[0][0][1] is not None:
+                largest=max(largest,obj["bytes"])
+        elif name not in media.files:
+            for part in split.get(name,[dict(name=name,bytes=obj["bytes"])]):
+                if part["name"] not in media.files:
+                    missing.append((part["name"],part["bytes"]))
+    # Only fixed, publicly documented file IDs. The default browser handles permissions.
+    batches=[]
+    for name,count in missing:
+        ident=ids.get(name)
+        if type(ident) is not int or ident<=0:
+            raise Fault("source_invalid","基础库清单缺少附件编号。")
+        if not batches or batches[-1]["bytes"]+count>current.BUNDLE_LIMIT or len(batches[-1]["ids"])>=40:
+            batches.append(dict(ids=[],bytes=0))
+        batches[-1]["ids"].append(ident)
+        batches[-1]["bytes"]+=count
+    for group in batches:
+        group["url"]="https://dataverse.harvard.edu/api/access/datafiles/"+",".join(map(str,group["ids"]))+"?format=original"
+    info=dict(total=len(doc["files"]),restored=len(doc["files"])-len(remaining),archives=len(needed),
+              ready=len(layouts),missing=[name for name,_ in missing],batches=batches,
+              expanded=size,overhead=largest,budget=size+largest+16*GIB)
+    return info,paths,root,target,doc,layouts
+
+
+def inspect_media(service,key,args):
+    try:
+        return prepare(service,key,args)[0]
+    except (ValueError,KeyError) as exc:
+        raise Fault("source_invalid","无法读取基础库清单或恢复记录。") from exc
+
+
+def recover(ctx):
+    import full_recovery as engine
+    from public_base_media import archive_path
+    try:
+        info,paths,root,target,doc,layouts=prepare(ctx.service,ctx.key,ctx.args,ctx.cancel)
+        if info["missing"] or info["ready"]!=info["archives"]:
+            raise Fault("missing","归档或分片尚不完整，请预览缺件并补齐。")
+        for name,sha in PINS.items():
+            copy_verified(ctx,paths[name],member(ctx.private,"catalog/"+name),sha)
+        listing=member(ctx.private,"catalog/public-base-recovery.json")
+        check_room(root,info["expanded"]+info["overhead"],floor=16*GIB)
+        if not target.exists():
+            engine.initialize(listing,target)
+        for i,(name,layout) in enumerate(layouts.items()):
+            ctx.report("恢复基础分发库",label=name,done=i,total=len(layouts),unit="files")
+            with tempfile.TemporaryDirectory(dir=ctx.private,prefix="base-") as td:
+                scratch=Path(td)
+                with archive_path(layout,doc["objects"][name],scratch,ctx.cancel) as source:
+                    mapping=scratch/"media.json"
+                    engine.new_file(mapping,engine.encoded(dict(schema="fish-full-recovery-media-v1",
+                                                                objects={name:str(source)})))
+                    engine.apply_object(listing,target,mapping,name,checkpoint=lambda *_:ctx.cancel())
+        state=engine.status(listing,target)
+        if state["missing_files"] or state["changed_files"]:
+            raise Fault("hash_mismatch","基础分发库仍有缺失或不相符的文件，原版本已保留。")
+        change=base(ctx)
+        if change["receipt"]["count"]<info["total"]:
+            raise Fault("bad_index","恢复资料和查询清单未能完整绑定。")
+        return dict(message=change["receipt"]["label"]+"。本地授权别名与其他来源另行核对。"),[change]
+    except (ValueError,KeyError) as exc:
+        raise Fault("source_invalid","恢复清单、分片或目标记录不符。请保留原件并核对同一版本的附件。") from exc

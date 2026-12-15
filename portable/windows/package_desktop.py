@@ -19,7 +19,7 @@ COMPILER=Path(os.environ.get("SystemRoot","."))/"Microsoft.NET/Framework64/v4.0.
 PYTHON_URL="https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
 PYTHON_SHA="52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 EXISTING=(
-    "base_release_tools.py","portable_common.py","data_preparation.py","local_library_discovery.py",
+    "base_release_tools.py","full_recovery.py","public_base_media.py","public_current_base.py","portable_common.py","data_preparation.py","local_library_discovery.py",
     "current_synonyms.py","synonym_materials.py","current_sdf_reader.py","public_ecotox.py",
     "current_pathways.py","rebuild_pathway_sources.py","sources/library_download.py",
     "components/current_bioassay.py","components/current_bioassay_worker.py",
@@ -129,7 +129,7 @@ def package(work,platform_only=False):
         return
     for name in ("portable_boot.py","store_v2.py","diagnostics.py","transport.py","library_v2.py",
                  "assets_v2.py","sources_v2.py","recovery_v2.py","queries_v2.py","catalogue_v2.py","network_v2.py","exports_v2.py",
-                 "restore_v2.py","legacy_v2.py","documents_v2.py","semantic_v2.py","ui/papers.js",
+                 "restore_v2.py","legacy_v2.py","media_v2.py","documents_v2.py","semantic_v2.py","ui/papers.js",
                  "ui/index.html","ui/medaka-filled.png","ui/workspace.js","ui/network.js","ui/atlas.js","ui/workspace.css",
                  "ui/desktop.js","ui/desktop.css"):
         dst=app/name

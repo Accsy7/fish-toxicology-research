@@ -332,6 +332,32 @@ function collectionDialog(){
 const checked=name=>[...modal.querySelectorAll('input[name="'+name+'"]:checked')].map(el=>el.value);
 async function workspaceAction(a,id,b){
   if(a.startsWith("graph-")||a==="quick-graph"||a==="browse-graph"||a==="record-graph")return graphAction(a,id,b);
+  if(a==="base-media"){
+    show("基础分发库",`<p>选择本人获准取得的基础分发库清单和归档所在目录。兼容浏览器下载的整包、分片和原始附件。未下载时可先查看缺件。</p>
+      ${pathField("media-path","归档所在目录（可选）","下载文件所在目录")}
+      ${pathField("media-owner",".21 软件目录（已有清单可留空）","已解压的 FishToxicology")}
+      <p>基础分发库含 399 项，另有一项身份别名资料需独立核对。预览和恢复只读本机原件，下载由浏览器和来源网站处理。</p>`,
+      btn("close","取消")+btn("ws-media-plan","检查归档","primary"));
+    $("#media-owner").value=work.media?.owner||state.owner||"";
+    $("#media-path").value=work.media?.path||"";return
+  }
+  if(a==="media-plan"){
+    const w=work,args={owner:$("#media-owner").value.trim().replace(/^"(.*)"$/,"$1"),path:$("#media-path").value.trim().replace(/^"(.*)"$/,"$1")};
+    const data=await api("base-plan",{args});
+    if(!$("#media-owner")||!modal.open||w!==work)return;
+    w.media=args;
+    show("基础分发库 · 核对结果",`<dl class="plan"><dt>已恢复</dt><dd>${nfmt(data.restored)} / ${nfmt(data.total)} 个文件</dd>
+      <dt>就绪归档</dt><dd>${nfmt(data.ready)} / ${nfmt(data.archives)} 个</dd>
+      <dt>新增原件</dt><dd>${bytes(data.expanded)}　·　临时空间 ${bytes(data.overhead)}</dd>
+      <dt>空间预算</dt><dd>${bytes(data.budget)}（含 16 GiB 余量）　·　可用 ${bytes(state.space.free)}</dd></dl>
+      ${data.missing.length?`<p class="notice amber">缺少 ${nfmt(data.missing.length)} 个附件。请在有访问权限的浏览器中分批下载，保留原名，完成后重新检查。</p>
+        <div class="actions">${data.batches.map((g,i)=>`<a class="publisher" href="${esc(g.url)}" rel="noreferrer noopener" target="_blank">Harvard Dataverse · 第 ${i+1} 批 (${bytes(g.bytes)})</a>`).join("")}</div>
+        <details><summary>查看缺件</summary><ul>${data.missing.map(n=>`<li>${esc(n)}</li>`).join("")}</ul></details>`:
+      "<p>已定位所需附件，开始后核对摘要并在资料目录恢复，保留原有数据。</p>"}
+      ${data.budget>state.space.free?'<p class="notice amber">空间不足，请确认资料目录和可用空间。</p>':""}`,
+      btn("ws-base-media","重新选择","secondary")+btn("close","关闭")+(!data.missing.length&&data.budget<=state.space.free?btn("ws-media-start","核对并恢复","primary"):""),true);return
+  }
+  if(a==="media-start")return task("base_media",work.media);
   if(a==="digest"){
     const digest=state.jobs.items.find(j=>j.id===id)?.receipt?.sha256;
     if(digest){try{await navigator.clipboard.writeText(digest);message("已复制 SHA-256。")}catch{show("SHA-256",`<input readonly id="copy-digest" value="${esc(digest)}">`,btn("close","关闭"));$("#copy-digest").select()}}

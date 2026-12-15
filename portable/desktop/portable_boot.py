@@ -117,6 +117,9 @@ def api(s,action,data):
         return {}
     if not key or store.selected()!=key:
         raise Fault("version_conflict","请重新选择当前资料库。")
+    if action=="base-plan":
+        from media_v2 import inspect_media
+        return inspect_media(app,key,data["args"])
     if action=="restore-plan":
         from restore_v2 import plan
         return plan(app,key,data["args"])

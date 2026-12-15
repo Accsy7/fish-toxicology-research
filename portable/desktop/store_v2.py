@@ -15,7 +15,7 @@ from diagnostics import Fault, classify
 
 VERSION = "2.0.0-rc.3"
 SCHEMA = 2
-KINDS = {"restore_library","adopt_legacy","personal_import","personal_index","personal_restore","personal_embed","export_library","audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
+KINDS = {"base_media","restore_library","adopt_legacy","personal_import","personal_index","personal_restore","personal_embed","export_library","audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
 STATES = ("queued","running","cancelling","cancelled","complete","interrupted","failed","blocked")
 LEGACY_GROUPS=("epa-toxval","fulltext","kegg-local","molecular-sources","originals","rebuilt-sources",
                "source-catalogs","toxref","ecotox","reactome-goa","activity-source","bioassay-snapshots","synonym-source")

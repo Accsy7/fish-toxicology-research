@@ -305,6 +305,9 @@ class Context:
             return dict(message="示例库可用，仅供熟悉操作。"),assets.example(self)
         if self.library["mode"]=="example":
             raise Fault("no_library","请先创建或选择正式资料库。")
+        if self.kind=="base_media":
+            from media_v2 import recover
+            return recover(self)
         if self.kind=="restore_library":
             from restore_v2 import restore
             return restore(self)
@@ -493,7 +496,7 @@ class LibraryService:
         if (kind=="example" and record["mode"]!="example") or (
                 record["mode"]=="example" and kind not in ("example","verify","rollback","audit","export_library")):
             raise Fault("invalid_request","示例与个人资料必须分开管理。")
-        fields={"restore_library":{"path","token","sha256"},
+        fields={"base_media":{"owner","path"},"restore_library":{"path","token","sha256"},
                 "adopt_legacy":{"path","owner","groups","max_copy"},
                 "export_library":{"token","scope","format","query","tables"},
                 "personal_import":{"paths"},"personal_restore":{"path"},"personal_index":{"generation"},
