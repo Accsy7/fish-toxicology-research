@@ -12,6 +12,7 @@ Windows 桌面候选版仅附程序、依赖及说明。各依赖许可和文件
 | --- | --- |
 | openpyxl 3.1.5 | MIT; copyright openpyxl contributors. The workpack retains `toolkit/vendor/licenses/openpyxl/LICENCE.rst`. / 保留上游版权及完整许可。 |
 | et_xmlfile 2.0.0 | MIT and the Python license for included Python-derived code; see `toolkit/vendor/licenses/et_xmlfile/LICENCE.rst`, `LICENCE.python` and `AUTHORS.txt`. / 同时保留 MIT、所含 Python 衍生代码的许可和作者名单。 |
+| [RDKit.js 2026.9.3](https://rdkitjs.com/) | BSD-3-Clause. The Windows installer includes the [upstream copyright and license](https://github.com/rdkit/rdkit/blob/Release_2026_09_3/license.txt) in `software/app/licenses/RDKit-2026.9.3.txt`. / 用于离线显示原始结构，安装包保留完整版权及许可。 |
 | 3Dmol.js 2.5.5 | BSD-3-Clause; University of Pittsburgh and contributors. Included GLmol, Three.js and jQuery notices remain in `database-browser/licenses/3dmol/`. GLmol's MIT option is used. / 保留其内含组件署名。 |
 | vis-network 10.1.2 | MIT or Apache-2.0; Almende B.V. and visjs contributors. Both upstream texts remain in `database-browser/licenses/vis-network/`. / 保留上游双许可文本。 |
 | Browser runtime dependencies / 网页运行依赖 | Package names, versions, upstream archives, checksums and license-file paths are listed in `LICENSES/third-party/browser-runtime/inventory.json`. The browser uses React 19.2.8, React DOM 19.2.8, Scheduler 0.27.0 and html-to-image 1.11.13 (MIT). esbuild 0.27.4 (MIT) is the build tool. / 网页运行依赖及构建工具 esbuild 均附完整 MIT 许可。 |

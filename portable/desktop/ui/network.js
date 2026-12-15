@@ -2,7 +2,7 @@
 // Only local, verified relationships are drawn. Space, degree and motion carry no scientific meaning.
 const graphColors={toxicity:"#137da3",properties:"#bd7030",environment:"#50925d",bioactivity:"#6157ac",
   record:"#266689",chemical:"#0a8a90",species:"#9f588e",source:"#806036",endpoint:"#b85664",other:"#5a71a7"};
-const graphTypes={chemical:"物质",cid:"物质",cas:"CAS",aid:"测定",sid:"物质",species:"物种",taxon:"物种",taxid:"物种",
+const graphTypes={record_key:"记录编号",identifier:"来源标识",category:"家族",dtxsid:"物质",chemical:"物质",cid:"物质",cas:"CAS",aid:"测定",sid:"物质",species:"物种",taxon:"物种",taxid:"物种",
   endpoint:"指标",target:"靶点",record:"记录",source:"来源",protein:"蛋白",gene:"基因",pathway:"通路",document:"文档",term:"GO",name:"名称"};
 const domains={toxicity:"毒性",properties:"理化性质",environment:"环境与体内过程",bioactivity:"生物作用"};
 const supportNames={experimental:"实验记录",pending_verification:"待核验",inferred_annotation:"推断注释",model_prediction:"模型预测"};
@@ -274,9 +274,12 @@ function mountGraph(){
       const label=p.node.kind==="record"&&p.node.row?.record_id?p.node.row.record_id:p.node.label;
       const text=[...String(label)].length>21?[...String(label)].slice(0,20).join("")+"…":String(label);
       ctx.font=(strong?"600 13px":"12px")+' "Microsoft YaHei UI", "Segoe UI", sans-serif';
-      const w=ctx.measureText(text).width+9,px=Math.max(w/2+3,Math.min(width-w/2-3,x)),py=y+r+(strong?19:13);
-      if(py>height-3||(!strong&&(drawn.some(pos=>Math.abs(pos.x-px)<(pos.w+w)/2&&Math.abs(pos.y-py)<18)||
-        g.nodes.some(v=>v!==p&&Math.abs(at.get(v).x-px)<w/2+glyph(v)&&Math.abs(at.get(v).y-py)<10+glyph(v)))))continue;
+      const w=ctx.measureText(text).width+9;
+      const px=Math.max(w/2+3,Math.min(width-w/2-3,x)),delta=r+(strong?19:13);
+      const slots=[y+delta,y-delta].filter(z=>z<height-9&&z>32);
+      const py=slots.find(z=>!drawn.some(pos=>Math.abs(pos.x-px)<(pos.w+w)/2&&Math.abs(pos.y-z)<18)&&
+        !g.nodes.some(v=>v!==p&&Math.abs(at.get(v).x-px)<w/2+glyph(v)&&Math.abs(at.get(v).y-z)<10+glyph(v)))??(strong?slots[0]:null);
+      if(py==null)continue;
       ctx.strokeStyle="#fbfdfe";ctx.lineWidth=5;ctx.lineJoin="round";ctx.strokeText(text,px,py);
       ctx.fillStyle=strong?"#12334b":"#3e576b";ctx.fillText(text,px,py);
       drawn.push({x:px,y:py,w})

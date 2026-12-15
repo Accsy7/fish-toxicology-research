@@ -29,6 +29,9 @@ STATIC={"/":("index.html","text/html; charset=utf-8"),
         "/workspace.js":("workspace.js","text/javascript; charset=utf-8"),
         "/atlas.js":("atlas.js","text/javascript; charset=utf-8"),
         "/papers.js":("papers.js","text/javascript; charset=utf-8"),
+        "/depict.js":("depict.js","text/javascript; charset=utf-8"),
+        "/RDKit_minimal.js":("RDKit_minimal.js","text/javascript; charset=utf-8"),
+        "/RDKit_minimal.wasm":("RDKit_minimal.wasm","application/wasm"),
         "/profiles.js":("profiles.js","text/javascript; charset=utf-8"),
         "/network.js":("network.js","text/javascript; charset=utf-8"),
         "/desktop.js":("desktop.js","text/javascript; charset=utf-8"),
@@ -209,8 +212,10 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Referrer-Policy","no-referrer")
         self.send_header("X-Frame-Options","DENY")
         self.send_header("Cross-Origin-Resource-Policy","same-origin")
+        # The offline drawing worker alone needs WebAssembly compilation.
+        script="'self' 'wasm-unsafe-eval'" if self.path=="/depict.js" else "'self'"
         self.send_header("Content-Security-Policy",
-            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
+            f"default-src 'none'; script-src {script}; worker-src 'self'; style-src 'self'; img-src 'self' blob:; "
             "connect-src 'self'; object-src 'none'; frame-ancestors 'none'; form-action 'none'; base-uri 'none'")
         if filename:
             self.send_header("Content-Disposition",'attachment; filename="'+filename+'"')

@@ -294,7 +294,23 @@ button[aria-busy=true]:not(.link){opacity:.85}
 #comparison-tools strong{font-size:17px;color:var(--accent)}
 #comparison-tools button,.group-label button,.group-label select{min-height:33px;padding-block:4px}
 dialog.compare{width:min(1220px,calc(100% - 32px));max-height:calc(100dvh - 40px);border-radius:8px}
-dialog.compare[open]{display:flex;flex-direction:column}
+dialog.compare[open]{display:flex;flex-direction:column;overflow:hidden;height:min(790px,calc(100dvh - 40px))}
+#comparison-body{min-height:100%;display:flex;flex-direction:column}
+.compare>.d-body{flex:1}
+.compare>.d-head{padding-block:17px}
+.compare .d-head .icon{width:34px;height:34px;min-height:34px;border-radius:7px}
+.compare .d-head .icon .i{width:20px;height:20px}
+.compare .d-head .icon:hover:enabled{background:#e4eff5;color:#145971}
+.compare .group-picker .table-picker{max-height:196px;overflow:auto}
+.reading-placeholder{color:var(--secondary);padding:3px 0 12px}
+.reading-placeholder>div:first-child,.paused-note{display:flex;gap:9px;align-items:center;padding:6px 0 12px;color:#426578}
+.reading-placeholder span{width:15px;height:15px;border:2px solid #daebf2;border-top-color:var(--accent);border-radius:50%;animation:wait .8s linear infinite}
+.reading-placeholder>div+div{padding:17px 4px;border-top:1px solid #edf2f6}
+.reading-placeholder i{display:block;height:7px;background:#e5eff4;border-radius:6px;width:68%;animation:reading-pulse 1.6s ease-in-out infinite alternate}
+.reading-placeholder i+i{margin-top:12px;background:#e9f1f5;width:90%}
+.reading-placeholder i:last-child{width:53%}
+@keyframes reading-pulse{to{opacity:.45}}
+@media(prefers-reduced-motion:reduce){.reading-placeholder span,.reading-placeholder i{animation:none}}
 .compare>.d-head,.compare>.d-foot{flex:none}
 .compare>.d-body{min-width:0;overflow:auto;overscroll-behavior:contain;padding-block:16px 20px}
 .compare .d-head h2{letter-spacing:-.3px}
@@ -309,7 +325,7 @@ dialog.compare[open]{display:flex;flex-direction:column}
 #comparison-status small{margin-left:auto;font-size:12px}
 #comparison-status progress{width:88px;height:5px;accent-color:var(--accent)}
 #comparison-status .link{min-height:22px;padding:0}
-#comparison-grid{max-height:56dvh;border:1px solid var(--rule);border-radius:6px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#b2c6d4 transparent}
+#comparison-grid{flex:1 1 auto;height:0;min-height:168px;border:1px solid var(--rule);border-radius:6px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#b2c6d4 transparent}
 #comparison-grid table{border-collapse:separate;border-spacing:0;min-width:100%;width:auto}
 #comparison-grid th,#comparison-grid td{padding:12px 16px;text-align:left;white-space:pre-line;vertical-align:top;line-height:1.6;overflow-wrap:anywhere}
 #comparison-grid th{background:var(--soft);position:sticky;z-index:1}
@@ -335,6 +351,7 @@ dialog.compare[open]{display:flex;flex-direction:column}
 .obs summary b{font-variant-numeric:tabular-nums;color:#124766;font-weight:600}
 .obs summary small,#comparison-grid small{color:var(--secondary);font-size:12px}
 @media(max-width:680px){
+  dialog.compare[open]{height:calc(100dvh - 12px)}
   dialog.compare{width:calc(100% - 12px);max-height:calc(100dvh - 12px)}
   .compare .d-body,.compare .d-head,.compare .d-foot{padding:12px}
   .compare .d-head h2{font-size:16px}
@@ -347,3 +364,12 @@ dialog.compare[open]{display:flex;flex-direction:column}
   #comparison-tools{gap:6px;padding:9px 12px}
   #comparison-tools button,.compare .d-foot button{font-size:13px}
 }
+.structure{height:154px;display:grid;place-items:center;overflow:hidden;color:var(--quiet);font-size:12px;background:white}
+.structure img{display:block;max-width:100%;width:320px;max-height:100%;object-fit:contain}
+#comparison-grid .structure{height:105px}
+#comparison-grid .structure img{height:105px}
+#comparison-grid .obs-set,#comparison-grid .profile-raw,#comparison-grid .structure,#comparison-grid .reading-placeholder{white-space:normal}
+#comparison-grid td:has(.profile-raw){white-space:normal}
+#comparison-grid .record-fields dd{white-space:pre-wrap}
+#comparison-grid thead strong{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+#comparison-grid .obs summary small{line-height:1.45}

@@ -1,4 +1,54 @@
 "use strict";
+
+// A small, version-local cache avoids redrawing the unchanged columns as each
+// dossier arrives. No source string is sent to an external origin or put in a URL.
+let drawingWorker,drawingTimer;
+const drawingRequests=new Map();
+function disposeDrawing(){
+  drawingWorker?.terminate();drawingWorker=null;
+  for(const reply of drawingRequests.values())reply({error:"绘图组件没有响应，原始数据仍可查看。"});
+  drawingRequests.clear()
+}
+function requestDrawing(source){
+  clearTimeout(drawingTimer);
+  drawingTimer=setTimeout(disposeDrawing,30000);
+  if(!drawingWorker){
+    drawingWorker=new Worker("/depict.js");
+    drawingWorker.onmessage=({data})=>{drawingRequests.get(data.id)?.(data);drawingRequests.delete(data.id)};
+    drawingWorker.onerror=e=>{e.preventDefault();disposeDrawing()}
+  }
+  const id=crypto.randomUUID();
+  return new Promise(resolve=>{drawingRequests.set(id,resolve);drawingWorker.postMessage({id,source})})
+}
+function sourceStructure(row){
+  const r=lowFields(row);
+  return r.molfile||r.molblock||r.smiles||r.isomeric_smiles||r.canonical_smiles
+}
+function structureCell(i=0){
+  return `<div class="structure" data-structure="${i}"><small>正在绘制二维结构…</small></div>`
+}
+async function drawStructure(target,source){
+  if(!target)return;
+  try{
+    const cache=work.structures??=new Map();
+    if(!cache.has(source)){
+      if(cache.size>16)cache.delete(cache.keys().next().value);
+      cache.set(source,requestDrawing(source))
+    }
+    const response=await cache.get(source);
+    if(!target.isConnected)return;
+    if(response.error){cache.delete(source);throw new Error(response.error)}
+    // Do not inject SVG markup in the document.
+    const img=new Image(),url=URL.createObjectURL(new Blob([response.svg],{type:"image/svg+xml"}));
+    img.alt="来源结构的二维示意图";img.src=url;
+    try{await img.decode()}finally{URL.revokeObjectURL(url)}
+    target.replaceChildren(img)
+  }catch(e){target.textContent=e.message||"无法绘制，请查看原始结构字段。"}
+}
+function structurePreview(row){
+  return sourceStructure(row)?structureCell():""
+}
+
 // The selection belongs to a snapshot. Identity is source table + exact key, never a label.
 function chemicalRow(t,row){
   let source=t,field=t.compare;
@@ -108,6 +158,11 @@ function displayObservation(row){
     <small>${esc([source,...context,profileNames[row.support_type]||row.support_type].filter(Boolean).join(" · "))}</small></summary>
     ${rowDetails(row)}</details>`
 }
+function comparePlaceholder(){
+  return `<div class="reading-placeholder" role="status">
+    <div><span aria-hidden="true"></span>正在读取档案…</div>
+    ${[0,1,2].map(()=>'<div aria-hidden="true"><i></i><i></i><i></i></div>').join("")}</div>`
+}
 function drawComparison(c){
   if(!compareCurrent(c))return;
   const group=compareGroup(c),results=group.map(i=>c.loaded.get(i.id));
@@ -134,9 +189,11 @@ function drawComparison(c){
     const cells=results.map(p=>p&&read(p,lowFields(p.record)));
     return cells.some(v=>v!=null&&v!=="")?line(label,cells):""
   }).join("");
+  const structures=results.map(p=>sourceStructure(p?.record));
+  const drawings=structures.some(Boolean)?line("二维结构",structures.map((v,i)=>v?structureCell(i):"未收录"),true):"";
   const evidence=group.map((v,i)=>{
     const p=results[i],err=c.errors.get(v.id);
-    if(!p)return err?detail(err):c.stopped?"已停止，尚未读取":staging("正在读取…");
+    if(!p)return err?detail(err):c.stopped?'<div class="paused-note">已停止，尚未读取</div>':comparePlaceholder();
     return `<div class="obs-set">${p.observations.map(displayObservation).join("")||'<small>未找到关联记录</small>'}
       ${p.more?btn("ws-cmp-more","继续读取记录","link",i,"plus"):""}</div>`
   });
@@ -145,8 +202,9 @@ function drawComparison(c){
   const target=$("#comparison-grid"),scroll=target.scrollTop,x=target.scrollLeft;
   const opened=[...target.querySelectorAll("td")].map(cell=>[...cell.querySelectorAll("details")].map(d=>d.open));
   target.innerHTML=`<table><thead><tr><th>比较项目</th>${header}</tr></thead>
-    <tbody>${values}${line("关联方式",info,true)}${line("实验与性质",evidence,true)}</tbody></table>`;
+    <tbody>${drawings}${values}${line("关联方式",info,true)}${line("实验与性质",evidence,true)}</tbody></table>`;
   target.querySelectorAll("td").forEach((cell,i)=>cell.querySelectorAll("details").forEach((d,j)=>{d.open=!!opened[i]?.[j]}));
+  structures.forEach((v,i)=>{if(v)drawStructure($('[data-structure="'+i+'"]',target),v)});
   target.scrollTop=scroll;target.scrollLeft=x
 }
 async function loadGroup(c){
@@ -175,7 +233,8 @@ function saveComparison(c){
     const p=c.loaded.get(v.id);
     if(!p)continue;
     const t=currentTable(v.table);
-    const header=[sample()?"example":"library",t.name,t.source,p.revision,p.key,v.name,JSON.stringify(p.identifiers),
+    const fields=lowFields(p.record);
+    const header=[sample()?"example":"library",t.name,t.source,p.revision,p.key,fields.preferred_name||fields.name||fields.title||v.name,JSON.stringify(p.identifiers),
       JSON.stringify(p.families),p.link,JSON.stringify(p.record)];
     for(const r of p.observations.length?p.observations:[null])rows.push([...header,r?JSON.stringify(r):"",p.more?"yes":"no"])
   }

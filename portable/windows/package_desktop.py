@@ -49,6 +49,46 @@ def extract(package,dest):
         archive.extractall(dest)
 
 
+def get_drawer(work,app):
+    """Pinned upstream distribution. Only the builder needs network access."""
+    import base64
+    import tarfile
+    import time
+    import urllib.error
+    url="https://registry.npmjs.org/@rdkit/rdkit/-/rdkit-2026.9.3.tgz"
+    expected="95tRQOv/ouVdi132vuLJGiTFhBWkfCM3bTANHWd6l7cBroilbkNfrfpaKiSMuiELy2i98TF1gRnlBTaedbXXqw=="
+    notice="https://raw.githubusercontent.com/rdkit/rdkit/Release_2026_09_3/license.txt"
+    notice_digest="daeb8d194502cbcf34c05c39541a0d02be65bc9bada5b891c1974cd24e9fca30"
+    def fetch(addr,limit):
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(addr,timeout=60) as stream:
+                    return stream.read(limit)
+            except (OSError,urllib.error.URLError):
+                if attempt==2:
+                    raise
+                time.sleep(2**attempt)
+    data=fetch(url,12*1024**2)
+    if base64.b64encode(hashlib.sha512(data).digest()).decode()!=expected:
+        raise ValueError("RDKit.js archive digest mismatch")
+    terms=fetch(notice,65536)
+    if hashlib.sha256(terms).hexdigest()!=notice_digest:
+        raise ValueError("RDKit.js copyright notice digest mismatch")
+    archive=work/"dependencies"/"rdkit-2026.9.3.tgz"
+    archive.write_bytes(data)
+    with tarfile.open(archive,"r:gz") as package:
+        for name in ("RDKit_minimal.js","RDKit_minimal.wasm"):
+            entry=package.getmember("package/dist/"+name)
+            if not entry.isfile() or entry.size>10*1024**2:
+                raise ValueError("Unexpected RDKit.js file")
+            (app/"ui"/name).write_bytes(package.extractfile(entry).read())
+    (app/"licenses"/"RDKit-2026.9.3.txt").write_bytes(terms)
+    ledger=app/"licenses"/"versions.json"
+    versions=json.loads(ledger.read_bytes())
+    versions[archive.name]=sha(archive)
+    ledger.write_text(json.dumps(versions,indent=2),"utf8")
+
+
 def get_runtime(work,app):
     wheels=work/"dependencies"
     wheels.mkdir()
@@ -129,12 +169,13 @@ def package(work,platform_only=False):
         return
     for name in ("portable_boot.py","store_v2.py","diagnostics.py","transport.py","library_v2.py",
                  "assets_v2.py","sources_v2.py","recovery_v2.py","queries_v2.py","catalogue_v2.py","network_v2.py","exports_v2.py",
-                 "restore_v2.py","legacy_v2.py","media_v2.py","documents_v2.py","semantic_v2.py","ui/papers.js","profiles_v2.py","ui/profiles.js",
+                 "restore_v2.py","legacy_v2.py","media_v2.py","documents_v2.py","semantic_v2.py","ui/papers.js","profiles_v2.py","ui/profiles.js","ui/depict.js",
                  "ui/index.html","ui/medaka-filled.png","ui/workspace.js","ui/network.js","ui/atlas.js","ui/workspace.css",
                  "ui/desktop.js","ui/desktop.css"):
         dst=app/name
         dst.parent.mkdir(parents=True,exist_ok=True)
         shutil.copy2(SOURCE/"desktop"/name,dst)
+    get_drawer(work,app)
     shutil.copy2(SOURCE/"desktop/使用说明.txt",dest/"使用说明.txt")
     files=[{"path":p.relative_to(dest).as_posix(),"bytes":p.stat().st_size,"sha256":sha(p)}
            for p in sorted(dest.rglob("*")) if p.is_file()]

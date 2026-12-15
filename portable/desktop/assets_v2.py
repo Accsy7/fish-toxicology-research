@@ -423,6 +423,9 @@ def example(ctx):
                     INSERT INTO proteins VALUES ('PR01','演示蛋白','G01');
                     INSERT INTO mechanism_evidence VALUES ('M01','演示节点一','示例关系','演示节点二');
                 """)
+                con.execute("ALTER TABLE chemicals ADD COLUMN smiles TEXT")
+                con.executemany("UPDATE chemicals SET smiles=? WHERE chemical_id=?",[
+                    (s,f"D0{i+1}") for i,s in enumerate(("CCO","CC(=O)O","CC(C)O","CCOC","CC(O)CO","C1CCCCC1"))])
                 con.executemany("INSERT INTO observations VALUES(?,?,?,?,?,?,?,?,?)",[
                     (f"EX-{i+1:03}",("toxicity","properties","environment","bioactivity")[i%4],1+i%2,
                      "D0"+str(1+(i//2)%6),"演示指标 "+str(i%3+1),"S0"+str(1+(i//3)%2),

@@ -216,10 +216,11 @@ function drawRows(){
 function showRow(i){
   const row=work.result.rows[i],t=currentTable(work.query.table);
   work.selectedRow=row;
-  show(t.title,`<p data-workspace-confirm>${esc(labels[t.component])}　·　${esc(t.source)}　·　${esc(work.result.version)}</p>${rowDetails(row)}`,
+  show(t.title,`<p data-workspace-confirm>${esc(labels[t.component])}　·　${esc(t.source)}　·　${esc(work.result.version)}</p>${structurePreview(row)}${rowDetails(row)}`,
     relatedButtons(t,row)+
     (t.component==="personal"&&row.document_id?btn("ws-read","阅读原文","secondary",row.document_id,"book"):"")+
-    btn("ws-record-graph","在关系图中定位","secondary",i,"network")+btn("close","关闭"),true)
+    btn("ws-record-graph","在关系图中定位","secondary",i,"network")+btn("close","关闭"),true);
+  drawStructure($(".structure",modal),sourceStructure(row))
 }
 const extraSources={"epa-toxval":"EPA ToxVal",fulltext:"全文资料","kegg-local":"本地 KEGG","molecular-sources":"分子来源",
   originals:"原始资料","rebuilt-sources":"重建来源","source-catalogs":"来源目录",toxref:"ToxRef",ecotox:"ECOTOX 快照",

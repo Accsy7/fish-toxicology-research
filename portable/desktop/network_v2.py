@@ -4,7 +4,7 @@ import struct
 from pathlib import PurePosixPath
 
 from assets_v2 import signature
-from catalogue_v2 import request_int, request_text, rdonly, unpack_record
+from catalogue_v2 import ident, request_int, request_text, rdonly, unpack_record
 from diagnostics import Fault
 from store_v2 import pack
 
@@ -58,7 +58,10 @@ class Graph:
         label=next((fields[k] for k in ("record_id","title","scientific_name","preferred_name","name","chemical_name",
                    "symbol","synonym","property_name","endpoint","label","source_id","id")
                     if fields.get(k)),t["title"]+" "+str(offset+1))
-        rec=self.node("record",[t["id"],row,offset],label,table=t["id"],title=t["title"],row=row,
+        identity=[row.get(k) for k in t["primary"]]
+        if not identity or any(x is None for x in identity):
+            identity=[row,offset]
+        rec=self.node("record",[t["component"],t["paths"][0],t["name"],identity],label,table=t["id"],title=t["title"],row=row,
                       component=t["component"],revision=self.snap.pins[t["component"]].g["revision"][:12])
         for field,value in row.items():
             col=field.casefold()
@@ -68,6 +71,10 @@ class Graph:
             if not kind or not isinstance(value,(int,str)) or not str(value).strip() or len(str(value))>512:
                 continue
             if kind=="record_key" and t["name"]=="observations":
+                continue
+            if kind=="identifier" and fields.get("namespace"):
+                item=self.identifier(t,str(fields["namespace"]),str(value))
+                self.edge(rec,item,field,t["id"])
                 continue
             space="" if kind in SHARED else t["component"]
             key=str(value)
@@ -79,8 +86,69 @@ class Graph:
             item=self.node(kind,[space,key],display,field=field,value=key,
                            focus=dict(kind=kind,value=key,component=space))
             self.edge(rec,item,field,t["id"])
+        self.aliases(t,row,rec)
         self.count+=1
         return rec
+
+    def describe(self):
+        # Resolve friendly labels in one query per source without scanning an
+        # unrelated table or changing the identity of a node.
+        directory={
+            "chemical":("chemicals","chemical_id",("preferred_name","name","name_zh")),
+            "taxon":("taxa","taxon_id",("scientific_name","common_name")),
+            "source":("sources","source_id",("title",)),
+            "category":("chemical_categories","category_id",("label",)),
+            "gene":("genes","gene_id",("symbol","name")),
+            "protein":("proteins","protein_id",("name","accession")),
+            "pathway":("pathways","pathway_id",("name","label")),
+        }
+        groups={}
+        for node in self.nodes.values():
+            kind=node["kind"]
+            space=node.get("focus",{}).get("component")
+            if kind in directory and space:
+                groups.setdefault((space,kind),{})[node["value"]]=node
+        for (component,kind),items in groups.items():
+            name,key,labels=directory[kind]
+            matches=[t for t in self.snap.tables.values() if t["name"]==name and t["engine"]=="sqlite"
+                     and t["component"]==component and t["primary"]==[key] and not t.get("derived")]
+            if len(matches)!=1:
+                continue
+            t=matches[0]
+            fields=[key]+[k for k in labels if k in t["columns"]]
+            sql=("SELECT "+",".join(ident(k) for k in fields)+" FROM "+ident(name)+
+                 " WHERE "+ident(key)+" IN ("+",".join("?" for _ in items)+")")
+            with closing(rdonly(self.snap.path(component,t["paths"][0]))) as db:
+                for r in db.execute(sql,tuple(items)):
+                    node=items.get(str(r[0]))
+                    if node:
+                        node.update(label=next((str(v)[:180] for v in tuple(r)[1:] if v),node["label"]),
+                                    table=t["id"],row=unpack_record(fields,r),
+                                    revision=self.snap.pins[component].g["revision"][:12])
+
+    def aliases(self,t,row,record):
+        if t["engine"]!="sqlite" or t["name"] not in ("observations","chemicals"):
+            return
+        target,key=("identifiers","record_id") if t["name"]=="observations" else ("chemical_identifiers","chemical_id")
+        if not row.get(key) or (target=="identifiers" and "chemical_id" in row):
+            return
+        from profiles_v2 import related
+        source=related(self.snap,t,target,[key,"namespace","identifier"])
+        if not source:
+            return
+        with closing(rdonly(self.snap.path(t["component"],t["paths"][0]))) as db:
+            # Bound only the initial view. All aliases remain available from the record.
+            sql="SELECT namespace,identifier FROM "+ident(target)+" WHERE "+ident(key)+"=? ORDER BY namespace,identifier LIMIT 8"
+            for namespace,value in db.execute(sql,(row[key],)):
+                if not (namespace and value):
+                    continue
+                child=self.identifier(t,str(namespace),str(value))
+                self.edge(record,child,namespace,source["id"])
+
+    def identifier(self,t,namespace,value):
+        focus=dict(kind="identifier",value=value,component=t["component"],namespace=namespace)
+        return self.node("identifier",[t["component"],namespace,value],namespace+" "+value,
+                         field="identifier",value=value,focus=focus,row=dict(namespace=namespace,identifier=value))
 
     def neighborhood(self,focus,begin,limit):
         kind=focus.get("kind")
@@ -96,6 +164,10 @@ class Graph:
                 if col.lower() not in FIELDS[kind]:
                     continue
                 query=dict(filters=[dict(field=col,op="eq",value=value)])
+                if kind=="identifier" and focus.get("namespace"):
+                    if "namespace" not in t["columns"]:
+                        continue
+                    query["filters"].append(dict(field="namespace",op="eq",value=request_text(focus["namespace"])))
                 # Read only enough to advance the continuation; never deduplicate by label.
                 with self.snap.stream(t,query,skip+limit+1) as iterator:
                     for i,row in enumerate(iterator):
@@ -108,6 +180,7 @@ class Graph:
                         self.data(t,row,i)
 
     def result(self,begin,table=None):
+        self.describe()
         self.snap.ensure()
         answer=dict(nodes=list(self.nodes.values()),edges=list(self.edges.values()),offset=begin,
                     next=begin+self.count if self.more else None,token=self.snap.token,table=table,

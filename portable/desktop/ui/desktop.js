@@ -587,7 +587,7 @@ async function action(b){
     selectedKind=id;go("queries");return;
   }
   if(a==="querypage"){await search(Number(id));return}
-  if(a==="record"){show("记录详情",`<dl>${Object.entries(queryResult.rows[Number(id)]).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v===null?"—":typeof v==="object"?JSON.stringify(v):v)}</dd>`).join("")}</dl>`,btn("ws-quick-graph","在关系图中定位","secondary",id,"network")+btn("close","关闭"),true);return}
+  if(a==="record"){const row=queryResult.rows[Number(id)];show("记录详情",`${structurePreview(row)}<dl>${Object.entries(queryResult.rows[Number(id)]).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v===null?"—":typeof v==="object"?JSON.stringify(v):v)}</dd>`).join("")}</dl>`,btn("ws-quick-graph","在关系图中定位","secondary",id,"network")+btn("close","关闭"),true);drawStructure($(".structure",modal),sourceStructure(row));return}
   if(a==="export"||a==="sdf"){
     const {kind,term,limit,offset,generation,version,example}=queryResult;
     const raw=await api(a,{args:{kind,term,limit,offset,generation},format:id},true);
