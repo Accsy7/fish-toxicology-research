@@ -360,13 +360,22 @@ def workbook(path,records,tables=()):
         text=escape(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]"," ",text)).replace("\r","&#13;")
         style=' s="1"' if idx==1 else ' s="3"' if detail else ' s="2"' if overflow else ""
         return f'<c r="{addr}"{style} t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>'
-    def cells(row,idx,detail=False):
+    def cells(row,idx,detail=False,widths=()):
         label=row[-3] if idx>1 and not detail and row[-2]>1 else None
-        points=25 if idx==1 else 44 if label else 0
+        points=25 if idx==1 else 0
+        if label:
+            # Reserve lines only for actual previews. Numeric values and their
+            # previews share a baseline, even in narrow source columns.
+            narrowest=min((w for w,v in zip(widths,row)
+                           if isinstance(v,str) and len(v)>CELL_CHARS),default=None)
+            if narrowest:
+                points=34 if narrowest>=32 else 51 if narrowest>=22 else 85
         if detail and idx>1:
-            # A 400-code-point part takes at most 378 pt. The UTF-8 budget
-            # reserves more space for non-ASCII text, without changing it.
-            points=max(44,18*(1+(len(row[-1].encode("utf8"))+79)//80))
+            # Roughly two cells per CJK character and one for plain ASCII.
+            # Leave extra room for wide Latin letters and mixed-script wraps.
+            part=row[-1]
+            units=(len(part)+len(part.encode("utf8"))+1)//2+part.count("W")+part.count("M")
+            points=min(378,max(44,6+17*((units+89)//90)))
         height=f' ht="{points}" customHeight="1"' if points else ""
         values="".join(cell(col,idx,x,detail,label) for col,x in enumerate(row))
         return f'<row r="{idx}"{height}>{values}</row>'.encode()
@@ -417,9 +426,10 @@ def workbook(path,records,tables=()):
                 name=LONG_PREFIX+str(idx-detail_start)
             pages.append(name)
             head=headers[key]
+            widths=tuple(width(k) for k in head)
             last=column_names[len(head)-1]
             with z.open(f"xl/worksheets/sheet{idx}.xml","w",force_zip64=True) as target:
-                cols="".join(f'<col min="{i}" max="{i}" width="{width(k)}" customWidth="1"'+
+                cols="".join(f'<col min="{i}" max="{i}" width="{widths[i-1]}" customWidth="1"'+
                              (' hidden="1"' if key!=LONG_KEY and k in ("_revision","_collection","part","record_json") else "")+
                              '/>' for i,k in enumerate(head,1))
                 target.write((f'<worksheet xmlns="{ns}"><sheetViews><sheetView workbookViewId="0" showGridLines="1">'
@@ -429,7 +439,7 @@ def workbook(path,records,tables=()):
                 i=1
                 while first is not None and first[0]==key and i<=MAX_EXCEL:
                     i+=1
-                    target.write(cells(first[1],i,key==LONG_KEY))
+                    target.write(cells(first[1],i,key==LONG_KEY,widths))
                     first=next(parts,None)
                 target.write(f'</sheetData><autoFilter ref="A1:{last}{i}"/></worksheet>'.encode())
         if tables:
@@ -457,7 +467,7 @@ def workbook(path,records,tables=()):
               '<borders count="2"><border/><border><bottom style="thin"><color rgb="FFDCE7EC"/></bottom></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
               '<cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
               '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyAlignment="1" applyFont="1" applyFill="1"><alignment vertical="center"/></xf>'
-              '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>'
+              '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="bottom"/></xf>'
               '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1" applyBorder="1"><alignment wrapText="1" vertical="top"/></xf>'
               '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1" applyBorder="1"><alignment horizontal="center" vertical="top"/></xf></cellXfs>'
               '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')

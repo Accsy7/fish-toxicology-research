@@ -145,6 +145,7 @@ export function ScopedNetwork({initialQuery,tables,components,software,onOpen,re
  const sourceEdges=useMemo(()=>{if(!drawnEdge)return [];if(!drawnEdge.edge_ids)return [drawnEdge];if(data.edgeById)return drawnEdge.edge_ids.map(id=>data.edgeById.get(id)).filter(Boolean);const ids=new Set(drawnEdge.edge_ids);return data.edges.filter(e=>ids.has(e.id));},[data,drawnEdge]);
  const selectables=useMemo(()=>{const term=selectionSearch.trim().toLocaleLowerCase();return term?data.nodes.filter(n=>String(n.label||n.id).toLocaleLowerCase().includes(term)):data.nodes;},[data,selectionSearch]);
  const checkedSet=useMemo(()=>new Set(checked),[checked]);
+ const grouped=graph.nodes.length!==visible.nodes.length;
  const displayRestricted=visible.nodes.length<filtered.nodes.length;
  const status=request.loading?(request.phase==="streaming"?"正在读取全部匹配资料":"正在查询匹配资料"):request.cancelled?"已停止，仅显示已读取的资料":request.error?"读取未完成":request.paused?"已分批读取部分资料":request.complete?(query.single?"已读取当前记录":"全部匹配资料已读取"):"等待查询";
  function inspect(id){setSelected(id);setEdge(null);setTool('details');setDrawer(true);}
@@ -195,18 +196,21 @@ export function ScopedNetwork({initialQuery,tables,components,software,onOpen,re
       (request.cancelled||request.error)&&<button className="ws-link" onClick={request.retry}>重新读取</button>}
     </div></div>
    {request.error&&<p className="sn-read-error" role="alert">{request.error}</p>}
-   <div className="sn-canvas-summary"><span>{number(graph.nodes.length)} 个画布节点 · {number(visible.nodes.length)} / {number(filtered.nodes.length)} 个对象 · {number(visible.edges.length)} 条关系</span>{displayRestricted&&<span>已应用节点显示数量</span>}</div>
+   <div className="sn-canvas-summary">
+    <span>{grouped&&<>{number(graph.nodes.length)} 个画布节点 · </>}{number(visible.nodes.length)}{displayRestricted&&<> / {number(filtered.nodes.length)}</>} 个对象 · {number(visible.edges.length)} 条关系</span>
+    {displayRestricted&&<span>仅限制画布显示，数据导出仍按筛选结果</span>}
+   </div>
    <div className="sn-figure"><div className="sn-source-frame">
     <NetworkCanvas key={requestKey} nodes={graph.nodes} edges={graph.edges} selected={selected} onNode={inspect} onEdge={id=>{setEdge(id);setSelected(null);setTool('details');setDrawer(true);}} onExpand={expand} layoutKey={mode+requestKey+displayLimit} streaming={request.loading} label="关系画布" emptyContent={<div><h3>{request.loading?status:request.error||'当前范围没有关系记录'}</h3></div>}/>
    </div></div>
-   <div className="sn-legend"><span>{node?"已选　"+node.label:drawnEdge?"关系　"+drawnEdge.relation:"双击分组展开，点击节点或连线查看资料"}</span></div>
+   <div className="sn-legend"><span>{node?"已选　"+node.label:drawnEdge?"关系　"+drawnEdge.relation:grouped?"双击分组展开，点击节点或连线查看资料":"点击节点或连线查看资料"}</span></div>
   </div>
   <aside ref={drawerRef} onKeyDown={event=>{
      if(event.key==="Escape"&&drawer&&!event.defaultPrevented&&!event.target.closest(".search-picker.is-open")){
        event.preventDefault();toggleDrawer(false)
      }
    }} className={'sn-drawer'+(drawer?'':' is-collapsed')} aria-label="网络工具栏">{drawer?<>
-   <header className="sn-drawer-header"><strong>网络工具</strong><button aria-label="收起右侧工具栏" onClick={()=>toggleDrawer(false)}>›</button></header>
+   <header className="sn-drawer-header"><strong>网络工具</strong><button aria-label="收起网络工具" aria-expanded="true" onClick={()=>toggleDrawer(false)}>›</button></header>
    <nav className="sn-drawer-tabs" role="tablist" aria-label="网络工具" onKeyDown={event=>{
       if(!["ArrowLeft","ArrowRight","Home","End"].includes(event.key))return;
       event.preventDefault();
@@ -249,6 +253,6 @@ export function ScopedNetwork({initialQuery,tables,components,software,onOpen,re
          render={n=><button key={n.id} className="ws-link live-node-link" onClick={()=>inspect(n.id)}>{n.label}{n.isGroup?" · "+number(n.count):""}</button>}/></>}
      </section>}
    </div>
-  </>:<div className="sn-drawer-rail"><button aria-label="展开右侧工具栏" onClick={()=>toggleDrawer(true)}>‹</button>{[['filters','筛选'],['selection','勾选'],['details','详情'],['export','导出']].map(([id,name])=><button key={id} aria-pressed={tool===id} onClick={()=>{setTool(id);toggleDrawer(true);}}>{name}</button>)}</div>}</aside>
+  </>:<div className="sn-drawer-rail"><button aria-label="展开网络工具" aria-expanded="false" onClick={()=>toggleDrawer(true)}>‹</button>{[['filters','筛选'],['selection','勾选'],['details','详情'],['export','导出']].map(([id,name])=><button key={id} aria-pressed={tool===id} onClick={()=>{setTool(id);toggleDrawer(true);}}>{name}</button>)}</div>}</aside>
  </section>;
 }

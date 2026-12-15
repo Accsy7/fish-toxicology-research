@@ -643,6 +643,8 @@ class Workspace(unittest.TestCase):
             self.assertTrue(first[2].startswith("[长记录 R1] "))
             self.assertTrue(first[2].endswith("…"))
             self.assertTrue(sheet["C2"].alignment.wrap_text)
+            self.assertEqual(sheet["C2"].alignment.vertical,"bottom")
+            self.assertEqual(sheet.row_dimensions[2].height,34)
             self.assertGreaterEqual(sheet.column_dimensions["C"].width,40)
             self.assertTrue(book.worksheets[1]["D2"].alignment.wrap_text)
             self.assertGreater(book.worksheets[1].row_dimensions[2].height,30)
