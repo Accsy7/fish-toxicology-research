@@ -544,6 +544,54 @@ class LibraryService:
         self.wake.set()
         return job
 
+    def queue_sources(self,key,kinds,request):
+        if self.failure:
+            raise Fault("damaged_state")
+        if (not key or key!=self.store.selected() or not isinstance(kinds,list) or not kinds
+                or len(kinds)>len(PUBLIC) or any(not isinstance(k,str) or k not in PUBLIC for k in kinds)
+                or len(set(kinds))!=len(kinds) or not isinstance(request,str)
+                or not re.fullmatch(r"[a-f0-9-]{32,36}",request)):
+            raise Fault("invalid_request","请确认资料库并选择公开来源。")
+        record=self.store.get("library",key)
+        scoped(self,record)
+        if record["mode"]=="example":
+            raise Fault("invalid_request","示例库不能接入下载资料。")
+        queue=["audit"]+[k for k in ("names_online","ecotox","pathways","bioassay","pubchem") if k in kinds]
+        with self.store.connection(write=True) as db:
+            if not db.execute("SELECT 1 FROM settings WHERE key='selected' AND value=?",(key,)).fetchone():
+                raise Fault("version_conflict")
+            prior=db.execute("""SELECT id,kind FROM job WHERE library=?
+                             AND json_extract(source,'$.batch')=? AND parent_id IS NULL ORDER BY rowid""",
+                             (key,request)).fetchall()
+            if prior:
+                if [r["kind"] for r in prior]!=queue:
+                    raise Fault("version_conflict")
+                return [r["id"] for r in prior]
+            active={r[0] for r in db.execute("SELECT component FROM current WHERE library=?",(key,))}
+            result=[]
+            for kind in queue:
+                if db.execute("""SELECT 1 FROM job WHERE library=? AND kind=?
+                              AND status IN ('queued','running','cancelling')""",(key,kind)).fetchone():
+                    raise Fault("busy","已有同类任务正在处理，请在任务记录中查看。")
+                component="names" if kind=="names_online" else kind
+                data=dict(batch=request,only_missing=component not in active)
+                result.append(self.store.enqueue(key,kind,data,request+"-"+kind,transaction=db))
+        self.wake.set()
+        return result
+
+    def cancel_batch(self,key,batch):
+        if not batch or not key or key!=self.store.selected():
+            raise Fault("version_conflict")
+        with self.control:
+            with self.store.connection(write=True) as db:
+                ids=[r[0] for r in db.execute("""SELECT id FROM job WHERE library=?
+                      AND json_extract(source,'$.batch')=? AND status IN ('queued','running','cancelling')""",(key,batch))]
+                for job in ids:
+                    self.store.cancel(job,key,transaction=db)
+            if self.active and self.active[0] in ids:
+                self.active[1].set()
+        return len(ids)
+
     def retry(self,key,job,request_id):
         if self.failure:
             raise Fault("damaged_state","任务服务已停止，请先备份记录。")
