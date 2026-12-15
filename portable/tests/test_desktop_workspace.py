@@ -640,7 +640,12 @@ class Workspace(unittest.TestCase):
             header,first,last=sheet.values
             self.assertEqual(header.count("明细编号"),1)
             self.assertIn("source_明细编号",header)
-            self.assertTrue(first[2].endswith("[见长记录]"))
+            self.assertTrue(first[2].startswith("[长记录 R1] "))
+            self.assertTrue(first[2].endswith("…"))
+            self.assertTrue(sheet["C2"].alignment.wrap_text)
+            self.assertGreaterEqual(sheet.column_dimensions["C"].width,40)
+            self.assertTrue(book.worksheets[1]["D2"].alignment.wrap_text)
+            self.assertGreater(book.worksheets[1].row_dimensions[2].height,30)
             self.assertEqual((first[3],last[3]),(0,"0"))
             self.assertEqual((first[-3],last[-3]),("R1","R2"))
             self.assertEqual(sheet.auto_filter.ref,"A1:J3")

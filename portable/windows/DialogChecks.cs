@@ -108,15 +108,20 @@ internal static class DialogChecks {
         Click(Button(window,"关闭"));
     }
     static void Desktop(bool remove) {
-        var window=WaitFor("desktop confirmation",w=>Caption(w)=="卸载 FishToxicology 桌面版" &&
-            Details(w).Contains("任务记录") && Details(w).Contains("保留"));
-        if(!remove)Capture(window,"desktop-uninstall");
-        Click(Button(window,"",remove?6:7));
-        if(!remove)return;
         pid=0;
-        window=WaitFor("windows confirmation",w=>Details(w).Contains("下载断点") && Button(w,"",6)!=Zero);
-        Capture(window,"desktop-confirm");
-        Click(Button(window,"",6));
+        var window=WaitFor("windows confirmation",w=>Details(w).Contains("下载断点") &&
+            Details(w).Contains("任务记录") && Details(w).Contains("保留") &&
+            Button(w,"",6)!=Zero && Button(w,"",7)!=Zero);
+        Capture(window,remove?"desktop-confirm":"desktop-uninstall");
+        Click(Button(window,"",remove?6:7));
+        if(!remove){
+            var end=DateTime.UtcNow.AddSeconds(15);
+            while(Visible(Zero).Contains(window)){
+                if(DateTime.UtcNow>=end)throw new Exception("Confirmation did not cancel");
+                Thread.Sleep(100);
+            }
+            return;
+        }
         window=WaitFor("windows result",w=>Details(w).Contains("程序已移除") && Details(w).Contains("原位置"),50);
         Capture(window,"desktop-complete");
         // Inno can give a single OK button the cancel ID so Escape also works.

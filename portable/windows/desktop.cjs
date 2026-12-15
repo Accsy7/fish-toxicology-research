@@ -41,16 +41,27 @@ async function main(){
   // Equivalent CSS layout widths and pixel ratios on a 1440 x 960 display.
   // This is Chromium emulation, not a system DPI or screen-reader certification.
   async function scaledLayouts(section,check){
-    const original=page.viewportSize(),debug=await ctx.newCDPSession(page);
+    const original=page.viewportSize(),debug=await ctx.newCDPSession(page),images=[];
     try{
       for(const ratio of [1.25,1.5,2]){
         const width=Math.floor(1440/ratio),height=Math.floor(960/ratio);
+        await page.mouse.move(1,1);
+        await page.setViewportSize({width,height});
         await debug.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:ratio,mobile:false});
         await page.waitForFunction(({width,ratio})=>innerWidth===width&&devicePixelRatio===ratio,{width,ratio});
         await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
         const layout=await check(width,height);
         console.log("SCALED_VIEW",JSON.stringify({section,width,height,ratio,layout}));
-        await screenshot(section+"-scale-"+Math.round(ratio*100),false);
+        // Playwright's normal screenshot may temporarily restore a cached
+        // viewport. Capture on the same CDP session as the emulation instead.
+        const capture=await debug.send("Page.captureScreenshot",{format:"png",fromSurface:true,captureBeyondViewport:false});
+        const png=Buffer.from(capture.data,"base64");
+        assert.deepEqual([png.readUInt32BE(16),png.readUInt32BE(20)],[1440,960]);
+        assert(!images.some(previous=>png.equals(previous)),"Scaling must change the rendered content");
+        images.push(png);
+        fs.writeFileSync(path.join(folder,section+"-scale-"+Math.round(ratio*100)+".png"),png);
+        assert.deepEqual(await page.evaluate(()=>[innerWidth,innerHeight,devicePixelRatio,document.documentElement.scrollWidth<=innerWidth+1]),
+          [width,height,ratio,true]);
       }
     }finally{
       await debug.send("Emulation.clearDeviceMetricsOverride");
@@ -382,9 +393,9 @@ async function main(){
     const searchSize=await search.locator(".live-table-scroll").first().boundingBox();
     console.log("READER_METRICS",JSON.stringify({searchSize,first:await records.first().innerText()}));
     await screenshot("catalog-search",false);
-    await scaledLayouts("catalog",async(width)=>{
+    await scaledLayouts("catalog",async(width,height)=>{
       const box=await search.locator(".live-table-scroll").first().boundingBox();
-      assert(box.x>=0&&box.x+box.width<=width+1&&box.height>=90,JSON.stringify(box));
+      assert(box.x>=0&&box.x+box.width<=width+1&&box.height>=height*.30,JSON.stringify(box));
       return box;
     });
     assert((await search.locator(".reader-range").first().innerText()).includes("chemicals"));

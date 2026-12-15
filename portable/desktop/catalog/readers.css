@@ -121,7 +121,7 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
  .reader-root .workspace-search-frame .ws-scope input[type=search]{padding:10px 12px}
  .reader-root .workspace-search-frame .ws-filter-bottom{min-height:36px;margin:10px 0 0}
 }
-@media(max-width:800px){
+@media(max-width:800px),(max-width:1080px) and (max-height:720px){
  .reader-shortcuts{flex-direction:row;align-items:center;border:none;margin:0;padding:0 6px;border-left:1px solid var(--border)}
  .reader-root .workspace.workspace-search-frame .ws-catalog-nav{max-width:100%;overflow-x:auto;flex-direction:row}
  .reader-root .workspace.workspace-search-frame .ws-catalog-nav>button{flex:none}
@@ -131,7 +131,7 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
 .reader-root .reader-results thead th{position:sticky;top:0;z-index:1;background:#fff;box-shadow:inset 0 -1px #dfe7eb}
 .reader-root .chemical-profile .profile-identity .reader-structure>img{width:min(85%,360px);height:165px;min-height:0;max-height:180px;object-fit:contain;border:0}
 .reader-root .chemical-profile .profile-button-primary .profile-icon{color:inherit;stroke:currentColor;filter:none}
-@media(max-width:800px){
+@media(max-width:800px),(max-width:1080px) and (max-height:720px){
  .reader-root .workspace.workspace-search-frame{overflow:visible;height:auto;min-height:calc(100dvh - var(--bar-height));padding:16px}
  .reader-root .workspace.workspace-search-frame :is(.ws-browser-layout,.ws-catalog-body){display:block;overflow:visible;height:auto}
  .reader-root .workspace.workspace-search-frame .ws-catalog-nav{margin-bottom:16px}
@@ -151,7 +151,7 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
  .reader-root .workspace-search-frame .profile-main-actions{flex-wrap:wrap}
 }
 
-@media(max-width:800px){
+@media(max-width:800px),(max-width:1080px) and (max-height:720px){
  .reader-root .workspace.workspace-search-frame .ws-catalog-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px 4px;overflow:visible}
  .reader-root .workspace.workspace-search-frame .ws-catalog-nav>button{min-width:0;line-height:1.24;padding:4px 6px;white-space:normal}
  .reader-root .workspace.workspace-search-frame .ws-catalog-nav>button strong{font-size:13px;white-space:normal}
@@ -219,7 +219,7 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
 .reader-root .workspace-search-frame :is(.ws-name,.ws-link,.reader-tools button,.reader-columns label):focus-visible{outline:2px solid #16738c;outline-offset:2px}
 .reader-root .workspace-search-frame .ws-catalog-nav>button small{font-size:12px}
 .reader-root .workspace-search-frame .ws-catalog-nav>button{min-height:46px}
-@media(max-width:800px){
+@media(max-width:800px),(max-width:1080px) and (max-height:720px){
  .reader-root .workspace.workspace-search-frame:not(.is-profile){padding:12px 16px;gap:10px}
  .reader-root .workspace.workspace-search-frame .ws-catalog-nav{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;margin-bottom:9px}
  .reader-root .workspace.workspace-search-frame .ws-catalog-nav>button,

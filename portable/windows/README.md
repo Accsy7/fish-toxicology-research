@@ -22,20 +22,22 @@ Windows 作业的 `LOOPBACK_METRICS` 记录固定延迟下的用时和连接峰�
 
 1. 核对 [版本号和管理结构](../desktop/store_v2.py)、[安装器版本资源](setup.iss)、[构建程序](package_desktop.py)、使用说明、运行依赖的散列与许可。不要把开发资料库、历史安装目录或本人换机压缩包作为构建输入。
 2. 让 Windows 作业在临时目录用 C# 编译器编译启动、恢复、卸载和选取入口。构建程序使用 [CPython Windows 嵌入包](https://www.python.org/downloads/release/python-31411/) 和[锁定的预编译依赖](runtime-lock.txt)，逐项核对 SHA-256，提取许可，按文件清单生成 `distribution.json`，最后编译安装程序。记录源提交及本次产物摘要。编译器版本、时间戳等可能使重建的 EXE 摘要不同。
-3. 对安装包本身做安装、打开、重装、恢复和卸载检查。不同版本以独立的 [AppId](https://jrsoftware.org/inno-setup/documentation/topic_setup_appid.htm) 和目录登记，共用 [AppMutex](https://jrsoftware.org/inno-setup/documentation/topic_setup_appmutex.htm)。卸载日志位于 [maintenance 子目录](https://jrsoftware.org/inno-setup/documentation/topic_setup_uninstallfilesdir.htm)。同结构的模拟旧版仅用于并存及回退检查，不随包发布。
+3. 对安装包本身做安装、打开、重装、恢复和卸载检查。不同版本以独立的 [AppId](https://jrsoftware.org/inno-setup/documentation/topic_setup_appid.htm) 和目录登记，共用 [AppMutex](https://jrsoftware.org/inno-setup/documentation/topic_setup_appmutex.htm)。卸载日志位于 [maintenance 子目录](https://jrsoftware.org/inno-setup/documentation/topic_setup_uninstallfilesdir.htm)。[前一候选版](previous_candidate.py)优先取 rc.4 的原始安装程序，同时核对归档及 EXE 摘要。原产物过期或不可用时才从固定提交重建。查看日志是否有 `PRIOR_VERIFIED_INSTALLER`，分别记录原包与重建情形。旧版和检查工具不随新安装包发布。
 4. 检查同一提交的四个作业，特别查看跳过的旧研究工具测试。当前 `desktop-installer` 和 `portable-removal-tool` 只保留 30 天。桌面安装程序的文件摘要应与 `APPROVED_TESTED_BYTES` 一致。旧版卸载工具对照 `Uninstall.exe SHA256`。下载产物 ZIP 的摘要只能核对外层归档。
 5. 独立记录公开来源抽查、授权范围、接收机和真实规模结果。没有完成这些验证时按候选标明限制。签名会改变文件，签名后仍须核对最终分发文件并复查安装和卸载。请勿把合成测试结果写成整库验收。
 
 ## 关系图和安装版证据
 
 - 二维结构功能使用指定的 RDKit.js 包与许可文件，分别检查 SHA-512 和 SHA-256。绘图脚本和 WebAssembly 随安装程序分发。安装版浏览器检查实际等待绘图成功，同时检查是否发生非回环请求。
-- 目录、原始观测图和筛选图使用[固定的前端依赖](catalog-lock.json)。构建时核对分发包 SHA-512 和选定文件的 SHA-256，无安装脚本。React、Scheduler、vis-network 及图标随包在本地加载，esbuild 只用于构建。第三方文本保存在安装目录的 `software/app/licenses` 下。
+- 目录、原始观测图和筛选图使用[固定的前端依赖](catalog-lock.json)。构建时核对分发包 SHA-512 和选定文件的 SHA-256，无安装脚本。React、Scheduler、vis-network 及图标随包在本地加载，esbuild 只用于构建。核对原始 vis-network 脚本摘要后，构建只去掉七处注入全局样式的调用，关系图使用独立的本地样式表。第三方文本保存在安装目录的 `software/app/licenses` 下。
 - `CATALOG_METRICS` 记录安装版全库概览的画布位置、工具栏尺寸、节点数、已加载和当前显示的边数、渲染器与布局耗时。检查 12 类目录、固定与恢复、索引行和来源行、WebGL2 不可用时的绘制。另查原版观测图的完整缓冲区、分组图的成员与来源、按范围导出和窄窗口切换。
-- `READER_WIDTH` 对 320、390、768 像素宽度分别核对表格、分页和文档边界。已取消的读取以 204 结束，其他意外错误响应仍判定失败。分文件索引、历史笔记、通路成员和来源编号仅用合成记录核验。
+- `READER_WIDTH` 对 320、390、768 像素宽度分别核对表格、分页和文档边界。`SCALED_VIEW` 在 1440 × 960 画面模拟 125%、150%、200% 的浏览器布局尺寸和像素比。另核对中文长路径、长名称、字体回退、减弱动效、键盘焦点、滚动和窄窗比较。已取消的读取以 204 结束，未预期的错误响应、浏览器脚本或控制台错误均判定失败。分文件索引、历史笔记、通路成员和来源编号仅用合成记录核验。
 - `ATLAS_SYNTHETIC_RENDER_MS` 使用 47,476 个对象、1,011,197 条观测和 4,356,543 条关联构造确定性合成图。900 × 470 视口分别记录布局、概览、全量及前台计时器次数。核验所有节点和连线参与全量渲染，另做边界像素检查。时间仅便于比较同类构建，图形和用时均不代表真实资料库。
 - `RESTORE_READBACK` 在 Windows 安装版中跨两个资料目录核对原件摘要、表目录与查询。涉及基础库和文献、ECOTOX、BioAssay、Reactome 与 GOA、同义词、SDF 原件及跨版本复用的分片。原发行清单和来源内容由合成材料替代。
+- [独立打开工作簿](../tests/render_desktop_export.py)通过桌面版导出代码生成小型 XLSX，先按记录回读，再用托管 Linux 的 LibreOffice Calc 打开并输出主表与长记录表图像。查看 `desktop-workbook-screens`。该步骤没有调用 Microsoft Excel。
+- Windows 安装和卸载通过 [系统对话框检查](DialogChecks.cs)操作真实安装程序，确认取消、退出和保留文件。旧便携版移除对话框使用合成清单的检查构建。正式工具另查原清单校验、试读及拒绝路径。`legacy-removal-screens` 与桌面卸载的截图分开保存。
 - 从 `desktop-fixture-screens` 查看安装版 Chrome 实图。比较前后使用同一窗口宽度、资料状态和来源。检查新建、缺件、查询、局部图、总览、比较加载、分组、筛选、导出、文档和窄屏。保留故障截图用于查因。
-- 真实接收机另行核对基础库清单、原件许可、具体资料、索引、关系、文献及重开后的结果。真实外部吞吐、历史库版本组合和安装信誉无法从托管合成检查推断。
+- 真实接收机另行核对基础库清单、原件许可、具体资料、索引、关系、文献及重开后的结果。真实外部吞吐、任意历史库组合和安装信誉无法从托管合成检查推断。正式发布前还要在接收环境核对系统缩放、屏幕阅读器、键盘全流程、长路径和实际使用的表格软件。
 
 ## 公开来源抽查
 

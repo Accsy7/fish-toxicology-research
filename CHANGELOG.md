@@ -1,5 +1,14 @@
 # Release notes / 版本说明
 
+## Windows Desktop 2.0.0-rc.5 · candidate / 桌面候选版
+
+- Start with a sample, new library, existing data or a complete backup. Verify a separately supplied base release manifest and archives independently of legacy software.
+- Identify the source version and reusable files before transfer. In a batch the shared space allowance is counted once. A changed listing, damaged file and denied download each offer a specific recovery action.
+- Keep search coverage, observation evidence, review status and numeric zero visible. Export the selected comparison view with its scope and source revisions. Distinguish graph objects from directory records and show single-member labels.
+- Keep each spreadsheet record on one main row. Follow the detail key to long text. Back up active files to a selected folder, compare versions before restoration and browse history by component.
+- Check real installation and removal dialogs, cancellation, rc.4 continuity and rollback on hosted Windows with generated data. The unsigned candidate has no bundled private data. See the [desktop guide](portable/desktop/README.md) for acceptance limits.
+- 桌面候选版更新了首次建库、下载估算、检索、比较、关系图、备份恢复、窄窗阅读和卸载流程。[原版功能核对](portable/desktop/原版功能核对.md)列出入口和资料要求。研究工具的版本号独立管理。
+
 ## 1.5.1-rc.1 — 2026-10-21 / prerelease
 
 - Add identity and source-DOI retrieval diagnostics. An empty query is not treated as absence of evidence.

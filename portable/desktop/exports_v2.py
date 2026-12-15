@@ -336,21 +336,33 @@ def workbook(path,records,tables=()):
             v,i=divmod(v-1,26)
             name=chr(65+i)+name
         column_names.append(name)
-    def cell(col,idx,value):
+    def width(k):
+        if k==LONG_HEADER[-1]:
+            return 80
+        # Allow space for CJK field names and the Excel filter affordance.
+        wide={"name","chemical_name","species","scientific_name","preferred_name","synonym","property_name","support_type"}
+        prose={"text","title","note","description","original_record","exposure_conditions","abstract"}
+        minimum=44 if k.casefold() in prose else 26 if k.casefold() in wide else 15
+        return max(minimum,min(46,5+sum(2 if ord(c)>255 else 1 for c in k)))
+    def cell(col,idx,value,detail,label):
         addr=column_names[col]+str(idx)
         if idx!=1 and type(value) in (float,int) and (type(value) is float or abs(value)<10**15):
             return f'<c r="{addr}"><v>{value}</v></c>'
         if value is None:
             return f'<c r="{addr}"/>'
         text=str(value)
-        if len(text)>CELL_CHARS:
-            text=text[:CELL_CHARS-16]+"… [见长记录]"
+        overflow=len(text)>CELL_CHARS
+        if overflow:
+            prefix=f"[长记录 {label}] " if label else ""
+            text=prefix+text[:CELL_CHARS-len(prefix)-1]+"…"
         text=escape(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]"," ",text)).replace("\r","&#13;")
-        style=' s="1"' if idx==1 else ""
+        style=' s="1"' if idx==1 else ' s="2"' if detail and col==3 or overflow else ""
         return f'<c r="{addr}"{style} t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>'
-    def cells(row,idx):
-        height=' ht="25" customHeight="1"' if idx==1 else ""
-        values="".join(cell(col,idx,x) for col,x in enumerate(row))
+    def cells(row,idx,detail=False):
+        label=row[-3] if idx>1 and not detail and row[-2]>1 else None
+        points=25 if idx==1 else 60 if detail else 40 if label else 0
+        height=f' ht="{points}" customHeight="1"' if points else ""
+        values="".join(cell(col,idx,x,detail,label) for col,x in enumerate(row))
         return f'<row r="{idx}"{height}>{values}</row>'.encode()
     def chunks(long_records):
         # Record keys are independent of identifiers (often absent or repeated).
@@ -401,7 +413,7 @@ def workbook(path,records,tables=()):
             head=headers[key]
             last=column_names[len(head)-1]
             with z.open(f"xl/worksheets/sheet{idx}.xml","w",force_zip64=True) as target:
-                cols="".join(f'<col min="{i}" max="{i}" width="{65 if k==LONG_HEADER[-1] else max(15,min(38,len(k)+5))}" customWidth="1"'+
+                cols="".join(f'<col min="{i}" max="{i}" width="{width(k)}" customWidth="1"'+
                              (' hidden="1"' if key!=LONG_KEY and k in ("_revision","_collection","part","record_json") else "")+
                              '/>' for i,k in enumerate(head,1))
                 target.write((f'<worksheet xmlns="{ns}"><sheetViews><sheetView workbookViewId="0" showGridLines="1">'
@@ -411,7 +423,7 @@ def workbook(path,records,tables=()):
                 i=1
                 while first is not None and first[0]==key and i<=MAX_EXCEL:
                     i+=1
-                    target.write(cells(first[1],i))
+                    target.write(cells(first[1],i,key==LONG_KEY))
                     first=next(parts,None)
                 target.write(f'</sheetData><autoFilter ref="A1:{last}{i}"/></worksheet>'.encode())
         if tables:
@@ -437,8 +449,9 @@ def workbook(path,records,tables=()):
               '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
               '<fill><patternFill patternType="solid"><fgColor rgb="FF24546B"/></patternFill></fill></fills>'
               '<borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-              '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
-              '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyAlignment="1" applyFont="1" applyFill="1"><alignment vertical="center"/></xf></cellXfs>'
+              '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+              '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyAlignment="1" applyFont="1" applyFill="1"><alignment vertical="center"/></xf>'
+              '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf></cellXfs>'
               '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
         write("[Content_Types].xml",'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
               '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'

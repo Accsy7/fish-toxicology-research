@@ -28,9 +28,8 @@ internal static class DesktopRemoval {
             if(Mutex.TryOpenExisting(@"Local\FishToxicology-Desktop-v2",out live)){
                 live.Dispose();throw new Exception("请从通知区域退出 FishToxicology 后再卸载。");
             }
-            if(MessageBox.Show("仅卸载桌面版 FishToxicology "+BuildVersion.Value+" 及对应的快捷方式。\n\n"+
-               "已接入的资料库、文献、任务记录、设置和导出都会保留。若要清理缓存，可先在软件的「设置」中操作。\n\n继续打开 Windows 卸载向导？",
-               "卸载 FishToxicology 桌面版",MessageBoxButtons.YesNo,MessageBoxIcon.Question,MessageBoxDefaultButton.Button2)!=DialogResult.Yes)return 0;
+            // The registered uninstaller owns the same cancellable confirmation
+            // as Windows Settings. Do not ask twice or suppress that dialog.
             Process.Start(new ProcessStartInfo(expected){UseShellExecute=false});
             return 0;
         } catch(Exception e) {
