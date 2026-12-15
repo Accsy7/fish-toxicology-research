@@ -153,7 +153,14 @@ def save_archive(ctx,snap,path):
                 copy_verified(p,stream,f["sha256"],ctx.cancel)
         out.writestr("library-manifest.json",pack(doc).encode("utf8"))
     with zipfile.ZipFile(path) as check:
-        if len(check.infolist())!=len(files)+1 or json.loads(check.read("library-manifest.json"))!=doc:
+        if doc["scope"]=="all" and not snap.example:
+            # Do not publish a whole-library backup the installed restore
+            # reader rejects, even if all member bytes were copied intact.
+            from restore_v2 import header
+            actual=header(check)
+        else:
+            actual=json.loads(check.read("library-manifest.json"))
+        if len(check.infolist())!=len(files)+1 or actual!=doc:
             raise Fault("export")
         for i,f in enumerate(files):
             ctx.report("回读归档并核对摘要",done=i,total=len(files),unit="files")

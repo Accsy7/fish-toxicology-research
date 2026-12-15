@@ -111,6 +111,33 @@ class Adapters(unittest.TestCase):
         self.wait(result["job"])
         self.reader=Queries(self.app)
 
+    def export_and_restore(self):
+        # Exercise the entire installed queue and read the restored version
+        # from a second library, never the previous profile's source paths.
+        import restore_v2
+        from catalogue_v2 import Snapshot
+        snap=Snapshot(self.app,self.key)
+        expected={k:sorted(pin.data["files"].values()) for k,pin in snap.pins.items()}
+        tables=sorted((t["component"],t["name"]) for t in snap.discover().values())
+        task=dict(format="zip",scope="all",query={},tables=[],token=snap.token)
+        with patch.object(restore_v2,"BASE_SHA",assets.BASE_SHA):
+            saved=json.loads(self.wait(self.app.enqueue(self.key,"export_library",task,uid()))["receipt"])
+        path=snap.root/".fish-v2"/"exports"/saved["file"]
+        self.assertEqual(sha(path.read_bytes()),saved["sha256"])
+        self.key=self.app.connect("new",str(self.folder))["library"]
+        with patch.object(restore_v2,"BASE_SHA",assets.BASE_SHA):
+            preview=restore_v2.plan(self.app,self.key,dict(path=str(path)))
+            args=dict(path=str(path),sha256=saved["sha256"],token=preview["token"])
+            self.wait(self.app.enqueue(self.key,"restore_library",args,uid()))
+        restored=Snapshot(self.app,self.key)
+        self.assertNotEqual(restored.root,snap.root)
+        self.assertEqual({k:sorted(pin.data["files"].values()) for k,pin in restored.pins.items()},expected)
+        self.assertEqual(tables,sorted((t["component"],t["name"]) for t in restored.discover().values()))
+        for component,rel,_ in restored.files():
+            self.assertTrue(restored.path(component,rel).is_relative_to(restored.root/".fish-v2"/"restored"))
+        self.root=restored.root
+        print("RESTORE_READBACK",",".join(sorted(expected)),len(tables))
+
     def test_estimation_is_explicit_and_does_not_create_jobs_or_downloads(self):
         gib=1024**3
         cases=[
@@ -161,6 +188,8 @@ class Adapters(unittest.TestCase):
         self.assertEqual(self.query("ecotox","Fixture")[0]["species"],values["latin_name"])
         self.fresh_profile()
         self.assertEqual(self.query("ecotox","Fixture")[0]["species"],values["latin_name"])
+        self.export_and_restore()
+        self.assertEqual(self.query("ecotox","Fixture")[0]["species"],values["latin_name"])
 
     def test_pubchem_projections_and_seek(self):
         body=gz("4539\nFixture\nM  END\n> <PUBCHEM_COMPOUND_CID>\n4539\n\n"
@@ -175,6 +204,10 @@ class Adapters(unittest.TestCase):
         self.assertEqual(rec,gzip.decompress(body))
         self.fresh_profile()
         self.assertEqual(self.query("pubchem","4539")[0]["formula"],"C2H4")
+        self.export_and_restore()
+        self.assertEqual(self.query("pubchem","4539")[0]["formula"],"C2H4")
+        k=self.app.store.current(self.key,"pubchem")["id"]
+        self.assertEqual(self.reader.sdf(self.key,dict(term="4539",generation=k)),rec)
 
     def test_malformed_shard_does_not_publish_or_hide_worker_message(self):
         filename="Compound_000000001_000000050.sdf.gz"
@@ -217,6 +250,9 @@ class Adapters(unittest.TestCase):
         self.fresh_profile()
         self.assertEqual(self.query("pubchem","12")[0]["name"],"constant")
         self.assertEqual(self.query("pubchem","62")[0]["name"],"new")
+        self.export_and_restore()
+        self.assertEqual(self.query("pubchem","12")[0]["name"],"constant")
+        self.assertEqual(self.query("pubchem","62")[0]["name"],"new")
         print("SHARD_METRICS",json.dumps(dict(initial=2,changed=1,requests=3,physical_files=3,versions=2)))
 
     def test_bioassay(self):
@@ -234,6 +270,9 @@ class Adapters(unittest.TestCase):
         self.assertEqual(self.query("aid","8")[0]["CID"],"4539")
         self.fresh_profile()
         self.assertEqual(self.query("cid","4539")[0]["AID"],"8")
+        self.export_and_restore()
+        self.assertEqual(self.query("cid","4539")[0]["AID"],"8")
+        self.assertEqual(self.query("aid","8")[0]["CID"],"4539")
 
     def test_pathways_and_goa(self):
         ann="\t".join(["X","T","ABC","enables","GO:0000001","X:1","IEA","","F","Example","","protein",
@@ -253,6 +292,9 @@ class Adapters(unittest.TestCase):
         self.assertEqual(self.query("goa","ABC")[0]["go_id"],"GO:0000001")
         self.fresh_profile()
         self.assertEqual(self.query("goa","ABC")[0]["go_id"],"GO:0000001")
+        self.export_and_restore()
+        self.assertEqual(self.query("reactome","One")[0]["pathway_id"],"R-DRE-1")
+        self.assertEqual(self.query("goa","ABC")[0]["go_id"],"GO:0000001")
 
     def test_public_names(self):
         # One synthetic row per bucket and a known key for a read-back query.
@@ -267,6 +309,8 @@ class Adapters(unittest.TestCase):
         self.build("names_online",syn,dict(bytes=len(body),md5=hashlib.md5(body).hexdigest()))
         self.assertEqual(self.query("names","Norfloxacin")[0]["cid"],4539)
         self.fresh_profile()
+        self.assertEqual(self.query("names","Norfloxacin")[0]["cid"],4539)
+        self.export_and_restore()
         self.assertEqual(self.query("names","Norfloxacin")[0]["cid"],4539)
 
     def test_generated_names_cache_readback_and_scale(self):
@@ -335,6 +379,9 @@ class Adapters(unittest.TestCase):
             owner.rename(self.top/"previous-unavailable")
             self.fresh_profile()
             self.assertEqual(self.app.store.current(self.key,"base")["receipt"]["count"],400)
+            self.assertEqual(self.reader.document(self.key,"test-3"),b"%PDF-1.7\ntest-3")
+            self.export_and_restore()
+            self.assertEqual(self.query("species","Oryzias")[0]["taxon_id"],512)
             self.assertEqual(self.reader.document(self.key,"test-3"),b"%PDF-1.7\ntest-3")
 
 

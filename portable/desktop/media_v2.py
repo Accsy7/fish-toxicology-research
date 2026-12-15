@@ -139,8 +139,25 @@ def recover(ctx):
         raise Fault("source_invalid","恢复清单、分片或目标记录不符。请保留原件并核对同一版本的附件。") from exc
 
 
+REFERENCES={
+    "data-dictionary.csv":("0c8379edeb0d727a306d23a6cd0b9863ff684d2a68c836865087d79823e6ab7e","text/csv"),
+    "schema.sql":("144b78dc30402f0c2780595232b7224307bbf03e80d74647df1d76e37e2c52a3","application/sql"),
+    "base-files.json":("f4d5d35ffaa597d3b34dca6b5ddbae6f2cc1d0b61ff3c5f683a5b2754429b762","application/json"),
+    "fish-base-current-release.json":("acb930b5d6ea3fc7d3592fc13ac10b15a1839ff2202059f51cc460170571845b","application/json"),
+}
+
+
+def reference(source,name):
+    """Allow a release reference download even before attaching a library."""
+    if not isinstance(name,str) or name not in REFERENCES or not isinstance(source,str) or not source.strip():
+        raise Fault("invalid_request","请选择原版 .21 换机 ZIP 和参考文件。")
+    digest,mime=REFERENCES[name]
+    entry="release-reference/"+name
+    return catalog_members(source,{entry:digest})[entry],mime,name
+
+
 def catalog_members(source,pins):
-    """Return exactly the five pinned data manifests, never extract a program."""
+    """Read just the requested, digest-pinned members, never extract a program."""
     import hashlib
     import zipfile
     prefix="FishToxicology/software/app/"

@@ -359,6 +359,20 @@ async function workspaceAction(a,id,b){
   if(a==="topic"||a==="scan"||a.startsWith("scan-"))return scanAction(a,id);
   if(a.startsWith("cmp-"))return compareAction(a.slice(4),id,b);
   if(a.startsWith("graph-")||a==="quick-graph"||a==="browse-graph"||a==="record-graph")return graphAction(a,id,b);
+  if(a==="references"){
+    show("原版 .21 · 基础发行参考文件",`<p>从本人保存的 .21 换机 ZIP 读取所选文件，无需先接入基础库。参考文件描述原版发行范围，无法证明本机已安装这些资料。</p>
+      ${pathField("release-zip","原换机包","选择原始 .21 ZIP","restore")}
+      <label>参考文件<select id="release-name">${options(Object.values(releaseFiles).map(([name,label])=>[name,label+" · "+name]),releaseFiles[id][0])}</select></label>
+      <p class="muted">按登记的 SHA-256 核对文件内容。不执行旧版程序，不上传换机包。</p>`,
+      btn("close","取消")+btn("ws-reference-file","核对并下载","primary","","download"));
+    $("#release-zip").value=work.releasePath||"";return
+  }
+  if(a==="reference-file"){
+    const src=$("#release-zip"),path=src.value.trim().replace(/^"(.*)"$/,"$1"),name=$("#release-name").value;
+    const blob=await api("release-reference",{path,name},true);
+    if(!src.isConnected||!modal.open)return;
+    work.releasePath=path;file(blob,name);return
+  }
   if(a==="zip-list"){
     show("从换机包导入清单",`<p>选择原版 .21 换机 ZIP，无需另行解压。将核对并保存 5 份清单，再检查此资料库中的现有文件。</p>
       ${pathField("catalog-zip","原换机包","选择 .21 版本 ZIP","restore")}

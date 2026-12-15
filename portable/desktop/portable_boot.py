@@ -116,6 +116,9 @@ def api(s,action,data,cancel=lambda:None):
     key=data.get("library")
     if action=="state":
         return app.state(data.get("offset",0))
+    if action=="release-reference":
+        from media_v2 import reference
+        return reference(data.get("path"),data.get("name"))
     if action=="pick":
         return dict(path=pick(data.get("kind")))
     if action=="connect":

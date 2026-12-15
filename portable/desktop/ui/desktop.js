@@ -166,8 +166,11 @@ function formatPanel(fmt){
       ${ready?btn("ws-download","Download","link",fmt,"download"):`<button type="button" class="link" disabled title="接入资料后可下载">${icon("download")}Download</button>`}
     </div></section>`;
 }
+const releaseFiles={dictionary:["data-dictionary.csv","字段说明"],schema:["schema.sql","空库结构模板"],
+  manifest:["base-files.json","基础文件清单"],release:["fish-base-current-release.json","基础发行清单"]};
 function supporting(){
   const ready=state.versions.some(v=>v.active&&!["documents","archive"].includes(v.component));
+  const any=state.versions.some(v=>v.active);
   const rows=[
     ["csv","Filtered records","当前筛选资料明细","csv"],
     ["csv","Data dictionary","字段说明","dictionary"],
@@ -175,11 +178,14 @@ function supporting(){
     ["json","File manifest","文件清单与 SHA-256","manifest"]
   ];
   return `<section class="data-support-section"><h2>Supporting files <span>明细与辅助文件</span></h2>
-    <ul class="support-downloads">${rows.map(([type,title,desc,fmt])=>`<li>
+    <ul class="support-downloads">${rows.map(([type,title,desc,fmt])=>{
+      const available=fmt==="manifest"?any:ready;
+      const reference=!available&&releaseFiles[fmt];
+      return `<li>
       <span class="format">${type}</span><div class="copy"><h3>${title}</h3><p>${desc}</p></div>
-      <span class="file-hint">${ready?fmt==="csv"?(work.result?"已筛选":queryResult?.rows.length?"快速查询本页":"选择范围"):"当前版本":"—"}</span>
-      ${(fmt==="manifest"?state.versions.some(v=>v.active):ready)?btn("ws-download","Download","link",fmt,"download"):'<button class="link" type="button" title="接入资料后可下载" disabled>'+icon("download")+'Download</button>'}
-    </li>`).join("")}</ul></section>`
+      <span class="file-hint">${reference?"原版 .21":available?fmt==="csv"?(work.result?"已筛选":queryResult?.rows.length?"快速查询本页":"选择范围"):"当前版本":"—"}</span>
+      ${available?btn("ws-download","Download","link",fmt,"download"):reference?btn("ws-references","Download","link",fmt,"download"):'<button class="link" type="button" title="接入资料后可下载" disabled>'+icon("download")+'Download</button>'}
+    </li>`}).join("")}</ul>${any?btn("ws-references","查看 .21 基础发行参考文件","link","release","read"):""}</section>`
 }
 function library(){
   const item=current(),s=sample(),count=state.versions.filter(v=>v.active&&v.component!=="archive").length;

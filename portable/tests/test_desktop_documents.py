@@ -168,6 +168,20 @@ class Documents(unittest.TestCase):
         self.app.store.set_registration(self.key,g["id"],"enabled")
         self.assertEqual(snap.inventory(dict(generation=g["id"]))["total"],2)
 
+    def test_reference_before_connecting(self):
+        import media_v2
+        item=self.folder/"release.zip"
+        payload=b"CREATE TABLE demo(value TEXT);"
+        with zipfile.ZipFile(item,"w") as z:
+            z.writestr("FishToxicology/software/app/release-reference/schema.sql",payload)
+            z.writestr("FishToxicology/software/app/release-reference/other.txt",b"other")
+        for name in ("schema.sql","other.txt","../schema.sql",None):
+            with self.assertRaises(Fault):
+                media_v2.reference(str(item),name)
+        refs={"schema.sql":(hashlib.sha256(payload).hexdigest(),"application/sql")}
+        with patch.object(media_v2,"REFERENCES",refs):
+            self.assertEqual(media_v2.reference(str(item),"schema.sql"),(payload,"application/sql","schema.sql"))
+
     def test_pinned_catalog_import(self):
         import assets_v2,media_v2
         from pathlib import Path

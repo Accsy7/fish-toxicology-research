@@ -42,6 +42,11 @@ async function main(){
       ["sqlite3","gz","zip","tsv.gz","sdf.gz","txt · gaf","多格式"]);
     await screenshot("home",false);
     await screenshot("start");
+    await click("ws-references","dictionary");
+    assert.equal(await page.locator("#release-name").inputValue(),"data-dictionary.csv");
+    await page.selectOption("#release-name","schema.sql");
+    await screenshot("reference");
+    await click("close");
     await click("about-source","ecotox");
     await page.locator("#modal[open]").getByText("EPA ECOTOX",{exact:true}).waitFor();
     await click("close");
