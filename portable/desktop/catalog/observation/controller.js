@@ -35,7 +35,8 @@ try {
   if (saved === 'true' || saved === 'false') cameraMotionPreference = saved === 'true';
 } catch { /* Private browsing can disable persistence; the setting still works in this view. */ }
 function syncLoadingMotion() {
-  const fish = $('#load-fish svg');
+  const fish = $('#load-fish :is(svg,img)');
+  if (!fish) return;
   if (cameraMotionPreference === null) fish.removeAttribute('data-animate');
   else fish.setAttribute('data-animate',String(cameraMotionPreference));
 }
