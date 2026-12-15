@@ -1,0 +1,61 @@
+/* Network owns the viewport below the same approved two-row masthead.
+   Do not inherit the Data & versions heading, card column or form spacing. */
+.network-mode .workspace{max-width:none;padding:0;margin:0}
+.network-mode .data-page-heading,.network-mode .workspace>footer{display:none}
+.network-mode main{max-width:none}
+.network-mode #network-workspace{height:calc(100dvh - var(--bar-height,90px));min-height:460px}
+.network-mode #network-workspace>.working{height:100%;display:flex;align-items:center;justify-content:center}
+.network-mode #network-workspace>.empty{max-width:980px;margin:4rem auto}
+.network-mode .catalog-network-root:fullscreen{width:100%;height:100%;background:#f6f9fb}
+.workspace .catalog-network-root{line-height:1.5}
+.workspace .catalog-network-root button{min-height:0}
+.workspace .catalog-network-root button:not(.picker-toggle,.picker-option,.module-card,.relation,.result,.fit):not(:has(img)){gap:0}
+.workspace .catalog-network-root :is(dt,dd){border:0;font-size:inherit;padding:0}
+.workspace .catalog-network-root :is(input,select){min-height:0}
+.workspace .catalog-network-root .range input{height:20px;padding:0}
+.workspace .catalog-network-root .drawer-heading button{display:flex}
+.workspace .catalog-network-root .object-actions button{min-height:32px}
+.workspace .catalog-network-root .object-actions .file-button{display:inline-flex;align-items:center}
+.workspace .catalog-network-root .catalog-more{
+ position:absolute;right:397px;top:12px;min-width:32px;height:32px;z-index:4;padding:4px 8px;
+ background:transparent;color:#40596b;font-size:16px;letter-spacing:1px;border:0;border-radius:50%
+}
+.workspace .catalog-network-root .drawer-closed .catalog-more{right:84px}
+.workspace .catalog-network-root .catalog-more:hover{background:#d9edf588}
+.workspace .catalog-network-root .drawer-search .picker-toggle{line-height:1.5}
+.workspace .catalog-network-root .drawer-search .picker-label{display:block}
+.workspace .catalog-network-root .drawer-search .picker-options{margin:0}
+.workspace .catalog-network-root .drawer-search:has(.is-open){overflow:auto;scrollbar-width:thin;max-height:calc(100% - 138px)}
+.workspace .catalog-network-root .drawer-body{overscroll-behavior:contain}
+.workspace .catalog-network-root .drawer-tabs button{line-height:1.5}
+.workspace .catalog-network-root .module-compact button{min-width:0}
+.workspace .catalog-network-root .module-card{width:100%;display:block}
+.workspace .catalog-network-root .module-card>div{width:100%}
+.workspace .catalog-network-root .drawer-body :is(.relation,.result){min-width:0;white-space:normal}
+.workspace .catalog-network-root .drawer-body .relation{display:block}
+.workspace .catalog-network-root .search-input button{line-height:1.4}
+.workspace .catalog-network-root .canvas-footer .zoom button{display:flex}
+.workspace .catalog-network-root .canvas-area .canvas-toolbar button{line-height:1.5}
+.workspace .catalog-network-root .canvas-hint{letter-spacing:normal}
+.workspace .catalog-network-root .error{overflow-wrap:anywhere}
+.workspace .catalog-network-root .catalog-empty,.catalog-network-shell>.catalog-empty{
+ position:absolute;max-width:min(430px,76%);top:48%;left:calc(50% - 178px);transform:translate(-50%,-50%);
+ color:#456578;font-size:14px;text-align:center
+}
+.catalog-network-root .catalog-empty button{display:block;margin:14px auto}
+.network-back{height:40px;display:flex;align-items:center;padding:0 18px;background:#f6f9fb}
+.network-back button.link{font-size:12px}
+.network-secondary{position:relative;min-height:calc(100% - 40px)}
+@media (max-width:1100px){.workspace .catalog-network-root .catalog-more{right:345px}}
+@media (max-width:850px){.workspace .catalog-network-root .catalog-more{right:318px}}
+@media (max-width:700px){
+ .workspace .catalog-network-root .catalog-more,.workspace .catalog-network-root .drawer-closed .catalog-more{right:70px;top:8px}
+ .workspace .catalog-network-root .catalog-empty,.catalog-network-shell>.catalog-empty{left:50%}
+ .workspace .catalog-network-root .drawer{z-index:7}
+ .workspace .catalog-network-root .drawer .search-input input{width:100%}
+}
+@media (max-width:600px){
+ .workspace .catalog-network-root .drawer{background:linear-gradient(115deg,#fffffff5,#f4fbffed)}
+ .workspace .catalog-network-root .canvas-heading .scope-line{flex-wrap:wrap;max-width:calc(100vw - 34px);gap:8px}
+ .workspace .catalog-network-root .search-form{display:block}
+}

@@ -85,6 +85,56 @@ class Workspace(unittest.TestCase):
         with self.assertRaises(Fault):
             attachment(self.snap,dict(table=self.tables["proteins"],key="PR01"))
 
+    def test_catalog_overview(self):
+        from catalog_graph_v2 import catalog_graph
+        from collections import Counter
+        result=catalog_graph(self.snap,dict(op="overview"))
+        self.assertEqual(result["catalogVersion"],self.snap.token)
+        self.assertEqual(len(result["modules"]),12)
+        self.assertTrue(result["indexed"] and result["example"])
+        nodes={n["id"]:n for n in result["nodes"]}
+        self.assertEqual(len(nodes),len(result["nodes"]))
+        kinds=Counter(n["kind"] for n in nodes.values())
+        self.assertEqual(kinds["observation"],3400)
+        self.assertEqual(kinds["chemical"],1845)
+        self.assertEqual(kinds["pathway"],12)
+        self.assertEqual(kinds["taxa"],175)
+        self.assertEqual(kinds["endpoint"],753)
+        self.assertEqual(kinds["species"],185)
+        self.assertGreater(len(result["edges"]),15000)
+        self.assertTrue(all(e["source"] in nodes and e["target"] in nodes for e in result["edges"]))
+        self.assertEqual(sum(e["relation"]=="exact-species" for e in result["edges"]),175)
+        for e in result["edges"]:
+            if e["relation"]=="protein-gene":
+                self.assertEqual(nodes[e["source"]]["detail"]["taxon_id"],nodes[e["target"]]["detail"]["taxon_id"])
+        record=nodes["observation:EX-001"]
+        self.assertEqual(record["detail"]["chemical_id"],"D01")
+        self.assertEqual(record["detail"]["value"],.25)
+        self.assertFalse(any("prediction" in e["relation"] for e in result["edges"]))
+
+    def test_catalog_search_and_expand(self):
+        from catalog_graph_v2 import catalog_graph
+        def get(op,**args):
+            return catalog_graph(self.snap,dict(op=op,**args))
+        match=get("search",kind="chemical",q="示例物质 A")
+        self.assertEqual([n["key"] for n in match["matches"]],["D01"])
+        relation=get("expand",id=match["matches"][0]["id"])
+        self.assertEqual(len([n for n in relation["nodes"] if n["kind"]=="observation"]),8)
+        self.assertFalse(relation["hasMore"])
+        taxon=get("search",kind="taxa",q="Oryzias melastigma")["matches"][0]["id"]
+        first=get("expand",id=taxon)
+        self.assertTrue(first["hasMore"])
+        second=get("expand",id=taxon,offset=first["nextOffset"])
+        self.assertFalse(second["hasMore"])
+        self.assertTrue(any(n["kind"]=="protein" for n in second["nodes"]))
+        self.assertEqual(get("search",kind="gene",q="DEMO1")["matches"][0]["key"],"G01")
+        self.assertTrue(any(e["relation"]=="pathway-gene" for e in get("expand",id="pathway:P01")["edges"]))
+        self.assertEqual(get("search",kind="observation",q="EX-001")["matches"][0]["detail"]["value"],.25)
+        self.assertFalse(get("search",kind="observation",q="' OR 1=1 --")["matches"])
+        for args in [dict(id="unknown:1"),dict(id="taxa:"),dict(id=taxon,offset=-1)]:
+            with self.assertRaises(Fault):
+                get("expand",**args)
+
     def test_real_graph(self):
         self.assertIn("synonyms",self.tables)
         params=dict(table=self.tables["observations"],limit=2)
@@ -111,7 +161,7 @@ class Workspace(unittest.TestCase):
         from network_v2 import atlas_labels,layout
         self.assertEqual(atlas_labels(self.snap,dict(table=t["id"],indices=[0,6]))["labels"],
                          {"0":"示例物质 A","6":"Oryzias melastigma"})
-        for indices in ([0,0],[1000],[-1],None):
+        for indices in ([0,0],[4000],[-1],None):
             with self.assertRaises(Fault):
                 atlas_labels(self.snap,dict(table=t["id"],indices=indices))
         key=dict(table=t["id"],token=self.snap.token,atlas=True,focus=None)
@@ -123,8 +173,8 @@ class Workspace(unittest.TestCase):
             with self.assertRaises(Fault):
                 layout(self.snap,dict(key,layout=invalid))
         data=atlas(self.snap,dict(table=t["id"]))
-        self.assertEqual(struct.unpack("<4sIII",data[:16]),(b"FTG1",11,38,114))
-        self.assertEqual(len(data),16+4*(12+114)+11+38)
+        self.assertEqual(struct.unpack("<4sIII",data[:16]),(b"FTG1",2783,3400,10200))
+        self.assertEqual(len(data),16+4*(2784+10200)+2783+3400)
         matches=network(self.snap,dict(table=t["id"],term="melastigma"))
         first=matches["nodes"][0]
         self.assertEqual(first["kind"],"species")
@@ -184,13 +234,13 @@ class Workspace(unittest.TestCase):
             self.assertEqual(len(values),r["rows"])
             parsed=[json.loads(v) for v in values]
             self.assertTrue(all(v["example"] for v in parsed))
-            self.assertEqual(sum(1 for v in parsed if "record_id" in v["record"]),38)
+            self.assertEqual(sum(1 for v in parsed if "record_id" in v["record"]),3400)
             self.assertTrue(any(v["record"].get("synonym")=="=demo" for v in parsed))
         self.assertEqual(len(set(counts)),1)
         p,r=self.export("sql","selection",tables=[self.tables["taxa"],self.tables["synonyms"]])
-        self.assertEqual(r["rows"],5)
+        self.assertEqual(r["rows"],178)
         q=dict(table=self.tables["observations"],filters=[dict(field="domain",op="eq",value="toxicity")],limit=3,offset=3)
-        self.assertEqual(self.export("csv","filtered",q)[1]["rows"],10)
+        self.assertEqual(self.export("csv","filtered",q)[1]["rows"],1800)
         self.assertEqual(self.export("csv","page",q)[1]["rows"],3)
         self.assertEqual(self.export("csv","filtered",dict(q,take=4))[1]["rows"],4)
 

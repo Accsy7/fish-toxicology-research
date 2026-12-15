@@ -95,7 +95,7 @@ function go(next){
   if(modal.open)modal.close();
   if(!views[next])return;
   if(view!==next){
-    work.destroyAtlas?.();stopReading(work.pageRead);stopReading(work.graphRead);
+    work.disposeCatalog?.();work.destroyAtlas?.();stopReading(work.pageRead);stopReading(work.graphRead);
     offset=0;window.scrollTo(0,0);
     clearTimeout(toastTimer);$("#toast").hidden=true;
   }
@@ -385,6 +385,7 @@ function refreshHeader(){
   $("#help").innerHTML=icon("book")+"<span>User guide</span><small>使用说明</small>";
   $("#switch").innerHTML=`<span>${item?sample()?"示例库":state.online?"个人资料库":"资料盘离线":"选择资料库"}</span>`+icon("down");
   $("#switch").title=item?.location||"选择资料库";
+  document.documentElement.style.setProperty("--bar-height",$(".masthead").offsetHeight+"px");
   document.title="FishToxicology · "+views[view][1];
 }
 function render(){
@@ -400,7 +401,11 @@ function render(){
   if(queryResult&&(!state.online||queryResult.generation!==active(kinds[queryResult.kind][1])?.id))queryResult=null;
   renderKey=key;
   main.setAttribute("aria-busy","false");
+  work.disposeCatalog?.();
+  work.destroyAtlas?.();
   syncWorkspace();
+  document.body.dataset.view=view;
+  document.body.classList.toggle("network-mode",view==="network"&&!missing&&!!state.library&&state.versions.some(v=>v.active));
   const panels={library,coverage,queries:queryView,tasks,versions,settings,network:networkView,browse:browseView,papers:papersView,inventory:inventoryView};
   main.innerHTML=(state.health?detail(state.health):"")+(missing?detail(state.location_error)+btn("switch","切换资料库","primary"):panels[view]());
   if(!missing)hydrateWorkspace();
@@ -497,7 +502,7 @@ function consent(kind){
 async function action(b){
   const a=b.dataset.act,id=b.dataset.id||"";
   if(a==="close"){modal.close();return}
-  if(a==="goto"){if(id==="inventory"){work.copy=undefined;work.fileQuery=null;work.selection.clear()}go(id);return}
+  if(a==="goto"){if(id==="network"){work.graphPane="catalog";work.atlas=false}if(id==="inventory"){work.copy=undefined;work.fileQuery=null;work.selection.clear()}go(id);return}
   if(a==="help"){help();return}
   if(a==="scope"){scope();return}
   if(!state)return;
@@ -659,5 +664,6 @@ document.addEventListener("change",async e=>{
     catch(err){failure(err);e.target.value=state.connections}
   }
 });
+new ResizeObserver(([entry])=>document.documentElement.style.setProperty("--bar-height",entry.target.offsetHeight+"px")).observe($(".masthead"));
 document.addEventListener("visibilitychange",()=>{if(!document.hidden)refresh()});
 refresh();

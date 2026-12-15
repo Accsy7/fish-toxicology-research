@@ -342,41 +342,15 @@ def names(ctx,online):
     return build_names(ctx,src,sha,official=online)
 
 
-def example_graph(ctx,folder):
-    """Make the same data-only adjacency format used by the original reader."""
-    import struct
-    # Every edge is derived from the synthetic rows below.
-    nodes=[(0,f"D0{i+1}","示例物质 "+chr(65+i)) for i in range(6)]+[
-           (1,"1","Oryzias melastigma"),(1,"2","Oryzias latipes"),
-           (2,"1","演示指标 1"),(2,"2","演示指标 2"),(2,"3","演示指标 3")]
-    adj=[[] for _ in nodes]
-    rows=[]
-    for i in range(38):
-        cells=((i//2)%6,6+i%2,8+i%3,0xffffffff)
-        rows.append(cells)
-        for n in cells[:-1]:
-            adj[n].append(i)
-    buffers=dict(entityKind=bytes(k for k,_,_ in nodes),domain=bytes(i%4 for i in range(38)))
-    offsets=[0]
-    for links in adj:
-        offsets.append(offsets[-1]+len(links))
-    for label,values in dict(adjOffsets=offsets,adjRecords=sum(adj,[]),
-                            **dict(zip(("chemical","species","endpoint","target"),zip(*rows)))).items():
-        buffers[label]=struct.pack("<"+"I"*len(values),*values)
+def example_graph(ctx,folder,db):
+    from demo_v2 import adjacency
     paths={}
     folder=safe(folder/"network-data")
     folder.mkdir(parents=True,exist_ok=True)
     path=folder/"graph.sqlite3"
     with tempfile.TemporaryDirectory(dir=folder) as td:
         tmp=Path(td)/"index.sqlite3"
-        with contextlib.closing(sqlite3.connect(tmp)) as con:
-            con.executescript("""
-                CREATE TABLE entities(node_id INTEGER PRIMARY KEY,kind INTEGER,entity_key TEXT,label TEXT,degree INTEGER);
-                CREATE TABLE records(idx INTEGER PRIMARY KEY,record_id TEXT UNIQUE);
-            """)
-            con.executemany("INSERT INTO entities VALUES(?,?,?,?,?)",[(i,*node,len(adj[i])) for i,node in enumerate(nodes)])
-            con.executemany("INSERT INTO records VALUES(?,?)",[(i,f"EX-{i+1:03}") for i in range(38)])
-            con.commit()
+        buffers=adjacency(db,tmp)
         if not path.exists():
             publish(tmp,path)
         paths[path]=verify(ctx,path,ctx.store.hash(tmp if tmp.exists() else path,ctx.cancel))
@@ -391,7 +365,7 @@ def example_graph(ctx,folder):
 def example(ctx):
     if ctx.library["mode"]!="example":
         raise Fault("no_library")
-    folder=safe(ctx.private/"example-2")
+    folder=safe(ctx.private/"example-3")
     folder.mkdir(parents=True,exist_ok=True)
     db=folder/"species.sqlite3"
     src=folder/"names.gz"
@@ -399,45 +373,13 @@ def example(ctx):
         with tempfile.TemporaryDirectory(dir=folder) as td:
             path=Path(td)/"demo.sqlite3"
             with contextlib.closing(sqlite3.connect(path)) as con:
-                con.execute("CREATE TABLE taxa(taxon_id INTEGER PRIMARY KEY,ncbi_taxid INTEGER,"
-                            "scientific_name TEXT,common_name TEXT)")
-                con.executemany("INSERT INTO taxa VALUES(?,?,?,?)",
-                                [(1,None,SCIENTIFIC,"海水青鳉 · 示例"),(2,None,"Oryzias latipes","青鳉 · 示例")])
-                # Synthetic links for the graph, paging and lossless full export.
-                # These are deliberately fictitious records, never study results.
-                con.executescript("""
-                    CREATE TABLE observations(record_id TEXT PRIMARY KEY,domain TEXT,taxon_id INTEGER,
-                        chemical_id TEXT,property_name TEXT,source_id TEXT,support_type TEXT,value REAL,unit TEXT);
-                    CREATE TABLE chemicals(chemical_id TEXT PRIMARY KEY,name TEXT,category_id TEXT);
-                    CREATE TABLE sources(source_id TEXT PRIMARY KEY,title TEXT,publication_year INTEGER);
-                    CREATE TABLE pathways(pathway_id TEXT PRIMARY KEY,name TEXT);
-                    CREATE TABLE pathway_members(pathway_id TEXT,gene_id TEXT,protein_id TEXT);
-                    CREATE TABLE genes(gene_id TEXT PRIMARY KEY,symbol TEXT,taxon_id INTEGER);
-                    CREATE TABLE proteins(protein_id TEXT PRIMARY KEY,name TEXT,gene_id TEXT);
-                    CREATE TABLE mechanism_evidence(mechanism_id TEXT PRIMARY KEY,subject TEXT,predicate TEXT,object TEXT);
-                    INSERT INTO chemicals VALUES ('D01','示例物质 A','Family A'),('D02','示例物质 B','Family B'),
-                        ('D03','示例物质 C','Family A'),('D04','示例物质 D','Family C'),
-                        ('D05','示例物质 E','Family B'),('D06','示例物质 F','Family A'),('D07','示例物质 G','Family C');
-                    INSERT INTO sources VALUES ('S01','示例记录集 A',2025),('S02','示例记录集 B',2026);
-                    INSERT INTO pathways VALUES ('P01','演示通路');
-                    INSERT INTO pathway_members VALUES ('P01','G01','PR01');
-                    INSERT INTO genes VALUES ('G01','DEMO1',1);
-                    INSERT INTO proteins VALUES ('PR01','演示蛋白','G01');
-                    INSERT INTO mechanism_evidence VALUES ('M01','演示节点一','示例关系','演示节点二');
-                """)
-                con.execute("ALTER TABLE chemicals ADD COLUMN smiles TEXT")
-                con.executemany("UPDATE chemicals SET smiles=? WHERE chemical_id=?",[
-                    (s,f"D0{i+1}") for i,s in enumerate(("CCO","CC(=O)O","CC(C)O","CCOC","CC(O)CO","C1CCCCC1"))])
-                con.executemany("INSERT INTO observations VALUES(?,?,?,?,?,?,?,?,?)",[
-                    (f"EX-{i+1:03}",("toxicity","properties","environment","bioactivity")[i%4],1+i%2,
-                     "D0"+str(1+(i//2)%6),"演示指标 "+str(i%3+1),"S0"+str(1+(i//3)%2),
-                     "pending_verification",i+.25,"示例单位") for i in range(38)])
-                con.commit()
+                from demo_v2 import populate
+                populate(con)
             publish(path,db)
     if not src.exists():
         atomic(src,gzip.compress(b"4539\tNorfloxacin\n4539\tNORFLOXACIN\n1\t=demo\n",mtime=0))
-    files={db:ctx.store.hash(db,ctx.cancel),**example_graph(ctx,folder)}
-    first=generation(ctx,"base",files,count=2,
-                     database=relative(ctx.root,db),label="示例物种 · 2 行",example=True)
+    files={db:ctx.store.hash(db,ctx.cancel),**example_graph(ctx,folder,db)}
+    first=generation(ctx,"base",files,count=175,
+                     database=relative(ctx.root,db),label="示例物种 · 175 行",example=True)
     second=build_names(ctx,src,ctx.store.hash(src,ctx.cancel),example=True)
     return [first,second]

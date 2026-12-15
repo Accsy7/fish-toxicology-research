@@ -27,14 +27,51 @@ function graphToolbar(indexed){
     ${indexed?btn("ws-graph-atlas","全量总览","secondary","","network"):""}
   </div></form>`
 }
+function mountCatalog(panel){
+  const w=work,c=w.cat;
+  const context={atlas:c.tables.some(t=>t.indexed&&t.complete),available:!!w.result,summary:w.result&&currentTable(w.query.table)?.title};
+  panel.innerHTML='<div class="catalog-network-shell"></div>';
+  function navigate(route){
+    return async()=>{
+      if(w!==work||!panel.isConnected)return;
+      if(document.fullscreenElement)await document.exitFullscreen().catch(()=>{});
+      if(w!==work||!panel.isConnected)return;
+      if(route==="query")return graphAction("browse-graph","",null).catch(failure);
+      w.graphPane=route;
+      w.atlas=route==="atlas";
+      if(route==="table"&&currentTable(w.graphQuery?.table)?.indexed){w.graphQuery=null;w.graph=null}
+      showNetwork(panel).catch(failure)
+    }
+  }
+  const dispose=CatalogWorkbench.mount(panel.firstElementChild,{
+    context,catalogVersion:c.token,onTables:navigate("table"),onObservations:navigate("atlas"),onCurrentScope:navigate("query"),
+    async transport(args,signal){
+      const owner={};
+      const cancel=()=>stopReading(owner);
+      signal.addEventListener("abort",cancel,{once:true});
+      try{
+        const data=await readData(owner,"catalog-graph",{...args,token:c.token});
+        if(w!==work||signal.aborted)throw new DOMException("Closed","AbortError");
+        return data
+      }catch(e){
+        if(signal.aborted)throw new DOMException("Closed","AbortError");
+        if(e?.title)throw new Error([e.title,e.detail,e.action].filter(Boolean).join(" "));
+        throw e
+      }finally{signal.removeEventListener("abort",cancel)}
+    }
+  });
+  w.disposeCatalog=()=>{delete w.disposeCatalog;dispose()}
+}
 async function showNetwork(panel){
+  work.disposeCatalog?.();
   work.destroyAtlas?.();
-  const q=work.graphQuery??={table:firstTable(true),term:"",offset:0,limit:5,token:work.cat.token};
+  if(!work.graphPane||work.graphPane==="catalog")return mountCatalog(panel);
+  const q=work.graphQuery??={table:firstTable(false),term:"",offset:0,limit:5,token:work.cat.token};
   const index=work.cat.tables.find(t=>t.indexed);
-  panel.innerHTML=graphToolbar(index?.complete)+`<div id="graph-content" aria-live="polite"></div>`;
+  panel.innerHTML=`<div class="network-back">${btn("ws-graph-catalog","← 返回全库资料关系","link")}</div>
+    <div class="network-secondary">${graphToolbar(index?.complete)}<div id="graph-content" aria-live="polite"></div></div>`;
   if(work.atlas&&index)return showAtlas(index);
   if(work.graph)return mountGraph();
-  if(!q.focus&&!q.term&&q.table===index?.id&&q.offset===0&&q.record==null&&index.complete)return showAtlas(index);
   return fetchGraph(q)
 }
 async function runGraphForm(){
@@ -76,6 +113,7 @@ async function fetchGraph(q,mode="fresh"){
   }
 }
 function graphHref(q){
+  work.graphPane="table";
   work.graphQuery={token:work.cat.token,offset:0,limit:5,...q};
   work.atlas=false;work.graph=null;work.trail=[];
   go("network")
@@ -515,6 +553,7 @@ async function graphAction(action,id,b){
     return graphHref({table:t.id,filters,limit:1})
   }
   const a=action.slice(6),d=work.graph,q=work.graphQuery;
+  if(a==="catalog"){work.graphPane="catalog";work.atlas=false;return showNetwork($("#network-workspace"))}
   if(a==="fullscreen"){
     if(document.fullscreenElement)await document.exitFullscreen();
     else await $("#graph-box").requestFullscreen();

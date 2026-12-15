@@ -1,0 +1,557 @@
+"""The catalog canvas of the original browser, bound to one verified desktop snapshot.
+
+Only data files registered to that snapshot are read. Overview sampling is separate
+from the full observation adjacency reader and does not materialize an entire library.
+"""
+from collections import Counter, defaultdict
+from contextlib import closing
+from pathlib import PurePosixPath
+import json
+import struct
+
+from catalogue_v2 import DOMAIN, ident, rdonly, request_int, request_text
+from diagnostics import Fault
+from network_v2 import GRAPH_KINDS, words, extra_ids
+from store_v2 import pack
+
+
+MODULES={
+    "identity":("身份与结构","来源身份","按来源编号核对身份。不同来源、盐型和制剂可能重叠。"),
+    "chemical":("观测内物质","来源标识","保留观测索引中的来源编号及命名空间。"),
+    "observation":("来源观测","条记录","按毒性、理化性质、环境与体内过程、生物作用分层。"),
+    "endpoint":("测量指标","个指标","按记录索引区分指标。名称相同不代表实验等价。"),
+    "species":("观测内物种","来源表述","保留原始物种名称，单独显示与目录的精确名称对应。"),
+    "taxa":("物种目录","目录条目","一个外部分类编号可能有多条来源记录。"),
+    "gene":("基因","目录条目","按目录编号与物种查看原始记录。"),
+    "protein":("蛋白","目录条目","来源交叉引用与已核实的对应关系分开处理。"),
+    "pathway":("通路与成员","条通路","成员注释保留来源编号，不表示因果作用。"),
+    "assay":("BioAssay 测定","条测定","测定体系物种与靶点物种分开处理。"),
+    "activity":("BioAssay 活性结果","条结果","活性行按测定和原始编号定位。"),
+    "source":("原始记录与来源","条目录记录","按来源编号、文件、行号或网址追溯。"),
+}
+RELATIONS={
+    "observation-chemical":"记录标识的物质","observation-species":"记录中的物种",
+    "observation-endpoint":"测量指标","source":"来源定位","gene-taxon":"基因物种归属",
+    "protein-taxon":"蛋白物种归属","pathway-gene":"通路成员注释",
+    "pathway-protein":"通路成员注释","protein-gene":"同一分类编号的来源对应",
+    "activity-assay":"结果所属测定","activity-cid":"结果中的 CID",
+    "exact-id":"来源标识一致","exact-species":"学名精确对应",
+    "observation-taxa":"记录中的物种目录编号",
+}
+DIRECT={
+    "identity":("chemicals","chemical_id",("name","preferred_name","cas","name_zh","source_id")),
+    "observation":("observations","record_id",("property_name","reference","provider")),
+    "taxa":("taxa","taxon_id",("scientific_name","common_name","ncbi_taxid")),
+    "gene":("genes","gene_id",("symbol","name","gene_label")),
+    "protein":("proteins","protein_id",("name","accession","gene_label")),
+    "pathway":("pathways","pathway_id",("name","label")),
+    "source":("sources","source_id",("title","name","provider")),
+    "assay":("assays","aid",("title","name")),
+}
+COLUMNS=("record_id","provider","domain","property_name","value","value_text","unit",
+         "temperature_c","species","support_type","source_url","asset_path","source_row",
+         "reference","exposure_conditions","source_id","chemical_id","taxon_id","name",
+         "scientific_name","common_name","ncbi_taxid","protein_id","gene_id","pathway_id",
+         "symbol","gene_label","sequence_length","description","external_member_id","source_asset_id",
+         "entity_id","entity_type","accession","title","label","preferred_name","name_zh","cas",
+         "cid","dtxsid","formula","molecular_weight","source_version","publication_year","aid","sid")
+INDEX_KINDS=GRAPH_KINDS[:3]
+MISSING=0xffffffff
+
+
+class CatalogGraph:
+    def __init__(self,snap):
+        self.snap=snap
+        self.tables=list(snap.discover().values())
+        self.nodes={}
+        self.edges={}
+        self.notes=[]
+        self.direct={}
+        for kind,(name,key,_) in DIRECT.items():
+            t=self.table(name,key)
+            if t:
+                self.direct[kind]=(t,key)
+        self.index=next((t for t in self.tables if t["component"]=="base" and
+            t["paths"][0].endswith("/network-data/graph.sqlite3") and t["name"]=="entities"
+            and {"node_id","kind","entity_key","label"}<=set(t["columns"])),None)
+        self.folder=str(PurePosixPath(self.index["paths"][0]).parent) if self.index else ""
+        self.files=snap.pins["base"].data["files"] if "base" in snap.pins else {}
+        self.indexed=bool(self.index and all(self.folder+"/"+name in self.files for name in (
+            "domain.u8","chemical.u32","species.u32","endpoint.u32","adjOffsets.u32","adjRecords.u32")))
+        self.activities=self.table("activities","aid",component="bioassay",engine="parquet")
+        assays=self.table("assays","aid",component="bioassay",engine="parquet")
+        if assays:
+            self.direct["assay"]=(assays,"aid")
+        self.entity_counts={}
+
+    def table(self,name,*required,component="base",engine="sqlite"):
+        matches=[t for t in self.tables if t["name"]==name and t["component"]==component
+                 and not t.get("derived") and t["engine"]==engine and set(required)<=set(t["columns"])]
+        # Do not choose between two equally named tables in different databases.
+        return matches[0] if len(matches)==1 else None
+
+    def sql(self,t,query,values=()):
+        handle=closing(rdonly(self.snap.path(t["component"],t["paths"][0])))
+        with self.snap.sqlite_rows(handle,query,values) as rows:
+            return list(rows)
+
+    def fields(self,t):
+        fields=[ident(k) for k in COLUMNS if k in t["columns"]]
+        return ",".join(fields)
+
+    def read(self,t,where="",args=(),tail=""):
+        return self.sql(t,"SELECT "+self.fields(t)+" FROM "+ident(t["name"])+
+                        (" WHERE "+where if where else "")+tail,args)
+
+    def rows(self,t,key,ids):
+        if not t or not ids:
+            return []
+        return self.read(t,ident(key)+" IN (SELECT value FROM json_each(?))",[pack(sorted(map(str,ids)))])
+
+    def node(self,kind,key,label=None,detail=None,**extra):
+        if key is None or str(key)=="":
+            raise Fault("bad_index","关系记录缺少来源编号。")
+        key=str(key)
+        uid=kind+":"+key
+        if uid not in self.nodes:
+            self.nodes[uid]=dict(id=uid,key=key,kind=kind,label=str(label or key),detail=detail or {},**extra)
+        elif detail:
+            n=self.nodes[uid]
+            n.update(extra)
+            n["detail"].update(detail)
+            if label:
+                n["label"]=str(label)
+        return uid
+
+    def edge(self,a,b,rel):
+        if a and b and a!=b:
+            self.edges[a,b,rel]=dict(source=a,target=b,relation=rel,label=RELATIONS[rel])
+
+    def direct_node(self,kind,r):
+        t,key=self.direct[kind]
+        label=next((r.get(f) for f in DIRECT[kind][2] if r.get(f)),None)
+        return self.node(kind,r[key],label,r,table=t["id"],domain=r.get("domain"))
+
+    def source(self,r):
+        if r.get("source_id") is not None:
+            return self.node("source",r["source_id"],r.get("provider"),{"source_id":r["source_id"]})
+        key=r.get("asset_path") or r.get("source_asset_id") or r.get("provider")
+        if key:
+            return self.node("source","file:"+str(key),r.get("provider") or PurePosixPath(str(key)).name,
+                             dict(source_file=key,provider=r.get("provider")))
+
+    def enrich_sources(self):
+        directory=self.direct.get("source")
+        if directory:
+            ids={n["key"] for n in self.nodes.values() if n["kind"]=="source" and not n["key"].startswith("file:")}
+            for r in self.rows(*directory,ids):
+                self.direct_node("source",r)
+
+    def entity(self,r):
+        kind=INDEX_KINDS[r["kind"]]
+        return self.node(kind,r["entity_key"],r["label"],
+                         dict(source_identifier=r["entity_key"],source_degree=r.get("degree")),graphId=r["node_id"])
+
+    def binary(self,name):
+        return self.snap.path("base",self.folder+"/"+name)
+
+    def overview_ids(self):
+        path=self.binary("domain.u8")
+        if path.stat().st_size>64*1024**2:
+            raise Fault("bad_index","观测关系索引过大。")
+        domain=path.read_bytes()
+        counts=Counter(domain)
+        if not domain or not set(counts)<=set(range(4)):
+            raise Fault("bad_index","观测分类索引不完整。")
+        self.n_records=len(domain)
+        self.entity_counts={r["kind"]:r["n"] for r in self.sql(self.index,
+            "SELECT kind,count(*) AS n FROM entities GROUP BY kind")}
+        if self.sql(self.index,"SELECT count(*) AS n FROM records")[0]["n"]!=self.n_records:
+            raise Fault("bad_index","观测索引与记录数量不符。")
+        # Match the original four domain quotas. Space the chosen records across
+        # each entire stratum, independent of the on-disk record order.
+        quotas=(1800,1000,600,600)
+        totals=[min(counts[d],cap) for d,cap in enumerate(quotas)]
+        seen=[0]*4
+        result=[]
+        for i,d in enumerate(domain):
+            if not i%65536:
+                self.snap.cancel()
+            seen[d]+=1
+            if (seen[d]*totals[d])//counts[d]!=((seen[d]-1)*totals[d])//counts[d]:
+                result.append(i)
+        return result
+
+    def indexed_rows(self,ids,aliases=False):
+        ids=sorted(set(ids))
+        if not ids:
+            return
+        records=self.sql(self.index,"SELECT idx,record_id FROM records WHERE idx IN "
+                         "(SELECT value FROM json_each(?)) ORDER BY idx",[pack(ids)])
+        if len(records)!=len(ids):
+            raise Fault("bad_index","关系索引缺少对应的来源记录。")
+        keys=[r["record_id"] for r in records]
+        obs=self.direct.get("observation")
+        details={r["record_id"]:r for r in self.rows(*obs,keys)} if obs else {}
+        if obs and len(details)!=len(keys):
+            raise Fault("bad_index","关系索引与已启用的来源记录版本不一致。")
+        by_row=defaultdict(list)
+        for name in INDEX_KINDS:
+            p=self.binary(name+".u32")
+            if p.stat().st_size!=self.binary("domain.u8").stat().st_size*4:
+                raise Fault("bad_index","关系文件与记录数不符。")
+            with p.open("rb") as stream:
+                for i in ids:
+                    stream.seek(4*i)
+                    raw=stream.read(4)
+                    if len(raw)!=4:
+                        raise Fault("bad_index")
+                    n=struct.unpack("<I",raw)[0]
+                    if n!=MISSING:
+                        by_row[i].append(n)
+        if aliases:
+            for i in ids:
+                self.snap.cancel()
+                by_row[i].extend(extra_ids(self.snap,self.folder,i))
+        wanted={n for v in by_row.values() for n in v}
+        rows=self.sql(self.index,"SELECT * FROM entities WHERE node_id IN (SELECT value FROM json_each(?))",
+                      [pack(sorted(wanted))])
+        entities={r["node_id"]:r for r in rows}
+        if len(entities)!=len(wanted) or any(r["kind"] not in (0,1,2) for r in rows):
+            raise Fault("bad_index","有来源节点缺少匹配的目录对象。")
+        for record in records:
+            key=record["record_id"]
+            detail=details.get(key,dict(record_id=key))
+            origin=self.direct_node("observation",detail) if obs else self.node("observation",key,key,detail)
+            self.nodes[origin]["recordIndex"]=record["idx"]
+            for n in by_row[record["idx"]]:
+                entity=entities[n]
+                self.edge(origin,self.entity(entity),"observation-"+INDEX_KINDS[entity["kind"]])
+            self.edge(origin,self.source(detail),"source")
+
+    def raw_observations(self,rows):
+        """Use explicit columns only when a distribution has no observation graph."""
+        ids=set()
+        for r in rows:
+            origin=self.direct_node("observation",r)
+            self.edge(origin,self.source(r),"source")
+            if r.get("chemical_id") is not None:
+                value=r["chemical_id"]
+                ids.add(value)
+                self.edge(origin,self.node("chemical",value),"observation-chemical")
+            if r.get("taxon_id") is not None:
+                self.edge(origin,self.node("taxa",r["taxon_id"]),"observation-taxa")
+            if r.get("species"):
+                self.edge(origin,self.node("species",r["species"]),"observation-species")
+            if r.get("property_name"):
+                key=pack([r.get("domain"),r["property_name"]])
+                self.edge(origin,self.node("endpoint",key,r["property_name"],
+                          dict(property_name=r["property_name"],domain=r.get("domain"))),"observation-endpoint")
+        if ids and self.direct.get("identity"):
+            for row in self.rows(*self.direct["identity"],ids):
+                self.node("chemical",row["chemical_id"],row.get("name"),row)
+
+    def species(self):
+        if "taxa" not in self.direct:
+            return
+        t,key=self.direct["taxa"]
+        keys={n["key"] for n in self.nodes.values() if n["kind"]=="taxa"}
+        for r in self.rows(t,key,keys):
+            self.direct_node("taxa",r)
+        names=defaultdict(list)
+        for n in self.nodes.values():
+            if n["kind"]=="species" and n["label"]:
+                names[n["label"]].append(n["id"])
+        if "scientific_name" in t["columns"]:
+            for r in self.rows(t,"scientific_name",names):
+                for origin in names.get(r["scientific_name"],[]):
+                    self.edge(origin,self.direct_node("taxa",r),"exact-species")
+
+    def member(self,r):
+        if r.get("pathway_id") is None:
+            return
+        pathway=self.node("pathway",r["pathway_id"])
+        for kind in ("gene","protein"):
+            value=r.get(kind+"_id") or (r.get("entity_id") if r.get("entity_type")==kind else None)
+            if value is not None:
+                self.edge(pathway,self.node(kind,value),"pathway-"+kind)
+        self.edge(pathway,self.source(r),"source")
+
+    def memberships(self,kind,keys,limit,offset=0):
+        more=False
+        for name in ("pathway_source_members","pathway_member_links","pathway_members"):
+            t=self.table(name,"pathway_id")
+            if not t:
+                continue
+            pair={"entity_type","entity_id"}<=set(t["columns"])
+            if not pair and not {"gene_id","protein_id"}&set(t["columns"]):
+                continue
+            key=kind+"_id"
+            if key not in t["columns"] and (kind=="pathway" or not pair):
+                continue
+            field=key if key in t["columns"] else "entity_id"
+            order=next(k for k in ("external_member_id","gene_id","protein_id","entity_id","pathway_id")
+                       if k in t["columns"])
+            for value in keys:
+                args=[value]
+                where=ident(field)+"=?"
+                if field=="entity_id":
+                    args.append(kind)
+                    where+=" AND entity_type=?"
+                rows=self.read(t,where,args+[limit+1,offset]," ORDER BY "+ident(order)+" LIMIT ? OFFSET ?")
+                for r in rows[:limit]:
+                    self.member(r)
+                more=more or len(rows)>limit
+        return more
+
+    def strict_links(self,kind=None,key=None,limit=1000,offset=0):
+        # Honor the original resolution contract. Never join protein and gene
+        # names, or fall back to unconstrained raw cross-references.
+        meta=self.table("lookup_resolution_metadata","key","value")
+        if meta:
+            rows=self.sql(meta,"SELECT value FROM lookup_resolution_metadata WHERE key='contract'")
+            try:
+                contract=json.loads(rows[0]["value"]) if rows else {}
+            except (TypeError,ValueError):
+                contract={}
+            if not isinstance(contract,dict) or contract.get("schema")!="protein-gene-resolution-v1":
+                return False
+            if not self.sql(meta,"SELECT 1 FROM sqlite_schema WHERE name='resolved_protein_gene_links'"):
+                return False
+            query="SELECT protein_id,gene_id,taxon_id FROM resolved_protein_gene_links"
+        elif self.snap.example and (meta:=self.table("proteins","protein_id","gene_id","taxon_id")):
+            query=("SELECT p.protein_id,p.gene_id,p.taxon_id FROM proteins p "
+                   "JOIN genes g ON g.gene_id=p.gene_id AND g.taxon_id=p.taxon_id")
+        else:
+            return False
+        args=[]
+        if kind in ("protein","gene"):
+            query="SELECT * FROM ("+query+") WHERE "+kind+"_id=?"
+            args.append(key)
+        for i,r in enumerate(self.sql(meta,query+" LIMIT ? OFFSET ?",args+[limit+1,offset])):
+            if i==limit:
+                return True
+            if r.get("protein_id") and r.get("gene_id") and r.get("taxon_id") is not None:
+                self.edge(self.node("protein",r["protein_id"]),self.node("gene",r["gene_id"]),"protein-gene")
+        return False
+
+    def complete(self):
+        for kind in ("gene","protein","pathway"):
+            if kind not in self.direct:
+                continue
+            ids={n["key"] for n in self.nodes.values() if n["kind"]==kind}
+            for r in self.rows(*self.direct[kind],ids):
+                uid=self.direct_node(kind,r)
+                if kind!="pathway" and r.get("taxon_id") is not None:
+                    self.edge(uid,self.node("taxa",r["taxon_id"]),kind+"-taxon")
+        self.species()
+        self.enrich_sources()
+
+    def overview(self):
+        if self.indexed:
+            self.indexed_rows(self.overview_ids())
+        elif "observation" in self.direct:
+            t,_=self.direct["observation"]
+            self.raw_observations(self.read(t,tail=" LIMIT 3400"))
+            self.notes.append("当前未接入完整观测索引，先显示来源表中的记录。")
+        if "pathway" in self.direct:
+            t,key=self.direct["pathway"]
+            where=""
+            a=self.table("pathway_annotations","pathway_id","provider")
+            if a and a["paths"]==t["paths"]:
+                where="pathway_id IN (SELECT pathway_id FROM pathway_annotations WHERE provider='Reactome')"
+            paths=self.read(t,where,tail=" ORDER BY pathway_id LIMIT 12")
+            if not paths and where:
+                paths=self.read(t,tail=" ORDER BY pathway_id LIMIT 12")
+            for r in paths:
+                self.direct_node("pathway",r)
+            self.memberships("pathway",[r[key] for r in paths],65)
+        self.strict_links()
+        if not self.nodes and "taxa" in self.direct:
+            for r in self.read(self.direct["taxa"][0],tail=" LIMIT 150"):
+                self.direct_node("taxa",r)
+        if not self.nodes and "identity" in self.direct:
+            for r in self.read(self.direct["identity"][0],tail=" LIMIT 150"):
+                self.direct_node("identity",r)
+        self.complete()
+        if not self.edges:
+            self.notes.append("暂未读取到可关联的记录。可在资料范围中查看已接入的表，或按表查找。")
+        return self.response(modules=self.modules(),examples=[],scope="active-source-slice",
+                             catalogVersion=self.snap.token,example=self.snap.example,
+                             displayVersion="示例库" if self.snap.example else
+                                self.snap.pins["base"].g["revision"][:10] if "base" in self.snap.pins else "当前资料库",
+                             indexed=self.indexed,notes=self.notes)
+
+    def modules(self):
+        out=[]
+        local=Counter(n["kind"] for n in self.nodes.values())
+        for kind,(name,unit,note) in MODULES.items():
+            count=None
+            mode="画布检索" if local[kind] else "未接入"
+            if kind in INDEX_KINDS and self.indexed:
+                count=self.entity_counts.get(INDEX_KINDS.index(kind),0)
+                mode="目录检索"
+            elif kind in self.direct:
+                t,key=self.direct[kind]
+                mode="目录检索"
+                if kind=="observation" and self.indexed:
+                    count=self.n_records
+                elif t["engine"]=="sqlite":
+                    # Counting large identity and protein databases should not block first paint.
+                    path=self.snap.path(t["component"],t["paths"][0])
+                    if path.stat().st_size<128*1024**2:
+                        count=self.sql(t,"SELECT count(*) AS n FROM "+ident(t["name"]))[0]["n"]
+            elif kind=="activity" and self.activities:
+                mode="按测定定位"
+            elif kind=="observation" and self.indexed:
+                count=self.n_records
+                mode="按编号检索"
+            out.append(dict(id=kind,label=name,unit=unit,count=f"{count:,}" if count is not None else None,
+                            status=mode,available=mode!="未接入",note=note))
+        return out
+
+    def direct_search(self,kind,term,offset,limit):
+        t,key=self.direct[kind]
+        if t["engine"]=="parquet":
+            with self.snap.stream(t,dict(term=term),limit,offset) as rows:
+                return list(rows)
+        fields=[k for k in DIRECT[kind][2] if k in t["columns"]]
+        if not term:
+            return self.read(t,tail=" LIMIT ? OFFSET ?",args=[limit,offset])
+        exact=self.read(t,ident(key)+"=?",[term]," LIMIT 1")
+        if exact:
+            return [] if offset else exact
+        criteria=" OR ".join("instr(lower("+ident(k)+"),lower(?))>0" for k in [key]+fields)
+        return self.read(t,criteria,[term]*(1+len(fields))+[limit,offset]," LIMIT ? OFFSET ?")
+
+    def search(self,kind,term,offset,limit):
+        if self.indexed and kind in INDEX_KINDS:
+            k=INDEX_KINDS.index(kind)
+            rows=self.sql(self.index,"SELECT * FROM entities WHERE kind=? AND "
+                          "(?='' OR entity_key=? OR instr(lower(label),lower(?))) "
+                          "ORDER BY node_id LIMIT ? OFFSET ?",[k,term,term,term,limit+1,offset])
+            for r in rows[:limit]:
+                self.entity(r)
+        elif kind in self.direct:
+            rows=self.direct_search(kind,term,offset,limit+1)
+            for r in rows[:limit]:
+                self.direct_node(kind,r)
+        elif kind=="observation" and self.indexed:
+            rows=self.sql(self.index,"SELECT idx FROM records WHERE (?='' OR record_id=?) "
+                          "ORDER BY idx LIMIT ? OFFSET ?",[term,term,limit+1,offset])
+            self.indexed_rows([r["idx"] for r in rows[:limit]])
+        else:
+            raise Fault("missing","此类别尚无可单独检索的目录，请在当前画布检索或接入对应组件。")
+        self.snap.ensure()
+        return dict(matches=[n for n in self.nodes.values() if n["kind"]==kind],hasMore=len(rows)>limit,
+                    scope="已接入的"+MODULES[kind][0]+"目录",module=kind)
+
+    def expand(self,kind,key,offset,limit):
+        more=False
+        notice=""
+        origin=self.node(kind,key)
+        if self.indexed and (kind in INDEX_KINDS or kind=="observation"):
+            if kind=="observation":
+                selected=self.sql(self.index,"SELECT idx FROM records WHERE record_id=?",[key])
+                self.indexed_rows([r["idx"] for r in selected],True)
+                if not selected:
+                    notice="此编号不在当前观测关系索引内。"
+            else:
+                selected=self.sql(self.index,"SELECT * FROM entities WHERE entity_key=? AND kind=? LIMIT 2",
+                                  [key,INDEX_KINDS.index(kind)])
+                if len(selected)!=1:
+                    raise Fault("missing","来源编号无法唯一定位到索引。")
+                n=selected[0]["node_id"]
+                self.entity(selected[0])
+                begin,end=words(self.binary("adjOffsets.u32"),n,2)
+                if end<begin or end>self.binary("adjRecords.u32").stat().st_size//4:
+                    raise Fault("bad_index")
+                size=max(0,min(limit,end-begin-offset))
+                ids=words(self.binary("adjRecords.u32"),begin+offset,size) if size else []
+                self.indexed_rows(ids,True)
+                more=offset+size<end-begin
+        elif kind in ("protein","gene","pathway"):
+            more=self.memberships(kind,[key],limit,offset)
+            if kind!="pathway":
+                more=self.strict_links(kind,key,limit,offset) or more
+        elif kind=="taxa":
+            for other in ("gene","protein"):
+                if other not in self.direct:
+                    continue
+                t,idcol=self.direct[other]
+                if "taxon_id" not in t["columns"]:
+                    continue
+                rows=self.read(t,"taxon_id=?",[key,limit+1,offset]," LIMIT ? OFFSET ?")
+                for r in rows[:limit]:
+                    self.direct_node(other,r)
+                more=more or len(rows)>limit
+        elif kind=="assay" and self.activities:
+            with self.snap.stream(self.activities,dict(filters=[dict(field="aid",op="eq",value=key)]),
+                                  limit+1,offset) as rows:
+                for i,r in enumerate(rows):
+                    if i==limit:
+                        more=True
+                        break
+                    item=self.node("activity",key+":"+str(offset+i),r.get("activity_outcome") or r.get("outcome"),
+                                   {k:v for k,v in r.items() if k!="original_record"})
+                    self.edge(item,origin,"activity-assay")
+                    if r.get("cid") is not None:
+                        self.edge(item,self.node("identity","PubChemCID:"+str(r["cid"])),"activity-cid")
+        elif "observation" in self.direct and kind in ("chemical","identity","source","observation","species","endpoint"):
+            t,_=self.direct["observation"]
+            col={"chemical":"chemical_id","identity":"chemical_id","source":"source_id",
+                 "observation":"record_id","species":"species","endpoint":"property_name"}[kind]
+            if col in t["columns"]:
+                args=[key]
+                where=ident(col)+"=?"
+                if kind=="endpoint":
+                    try:
+                        domain,term=json.loads(key)
+                    except (ValueError,TypeError):
+                        raise Fault("invalid_request") from None
+                    if not isinstance(term,str) or not (domain is None or isinstance(domain,str)):
+                        raise Fault("invalid_request")
+                    args=[term]
+                    if "domain" in t["columns"]:
+                        args.append(domain)
+                        where+=" AND domain IS ?"
+                rows=self.read(t,where,args+[limit+1,offset]," ORDER BY record_id LIMIT ? OFFSET ?")
+                self.raw_observations(rows[:limit])
+                more=len(rows)>limit
+                if kind=="identity" and "chemical:"+key in self.nodes:
+                    self.edge(origin,"chemical:"+key,"exact-id")
+            else:
+                notice="当前来源只提供已加载的直接关系。可在详情核对标识和原始记录。"
+        else:
+            notice="此类别保留当前已加载的直接关系。"
+        self.complete()
+        # A root stub is not a new record. Never overwrite a richer selection with a key.
+        if not self.nodes[origin]["detail"] and not any(origin in k[:2] for k in self.edges):
+            self.nodes.pop(origin)
+        if not self.edges and not notice:
+            notice="当前已接入的索引没有更多直接关系。"
+        return self.response(hasMore=more,nextOffset=offset+limit,scopeNotice=notice)
+
+    def response(self,**metadata):
+        self.snap.ensure()
+        value=dict(nodes=list(self.nodes.values()),edges=list(self.edges.values()),**metadata)
+        if len(pack(value).encode())>32*1024**2:
+            raise Fault("invalid_request","当前来源选段内容过长，请使用按表检索后查看关系。")
+        return value
+
+
+def catalog_graph(snap,args):
+    graph=CatalogGraph(snap)
+    action=args.get("op")
+    if action=="overview":
+        return graph.overview()
+    offset=request_int(args.get("offset",0),0,10**10)
+    if action=="search":
+        kind=request_text(args.get("kind"),32)
+        if kind in MODULES:
+            return graph.search(kind,request_text(args.get("q",""),512),offset,40)
+    if action=="expand":
+        kind,_,key=request_text(args.get("id"),4096).partition(":")
+        if kind in MODULES and key:
+            return graph.expand(kind,key,offset,100)
+    raise Fault("invalid_request")

@@ -89,6 +89,64 @@ def get_drawer(work,app):
     ledger.write_text(json.dumps(versions,indent=2),"utf8")
 
 
+def build_catalog(work,app):
+    """Build the original catalog workbench with an isolated, hash-locked JSX toolchain."""
+    import base64
+    import tarfile
+    import time
+    import urllib.error
+    staging=work/"catalog"
+    modules=staging/"node_modules"
+    source=SOURCE/"desktop/catalog"
+    ui=app/"ui"
+    ledger=app/"licenses/versions.json"
+    versions=json.loads(ledger.read_bytes())
+    for item in json.loads((HERE/"catalog-lock.json").read_bytes()):
+        name=item["name"]
+        archive=work/"dependencies"/item["url"].rsplit("/",1)[1]
+        for attempt in range(3):
+            try:
+                with urllib.request.urlopen(item["url"],timeout=60) as stream:
+                    data=stream.read(16*1024**2)
+                break
+            except (OSError,urllib.error.URLError):
+                if attempt==2:
+                    raise
+                time.sleep(2**attempt)
+        if "sha512-"+base64.b64encode(hashlib.sha512(data).digest()).decode()!=item["integrity"]:
+            raise ValueError("Browser dependency digest mismatch: "+name)
+        archive.write_bytes(data)
+        versions[archive.name]=sha(archive)
+        with tarfile.open(archive,"r:gz") as pkg:
+            if name=="@esbuild/win32-x64":
+                (staging/"esbuild.exe").write_bytes(pkg.extractfile("package/esbuild.exe").read())
+                continue
+            if name not in ("react","react-dom","scheduler"):
+                raise ValueError(name)
+            for member in pkg:
+                rel=member.name.removeprefix("package/")
+                if not member.isfile() or not (rel.endswith(".js") or rel in ("package.json","LICENSE")):
+                    continue
+                if (not member.name.startswith("package/") or rel.startswith("/") or ".." in rel
+                        or "\\" in rel or ":" in rel):
+                    raise ValueError("Unsafe module member")
+                dest=modules/name/rel
+                dest.parent.mkdir(parents=True,exist_ok=True)
+                dest.write_bytes(pkg.extractfile(member).read())
+        manifest=json.loads((modules/name/"package.json").read_bytes())
+        if manifest["name"]!=name or manifest["version"]!=item["version"]:
+            raise ValueError("Unexpected browser dependency: "+name)
+        shutil.copy2(modules/name/"LICENSE",app/"licenses"/(name+"-"+item["version"]+".txt"))
+    ledger.write_text(json.dumps(versions,indent=2),"utf8")
+    shutil.copy2(source/"assets/LICENSE-feather.txt",app/"licenses/Feather.txt")
+    # No postinstall hooks. Resolve modules only in the temporary builder.
+    shutil.copytree(source,staging/"src")
+    for entry,target in (("entry.jsx","catalog.js"),("layout-worker.js","catalog-worker.js")):
+        run([staging/"esbuild.exe",staging/"src"/entry,"--bundle","--minify","--target=chrome100",
+             "--loader:.svg=file","--asset-names=catalog-assets/[name]",
+             "--outfile="+str(ui/target),"--legal-comments=inline"],cwd=staging,env={**os.environ,"NODE_PATH":""})
+
+
 def get_runtime(work,app):
     wheels=work/"dependencies"
     wheels.mkdir()
@@ -139,7 +197,7 @@ def compile_windows(work,dest):
     run([builder,icon])
     info=work/"Product.cs"
     info.write_text('using System.Reflection; [assembly: AssemblyProduct("FishToxicology")] '
-                    '[assembly: AssemblyFileVersion("2.0.0.3")] '
+                    '[assembly: AssemblyFileVersion("2.0.0.4")] '
                     '[assembly: AssemblyInformationalVersion("'+VERSION+'")]','utf8')
     compiler+=["/win32icon:"+str(icon)]
     run(compiler+["/define:DESKTOP_V2","/out:"+str(dest/"FishToxicology.exe"),
@@ -168,7 +226,7 @@ def package(work,platform_only=False):
     if platform_only:
         return
     for name in ("portable_boot.py","store_v2.py","diagnostics.py","transport.py","library_v2.py",
-                 "assets_v2.py","sources_v2.py","recovery_v2.py","queries_v2.py","catalogue_v2.py","network_v2.py","exports_v2.py",
+                 "assets_v2.py","sources_v2.py","recovery_v2.py","queries_v2.py","catalogue_v2.py","network_v2.py","catalog_graph_v2.py","demo_v2.py","exports_v2.py",
                  "restore_v2.py","legacy_v2.py","media_v2.py","documents_v2.py","semantic_v2.py","ui/papers.js","profiles_v2.py","ui/search.js","ui/profiles.js","ui/depict.js",
                  "ui/index.html","ui/medaka-filled.png","ui/workspace.js","ui/network.js","ui/atlas.js","ui/atlas-render.js","ui/workspace.css",
                  "ui/desktop.js","ui/desktop.css"):
@@ -176,6 +234,7 @@ def package(work,platform_only=False):
         dst.parent.mkdir(parents=True,exist_ok=True)
         shutil.copy2(SOURCE/"desktop"/name,dst)
     get_drawer(work,app)
+    build_catalog(work,app)
     shutil.copy2(SOURCE/"desktop/使用说明.txt",dest/"使用说明.txt")
     files=[{"path":p.relative_to(dest).as_posix(),"bytes":p.stat().st_size,"sha256":sha(p)}
            for p in sorted(dest.rglob("*")) if p.is_file()]

@@ -1,0 +1,226 @@
+/* Approved catalog canvas, scoped to authored content; formal shell retained. */
+.workspace .catalog-network-root{font-family:Arial,"Microsoft YaHei",sans-serif;font-size:14px;color:#274451;background:#f6f9fb;font-synthesis:none;--ink:#274451;--muted:#688393;--accent:#087e9c;--border:#cfe0e7}
+.workspace .catalog-network-root *{box-sizing:border-box}
+.workspace .catalog-network-root{margin:0}
+.workspace .catalog-network-root button,.workspace .catalog-network-root input,.workspace .catalog-network-root select{font:inherit}
+.workspace .catalog-network-root button,.workspace .catalog-network-root a,.workspace .catalog-network-root input,.workspace .catalog-network-root select,.workspace .catalog-network-root summary{outline-offset:3px}
+.workspace .catalog-network-root button:focus-visible,.workspace .catalog-network-root a:focus-visible,.workspace .catalog-network-root summary:focus-visible{outline:2px solid #087eaa}
+.workspace .catalog-network-root button{cursor:pointer;color:inherit;border:1px solid var(--border);border-radius:9px;background:#ffffff70;padding:8px 12px}
+.workspace .catalog-network-root button:hover{background:#e7f1f5}
+.workspace .catalog-network-root button:disabled{opacity:.45;cursor:default}
+.workspace .catalog-network-root a{color:#087eaa;text-decoration:none}
+.workspace .catalog-network-root h1,.workspace .catalog-network-root h2,.workspace .catalog-network-root h3,.workspace .catalog-network-root p{margin:0}
+.workspace .catalog-network-root .icon{width:16px;height:16px;object-fit:contain;flex:none;opacity:.8}
+.workspace .catalog-network-root #catalog-workbench{height:calc(100dvh - 96px);min-height:600px;position:relative;overflow:hidden;background:radial-gradient(ellipse at 84% 24%,#d3edf366,transparent 53%),radial-gradient(ellipse at 25% 95%,#dfdfef55,transparent 50%),#f6f9fb}
+.workspace .catalog-network-root .canvas-area{position:absolute;inset:0}
+.workspace .catalog-network-root #network-canvas,.workspace .catalog-network-root .label-canvas{position:absolute;inset:0;width:100%;height:100%}
+.workspace .catalog-network-root #network-canvas{touch-action:none;outline:none}
+.workspace .catalog-network-root .label-canvas{pointer-events:none}
+.workspace .catalog-network-root .canvas-heading{position:absolute;top:24px;left:24px;pointer-events:none}
+.workspace .catalog-network-root .canvas-heading h1{font-size:23px;font-weight:600;letter-spacing:-.3px}
+.workspace .catalog-network-root .canvas-heading p{font-size:13px;color:#668399;margin-top:10px}
+.workspace .catalog-network-root .scope-line{display:flex;gap:10px;align-items:center;font-size:11px;color:#78919f;margin-top:10px}
+.workspace .catalog-network-root .scope-line button{pointer-events:auto;background:transparent;border:0;padding:0;color:#117b9a;font-size:11px}
+.workspace .catalog-network-root .scope-pill{color:#3b7487}
+.workspace .catalog-network-root .glass{background:linear-gradient(135deg,#ffffff9e,#f5fbff4d);backdrop-filter:blur(18px) saturate(1.5);-webkit-backdrop-filter:blur(18px) saturate(1.5);border:1px solid #ffffffe8;box-shadow:inset 0 1px 0 #fff,inset 1px 0 0 #ffffff91,0 12px 35px #20485e17,0 0 0 1px #b5ccd529}
+.workspace .catalog-network-root .canvas-toolbar{position:absolute;right:397px;top:111px;display:flex;align-items:center;padding:5px;border-radius:30px;gap:1px;z-index:4}
+.workspace .catalog-network-root .canvas-toolbar button{display:flex;align-items:center;gap:7px;border:0;background:transparent;border-radius:22px;padding:10px 12px;font-size:12px;white-space:nowrap}
+.workspace .catalog-network-root .canvas-toolbar button:hover{background:#d9edf58a}
+.workspace .catalog-network-root .canvas-toolbar button[aria-pressed=true]{color:#057797}
+.workspace .catalog-network-root .canvas-footer{position:absolute;bottom:13px;left:24px;pointer-events:none}
+.workspace .catalog-network-root .legend{display:flex;flex-wrap:wrap;gap:13px;margin-bottom:12px;font-size:11px}
+.workspace .catalog-network-root .legend span:before{content:"";width:6px;height:6px;display:inline-block;background:currentColor;border-radius:50%;margin-right:5px}
+.workspace .catalog-network-root .camera-row{display:flex;gap:10px;align-items:center;pointer-events:auto}
+.workspace .catalog-network-root .zoom{display:flex;align-items:center;border-radius:28px;padding:7px 8px}
+.workspace .catalog-network-root .zoom button{background:transparent;border:0;padding:7px 10px}
+.workspace .catalog-network-root .zoom output{font-size:12px;width:46px;text-align:center}
+.workspace .catalog-network-root .fit{border-radius:26px;display:flex;align-items:center;gap:9px;padding:14px 17px;font-size:12px}
+.workspace .catalog-network-root .overview-link{border:0;background:transparent;color:#587e91;font-size:11px}
+.workspace .catalog-network-root .canvas-hint{font-size:10px;color:#71909e;margin-top:10px}
+.workspace .catalog-network-root .view-caption{position:absolute;bottom:98px;right:398px;font-size:10px;color:#6c8b9b;display:flex;gap:10px;align-items:center;pointer-events:none}
+.workspace .catalog-network-root .view-caption button{pointer-events:auto;border-radius:50%;background:#ffffff99;width:30px;height:30px;padding:0;border-color:#fff;color:#42667a}
+.workspace .catalog-network-root .drawer{position:absolute;right:18px;top:18px;bottom:16px;width:352px;border-radius:28px;display:flex;flex-direction:column;overflow:hidden;z-index:6;background:linear-gradient(130deg,#ffffffa8,#f5fbff55);backdrop-filter:blur(22px) saturate(1.35)}
+.workspace .catalog-network-root .drawer-heading{padding:19px 20px 10px;display:flex;align-items:center;justify-content:space-between}
+.workspace .catalog-network-root .drawer-heading h2{font-size:18px;font-weight:600}
+.workspace .catalog-network-root .drawer-heading button{border:0;background:transparent;padding:8px}
+.workspace .catalog-network-root .drawer-tabs{margin:7px 13px 4px;display:flex;padding:4px;background:#cfe4ed3b;border:1px solid #daecf238;border-radius:28px}
+.workspace .catalog-network-root .drawer-tabs button{flex:1;border:0;background:transparent;color:#7191a1;padding:10px 2px;font-size:12px;border-radius:22px;white-space:nowrap}
+.workspace .catalog-network-root .drawer-tabs button[aria-pressed=true]{background:#ffffffbb;color:#127a96;box-shadow:0 3px 10px #326f8d08;font-weight:600}
+.workspace .catalog-network-root .drawer-body{overflow:auto;padding:0 20px 22px;scrollbar-width:thin;scrollbar-color:#c5dce5 transparent}
+.workspace .catalog-network-root .search-form{padding-top:22px;padding-bottom:21px;border-bottom:1px solid #d7e4e980}
+.workspace .catalog-network-root .search-form>label{display:block;font-size:12px;color:#63849a;margin-bottom:13px}
+.workspace .catalog-network-root .search-input{position:relative;display:flex;gap:5px;align-items:center;border:1px solid #cde0ea;border-radius:12px;background:#ffffff6e;padding:0 4px 0 12px;height:44px}
+.workspace .catalog-network-root .search-input:focus-within{outline:2px solid #58b0c955}
+.workspace .catalog-network-root .search-input input{min-width:0;flex:1;background:transparent;border:0;outline:none;padding:10px 0;font-size:12px;color:var(--ink)}
+.workspace .catalog-network-root .search-input input::placeholder{color:#7c94a4}
+.workspace .catalog-network-root .search-input button{border:0;border-radius:8px;background:transparent;padding:9px 7px;font-size:11px;color:#0a7995}
+.workspace .catalog-network-root .search-form select{width:100%;margin-top:10px;border:1px solid #cde0ea;background:#ffffff50;border-radius:10px;color:#3f6578;padding:10px 8px;font-size:11px}
+.workspace .catalog-network-root .section-title{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:21px 0 12px}
+.workspace .catalog-network-root .section-title h3{font-size:13px;font-weight:600}
+.workspace .catalog-network-root .section-title>button{padding:0;border:0;color:#648fa3;background:transparent;font-size:11px}
+.workspace .catalog-network-root .section-title>span{font-size:11px;color:#70909f}
+.workspace .catalog-network-root .explore-intro>p,.workspace .catalog-network-root .coverage-panel>p,.workspace .catalog-network-root .help p{font-size:12px;line-height:1.8;color:#6a899c}
+.workspace .catalog-network-root .examples{display:flex;flex-direction:column;gap:7px;margin-top:15px}
+.workspace .catalog-network-root .examples button{display:flex;align-items:center;justify-content:space-between;border-color:#d9e7ed77;background:#ffffff33;font-size:12px;padding:11px 13px;text-align:left}
+.workspace .catalog-network-root .examples .icon{width:13px;height:13px}
+.workspace .catalog-network-root .module-compact{display:grid;grid-template-columns:1fr 1fr;gap:3px 7px;margin-top:13px}
+.workspace .catalog-network-root .module-compact button{display:flex;gap:7px;align-items:center;font-size:11px;text-align:left;border:0;background:transparent;padding:9px 1px;white-space:nowrap}
+.workspace .catalog-network-root .module-compact button:hover{background:#fff9}
+.workspace .catalog-network-root .module-compact small{font-size:9px;color:#89a0ad;margin-left:auto}
+.workspace .catalog-network-root .module-compact i,.workspace .catalog-network-root .module-card i,.workspace .catalog-network-root .result i{width:6px;height:6px;border-radius:50%;flex:none;display:inline-block}
+.workspace .catalog-network-root .drawer details{margin-top:22px;border-top:1px solid #d7e4e980;padding-top:17px}
+.workspace .catalog-network-root .drawer summary{cursor:pointer;font-size:12px;color:#456b7e}
+.workspace .catalog-network-root .drawer summary span{float:right;color:#8aa2af;font-size:11px}
+.workspace .catalog-network-root .subtle{font-size:11px;color:#77919f;line-height:1.7;margin-top:12px}
+.workspace .catalog-network-root .object-type{font-weight:600}
+.workspace .catalog-network-root .object-name{font-size:17px;line-height:1.55;word-break:break-word;color:#2d5265}
+.workspace .catalog-network-root .object-id{font-size:11px;line-height:1.7;color:#7992a1;margin-top:6px;overflow-wrap:anywhere}
+.workspace .catalog-network-root .object-actions{display:flex;flex-wrap:wrap;gap:6px;margin-top:17px}
+.workspace .catalog-network-root .object-actions button,.workspace .catalog-network-root .file-button{font-size:12px;padding:9px 10px;border-radius:9px}
+.workspace .catalog-network-root .primary{color:white;background:#12849d;border-color:#12849d}
+.workspace .catalog-network-root .primary:hover{background:#08758d}
+.workspace .catalog-network-root .record-fields{display:grid;grid-template-columns:82px minmax(0,1fr);gap:9px 10px;font-size:11px;line-height:1.6;margin:20px 0;overflow-wrap:anywhere}
+.workspace .catalog-network-root .record-fields dt{color:#7b96a5}
+.workspace .catalog-network-root .record-fields dd{margin:0;color:#3e6376}
+.workspace .catalog-network-root .relation{display:block;width:100%;text-align:left;border:0;border-top:1px solid #d7e4e980;border-radius:0;background:transparent;padding:13px 0}
+.workspace .catalog-network-root .relation span,.workspace .catalog-network-root .relation small{display:block;font-size:10px;color:#7d98a6;line-height:1.6}
+.workspace .catalog-network-root .relation strong{display:block;font-weight:400;color:#087c9e;font-size:12px;line-height:1.6;margin:3px 0;overflow-wrap:anywhere}
+.workspace .catalog-network-root .result{display:flex;width:100%;gap:9px;align-items:flex-start;text-align:left;border:0;border-radius:7px;background:transparent;padding:11px 3px}
+.workspace .catalog-network-root .result>i{margin-top:5px}
+.workspace .catalog-network-root .result strong{font-size:12px;font-weight:400;color:#0f7b99;line-height:1.6;display:block}
+.workspace .catalog-network-root .result small{font-size:10px;color:#8099a6;overflow-wrap:anywhere;display:block}
+.workspace .catalog-network-root .empty{font-size:12px;line-height:1.8;color:#7994a3;padding:14px 0}
+.workspace .catalog-network-root .more{width:100%;font-size:12px}
+.workspace .catalog-network-root .coverage-panel>h3,.workspace .catalog-network-root .appearance>h3{font-size:14px;margin:21px 0 10px}
+.workspace .catalog-network-root .module-card{display:block;width:100%;text-align:left;border:0;border-radius:0;border-bottom:1px solid #d7e4e980;background:transparent;padding:18px 0}
+.workspace .catalog-network-root .module-card>div{display:flex;gap:8px;align-items:center}
+.workspace .catalog-network-root .module-card strong{font-size:12px;font-weight:600}
+.workspace .catalog-network-root .module-card span{font-size:10px;color:#8aa0ab;margin-left:auto}
+.workspace .catalog-network-root .module-card>b{display:block;font-size:16px;color:#426c80;font-weight:400;margin-top:10px}
+.workspace .catalog-network-root .module-card small{font-size:10px;color:#7f98a6}
+.workspace .catalog-network-root .module-card p{font-size:10px;line-height:1.7;color:#7c95a2;margin-top:7px}
+.workspace .catalog-network-root .switch{display:flex;align-items:center;justify-content:space-between;font-size:12px;margin:19px 0}
+.workspace .catalog-network-root .switch input{accent-color:#0d829d;width:16px;height:16px}
+.workspace .catalog-network-root .range{display:block;font-size:12px;margin:26px 0}
+.workspace .catalog-network-root .range input{width:100%;margin:14px 0 0;accent-color:#298b9e}
+.workspace .catalog-network-root .file-button{display:inline-block;border:1px solid var(--border);cursor:pointer;background:#ffffff70}
+.workspace .catalog-network-root .file-button input{display:none}
+.workspace .catalog-network-root .fish-loader{position:absolute;z-index:3;pointer-events:none;animation:catalog-fish-in .24s ease-out}
+.workspace .catalog-network-root .fish-loader>img{display:block;width:100%;height:auto}
+.workspace .catalog-network-root .fish-loader.is-center{left:calc((100% - 380px)/2);top:49%;width:120px;transform:translate(-50%,-50%)}
+.workspace .catalog-network-root .fish-loader.is-inline{right:0;top:calc(100% + 6px);width:72px}
+.workspace .catalog-network-root .fish-loader.is-leaving{opacity:0;transition:opacity .2s ease-in}
+@keyframes catalog-fish-in{from{opacity:0}
+to{opacity:1}
+}
+.workspace .catalog-network-root .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.workspace .catalog-network-root .drawer-toggle{position:absolute;top:18px;right:18px;width:50px;height:50px;display:grid;place-items:center;border-radius:50%;z-index:10}
+.workspace .catalog-network-root .drawer-toggle img{transform:rotate(180deg)}
+.workspace .catalog-network-root .drawer-closed .canvas-toolbar,.workspace .catalog-network-root .drawer-closed .view-caption{right:88px}
+.workspace .catalog-network-root .drawer-closed .fish-loader.is-center{left:50%}
+.workspace .catalog-network-root .help{position:absolute;right:397px;bottom:140px;max-width:340px;padding:23px;border-radius:22px;z-index:12}
+.workspace .catalog-network-root .help h3{font-size:15px;margin-bottom:12px}
+.workspace .catalog-network-root .help p+p{margin-top:9px}
+.workspace .catalog-network-root .close-button{float:right;background:transparent;border:0;padding:0}
+.workspace .catalog-network-root .notice{position:absolute;bottom:143px;left:38%;transform:translateX(-50%);max-width:420px;background:#294854ed;color:white;border-radius:12px;padding:12px 18px;font-size:12px;z-index:20;line-height:1.7}
+.workspace .catalog-network-root .error{color:#8a4c34;background:#fff4e9c9;font-size:12px;padding:12px;border-radius:10px;margin-top:14px;line-height:1.6}
+.workspace .catalog-network-root .modal-scrim{position:fixed;inset:0;z-index:50;background:#183d5429;backdrop-filter:blur(5px);display:grid;place-items:center}
+.workspace .catalog-network-root .source-modal{width:min(650px,90vw);max-height:85dvh;overflow:auto;padding:10px 28px 25px;border-radius:25px;background:#fafffff2}
+.workspace .catalog-network-root .source-modal h2{font-size:20px}
+.workspace .catalog-network-root .source-modal>h3{font-size:16px;line-height:1.6;overflow-wrap:anywhere}
+.workspace .catalog-network-root .source-modal .record-fields{grid-template-columns:130px minmax(0,1fr);font-size:12px}
+.workspace .catalog-network-root .qa-state{display:none}
+.workspace .catalog-network-root #catalog-workbench:fullscreen{height:100dvh}
+@media(max-width:1100px){.workspace .catalog-network-root .drawer{width:314px;right:14px}
+.workspace .catalog-network-root .canvas-toolbar{right:345px}
+.workspace .catalog-network-root .canvas-toolbar button{font-size:11px;padding:9px 10px}
+.workspace .catalog-network-root .view-caption{right:345px;bottom:113px}
+.workspace .catalog-network-root .legend{gap:9px;font-size:10px}
+.workspace .catalog-network-root .drawer-body{padding:0 16px 20px}
+.workspace .catalog-network-root .help{right:345px}
+.workspace .catalog-network-root .canvas-heading h1{font-size:21px}
+}
+@media(max-width:850px){.workspace .catalog-network-root .canvas-heading{left:18px}
+.workspace .catalog-network-root .drawer{width:292px}
+.workspace .catalog-network-root .canvas-toolbar{right:318px;top:125px}
+.workspace .catalog-network-root .canvas-toolbar button{padding:9px;font-size:0;gap:0}
+.workspace .catalog-network-root .canvas-toolbar button .icon{width:17px;height:17px}
+.workspace .catalog-network-root .view-caption{right:318px;max-width:220px;line-height:1.5;font-size:9px;bottom:122px}
+.workspace .catalog-network-root .legend{max-width:320px}
+.workspace .catalog-network-root .canvas-hint{max-width:310px;font-size:9px;line-height:1.7}
+.workspace .catalog-network-root .overview-link{display:none}
+.workspace .catalog-network-root .module-compact{gap:3px}
+.workspace .catalog-network-root .module-compact small{display:none}
+.workspace .catalog-network-root .canvas-footer{left:18px}
+.workspace .catalog-network-root .help{left:18px;right:auto;width:300px}
+}
+@media(max-width:600px){.workspace .catalog-network-root .drawer{top:150px;bottom:14px;width:min(292px,85vw);right:12px}
+.workspace .catalog-network-root .canvas-heading h1{font-size:19px}
+.workspace .catalog-network-root .canvas-heading p{font-size:11px}
+.workspace .catalog-network-root .canvas-toolbar{left:17px;right:auto;top:112px}
+.workspace .catalog-network-root .view-caption{left:18px;right:auto;bottom:132px}
+.workspace .catalog-network-root .drawer-closed .canvas-toolbar{right:auto}
+.workspace .catalog-network-root .drawer-closed .view-caption{right:18px;left:auto}
+.workspace .catalog-network-root .legend{max-width:250px}
+.workspace .catalog-network-root .drawer:not(.closed){background:#f7fbfde8}
+.workspace .catalog-network-root .fish-loader.is-center{left:50%;top:40%;width:104px}
+.workspace .catalog-network-root .fish-loader.is-inline{top:auto;bottom:calc(100% + 6px)}
+}
+@media(prefers-reduced-motion:reduce){.workspace .catalog-network-root *{scroll-behavior:auto}
+.workspace .catalog-network-root .fish-loader{animation:none}
+.workspace .catalog-network-root .fish-loader.is-leaving{transition:none}
+}
+@media(max-width:600px){}
+.workspace .catalog-network-shell{position:relative;width:100%;height:100%;min-height:0;overflow:hidden}
+.workspace .catalog-network-source{position:relative;width:100%;height:100%;min-height:0;margin:0;padding:0}
+.workspace .catalog-network-source>.component-header{position:absolute;z-index:5;right:397px;top:12px;margin:0;min-height:0;width:auto}
+.workspace .catalog-network-root{height:100%;min-height:0;position:relative}
+.workspace .catalog-network-root #catalog-workbench{height:100%;min-height:0}
+.workspace .catalog-network-root .current-query-entry{font-size:11px;line-height:1.6;padding:12px 0;border-bottom:1px solid #d7e4e980;color:#688393}
+.workspace .catalog-network-root .current-query-entry button{display:block;font-size:11px;margin-top:6px}
+.workspace .catalog-network-source:has(.drawer-closed)>.component-header{right:84px}
+.workspace .catalog-return{position:absolute;left:22px;top:8px;z-index:6;background:#f6f9fbcc;border-radius:8px;padding:5px 9px}
+.workspace .native-network-shell:has(.catalog-return) .canvas-heading{top:45px}
+@media(max-width:1100px){.workspace .catalog-network-source>.component-header{right:345px}
+}
+@media(max-width:850px){.workspace .catalog-network-source>.component-header{right:318px}
+}
+@media(max-width:600px){.workspace .catalog-network-source>.component-header{right:76px;top:10px}
+}
+/* Keep the category menu inside the glass drawer's scroll flow. The native
+   select popup cannot inherit the app's glass surface or selected-state styles. */
+.workspace .catalog-network-root .catalog-category-picker{margin-top:10px}
+.workspace .catalog-network-root .catalog-category-picker .search-picker{min-width:0;width:100%}
+.workspace .catalog-network-root .catalog-category-picker .picker-label{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.workspace .catalog-network-root .catalog-category-picker .picker-toggle{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:39px;padding:10px 11px;border:1px solid #cde0ea;border-radius:11px;background:#ffffff50;color:#3f6578;font-size:11px;text-align:left}
+.workspace .catalog-network-root .catalog-category-picker .picker-value{min-width:0;white-space:normal}
+.workspace .catalog-network-root .catalog-category-picker .picker-chevron{flex:none;transition:transform .18s}
+.workspace .catalog-network-root .catalog-category-picker .is-open .picker-chevron{transform:rotate(180deg)}
+.workspace .catalog-network-root .catalog-category-picker .is-open .picker-toggle{border-color:#72b6ca;box-shadow:0 0 0 3px #82c4d41c;background:#effaff8a}
+.workspace .catalog-network-root .catalog-category-picker .picker-panel{margin-top:7px;padding:6px;overflow:auto;border:1px solid #ffffffec;border-radius:15px;background:linear-gradient(140deg,#ffffffbc,#edf8fc8f);backdrop-filter:blur(22px) saturate(1.3);box-shadow:inset 0 1px #fff,0 5px 16px #294e6112;scrollbar-width:thin;scrollbar-color:#b8d6e0 transparent}
+.workspace .catalog-network-root .catalog-category-picker .picker-options{display:flex;flex-direction:column;gap:2px;max-height:none;overflow:visible}
+.workspace .catalog-network-root .catalog-category-picker .picker-option{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:39px;width:100%;padding:8px 10px;border:0;border-radius:9px;background:transparent;text-align:left;color:#456578}
+.workspace .catalog-network-root .catalog-category-picker .picker-option>span:first-child{min-width:0;display:flex;flex-wrap:wrap;align-items:baseline;gap:3px 8px}
+.workspace .catalog-network-root .catalog-category-picker .picker-option strong{font-size:12px;font-weight:500}
+.workspace .catalog-network-root .catalog-category-picker .picker-option small{font-size:10px;color:#6e8d9e}
+.workspace .catalog-network-root .catalog-category-picker .picker-option:hover,.workspace .catalog-network-root .catalog-category-picker .picker-option:focus-visible{background:#daedf38f}
+.workspace .catalog-network-root .catalog-category-picker .picker-option[aria-selected=true]{color:#087e9c;background:#d9eff5b8;box-shadow:inset 3px 0 #489caf}
+.workspace .catalog-network-root .catalog-category-picker .picker-tick{flex:none;color:#087e9c}
+@media(prefers-reduced-motion:reduce){.workspace .catalog-network-root .catalog-category-picker .picker-chevron{transition:none}
+}
+/* Search stays under the drawer title, above the tabs and outside the scrolling body, in two compact rows. */
+.workspace .catalog-network-root .drawer-heading,.workspace .catalog-network-root .drawer-tabs{flex:none}
+.workspace .catalog-network-root .drawer-search{flex:none;padding:0 20px 2px;border-bottom:0}
+.workspace .catalog-network-root .drawer-search .search-input{height:40px}
+.workspace .catalog-network-root .drawer-search .catalog-category-picker{margin-top:8px}
+.workspace .catalog-network-root .drawer-search .catalog-category-picker .picker-toggle{min-height:36px;padding:8px 11px}
+.workspace .catalog-network-root .drawer-search .catalog-category-picker .picker-panel{max-height:min(280px,36dvh)!important}
+.workspace .catalog-network-root .drawer-tabs{margin-bottom:8px}
+.workspace .catalog-network-root .drawer-body{flex:1 1 auto;min-height:0;border-top:1px solid #d7e4e966}
+@media(max-width:1100px){.workspace .catalog-network-root .drawer-search{padding:0 16px 2px}
+}
+/* Selected object: one action row, then direct relations, then long field values clamped (full text in 查看来源记录). */
+.workspace .catalog-network-root .object-panel .record-fields{margin:18px 0}
+.workspace .catalog-network-root .record-fields.compact dd{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.workspace .catalog-network-root .relation{padding:11px 0}
+.workspace .catalog-network-root .relation strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;margin:2px 0 0}
