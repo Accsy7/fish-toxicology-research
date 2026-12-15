@@ -428,6 +428,69 @@ class Workspace(unittest.TestCase):
             self.assertEqual(list(rows),[])
         snap.ensure()
 
+    def test_original_link_tables_and_curated_note_scope(self):
+        from contextlib import closing
+        from reader_links_v2 import links
+        with tempfile.TemporaryDirectory(dir=self.folder) as td:
+            path=Path(td)/"fixture.sqlite3"
+            snap=Snapshot(self.app,self.key)
+            snap._catalogued=True
+            with closing(sqlite3.connect(path)) as db,db:
+                db.executescript("""
+                    CREATE TABLE pathways(pathway_id TEXT PRIMARY KEY,name TEXT);
+                    INSERT INTO pathways VALUES('A','Path A'),('B','Path B');
+                    CREATE TABLE pathway_source_members(pathway_id TEXT,external_member_id TEXT,gene_id TEXT);
+                    INSERT INTO pathway_source_members VALUES('A','1','G'),('B','1','G2'),('A','2',NULL);
+                    CREATE TABLE pathway_member_links(pathway_id TEXT,external_member_id TEXT,entity_type TEXT,entity_id TEXT);
+                    INSERT INTO pathway_member_links VALUES('A','1','protein','P'),('B','1','protein','Q'),('B','1','gene','P');
+                    CREATE TABLE genes(gene_id TEXT PRIMARY KEY,symbol TEXT,taxon_id INTEGER);
+                    INSERT INTO genes VALUES('G','Example',10);
+                    CREATE TABLE proteins(protein_id TEXT PRIMARY KEY);
+                    INSERT INTO proteins VALUES('P');
+                    CREATE TABLE taxa(taxon_id INTEGER PRIMARY KEY,ncbi_taxid INTEGER);
+                    INSERT INTO taxa VALUES(10,27);
+                    CREATE TABLE assertions(entity_type TEXT,entity_id TEXT,taxon_id INTEGER,property_id TEXT);
+                    INSERT INTO assertions VALUES('gene','G',27,'right'),('gene','G',10,'wrong'),('protein','G',27,'wrong');
+                    CREATE TABLE chemicals(chemical_id TEXT PRIMARY KEY,name TEXT);
+                    INSERT INTO chemicals VALUES('C','Sample'),('Other','Sample');
+                    CREATE TABLE sample_components(sample_id TEXT,chemical_id TEXT);
+                    INSERT INTO sample_components VALUES('test','C');
+                    CREATE TABLE experimental_groups(sample_id TEXT,study_id TEXT);
+                    INSERT INTO experimental_groups VALUES('test','linked');
+                    CREATE TABLE studies(study_id TEXT,source_id TEXT);
+                    INSERT INTO studies VALUES('linked','S'),('other','S');
+                    CREATE TABLE evidence_notes(note_id TEXT,study_id TEXT,source_id TEXT);
+                    INSERT INTO evidence_notes VALUES('N1','linked','S'),('N2','other','S'),('N3',NULL,'S'),('N4',NULL,'X');
+                    CREATE TABLE mechanism_evidence(mechanism_id TEXT,chemical_id TEXT);
+                    INSERT INTO mechanism_evidence VALUES('M1','C'),('M2','Other');
+                    CREATE TABLE evidence_gaps(gap_id TEXT,entity_type TEXT,entity_id TEXT);
+                    INSERT INTO evidence_gaps VALUES('F1','chemical','C'),('F2','gene','C');
+                """)
+                for (name,) in db.execute("SELECT name FROM sqlite_schema WHERE type='table'"):
+                    columns=db.execute("PRAGMA table_info("+name+")").fetchall()
+                    snap.add("base",[path.name],name,"sqlite",[v[1] for v in columns],[v[2] for v in columns],
+                             [v[1] for v in columns if v[5]])
+            ids={t["name"]:t["id"] for t in snap.tables.values()}
+            def read(table,key,section,**kwargs):
+                return links(snap,dict(table=ids[table],key=key,section=section,**kwargs))["rows"]
+            with patch.object(snap,"path",return_value=path):
+                members=read("pathways","A","members")
+                self.assertEqual(members[0]["member_proteins"],["P"])
+                self.assertEqual(members[0]["member_symbol"],"Example")
+                self.assertEqual(members[1]["member_proteins"],[])
+                self.assertEqual(read("pathways","A","members",limit=1,sort="external_member_id",desc=True),members[1:])
+                for table,key in (("genes","G"),("proteins","P")):
+                    self.assertEqual([x["pathway_id"] for x in read(table,key,"pathways")],["A"])
+                self.assertEqual([v["property_id"] for v in read("genes","G","functions")],["right"])
+                self.assertEqual({v["note_id"] for v in read("chemicals","C","notes")},{"N1","N3"})
+                self.assertFalse(read("chemicals","Other","notes"))
+                self.assertEqual([v["mechanism_id"] for v in read("chemicals","C","mechanisms")],["M1"])
+                self.assertEqual([v["gap_id"] for v in read("chemicals","C","gaps")],["F1"])
+                with self.assertRaises(Fault):
+                    read("genes","G","notes")
+                with self.assertRaises(Fault):
+                    read("pathways","A","members",sort="unregistered")
+
     def test_original_split_databases_and_assets(self):
         import zlib
         from contextlib import closing

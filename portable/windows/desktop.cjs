@@ -346,6 +346,25 @@ async function main(){
     for(const i of [2,3,4,5,0]){
       await search.locator(".ws-catalog-nav > button").nth(i).click();
       await records.first().waitFor();
+      if(i===4){
+        await records.filter({hasText:"演示通路"}).first().click();
+        const linked=search.locator(".reader-linked");
+        const gene=linked.getByRole("button",{name:"G01",exact:true}).first();
+        await gene.waitFor();
+        await screenshot("catalog-members",false);
+        await gene.click();
+        await linked.getByRole("heading",{name:/通路归属/}).waitFor();
+        await linked.getByRole("button",{name:"P01",exact:true}).first().waitFor();
+        await researchButton("返回通路").click();
+        await linked.getByRole("button",{name:"PR01",exact:true}).first().click();
+        await linked.getByRole("button",{name:"P01",exact:true}).first().click();
+        await linked.getByRole("button",{name:"下一页",exact:true}).click();
+        await linked.locator(".result-page-status").filter({hasText:"26–50"}).waitFor();
+        const [members]=await Promise.all([page.waitForEvent("download"),linked.getByRole("button",{name:"导出本页 CSV"}).click()]);
+        assert(fs.readFileSync(await members.path(),"utf8").includes("P01"));
+        await researchButton("Search results").click();
+        console.log("PASS: pathway members, gene and protein back-links, related page and CSV");
+      }
     }
     await catalogReady();
     for(const width of [768,320,390]){
@@ -646,6 +665,7 @@ async function main(){
     await page.locator("#network-canvas").waitFor();
     await page.setViewportSize({width:390,height:840});
     await page.locator(".graph-inspector").waitFor({state:"hidden"});
+    await page.locator("#toast").waitFor({state:"hidden"});
     await screenshot("network-local-mobile",false);
     await page.locator(".layer-toggle").click();
     await page.locator("#node-picker").waitFor();

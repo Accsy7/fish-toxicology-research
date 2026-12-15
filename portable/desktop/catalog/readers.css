@@ -172,3 +172,19 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
  .reader-root .workspace.workspace-search-frame .ws-scope-actions{width:100%;margin-left:0;justify-content:space-between}
  .reader-root .workspace.workspace-search-frame .ws-scope-actions .ws-export-menu{margin-left:auto}
 }
+.reader-root .chemical-profile .reader-linked{margin-top:32px;padding:28px 0 18px;border-top:1px solid var(--border);width:100%;min-width:0}
+.reader-root .reader-linked h2{font-size:21px;line-height:1.35;margin:0 0 18px}
+.reader-root .reader-linked .ws-subtabs{display:flex;flex-wrap:wrap;gap:8px 15px;margin:0 0 12px}
+.reader-root .reader-linked .ws-subtabs button{font-size:14px;padding:6px 0;border-bottom:2px solid transparent}
+.reader-root .reader-linked .ws-subtabs button[aria-pressed=true]{border-bottom-color:var(--accent);color:var(--accent)}
+.reader-root .reader-linked .reader-inline{font-size:12px;color:var(--secondary);justify-content:space-between}
+.reader-root .reader-linked .live-table-scroll{max-height:min(54dvh,500px);overflow:auto}
+.reader-root .reader-linked .live-sortable-table{font-size:14px}
+.reader-root .reader-linked th{position:sticky;top:0;background:#fff;z-index:1}
+.reader-root .reader-linked td{white-space:normal;overflow-wrap:anywhere}
+.reader-root .reader-linked td button{font-size:14px}
+.reader-root .reader-linked summary{white-space:nowrap;font-size:13px;color:var(--accent)}
+.reader-root .reader-linked dl{font-size:13px;line-height:1.6;margin-top:12px;min-width:225px;max-width:380px}
+.reader-root .reader-linked dt{color:var(--secondary);font-size:11px}
+.reader-root .reader-linked dd{margin:0 0 10px;white-space:pre-wrap}
+.reader-root .reader-linked .result-pagination{font-size:13px}

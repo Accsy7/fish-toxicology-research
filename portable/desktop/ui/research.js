@@ -23,6 +23,17 @@ function showResearch(panel){
       genes:["pathway_members","gene_id"],endpoints:["observations","property_name"]
     };
     const [target,field]=links[t.name]||[];
+    if(target==="pathway_members"&&row[field]!=null){
+      const same=c.tables.filter(v=>v.component===t.component&&v.source===t.source&&!v.derived);
+      const pairs=same.filter(v=>v.name==="pathway_member_links"&&["pathway_id","entity_id","entity_type"].every(name=>v.columns.includes(name)));
+      if(pairs.length===1){
+        const filters=t.name==="pathways"?[{field,op:"eq",value:String(row[field])}]:
+          [{field:"entity_id",op:"eq",value:String(row[field])},{field:"entity_type",op:"eq",value:t.name.slice(0,-1)}];
+        return graph({table:pairs[0].id,filters})
+      }
+      const members=same.filter(v=>v.name==="pathway_source_members"&&v.columns.includes(field));
+      if(members.length===1)return graph({table:members[0].id,filters:[{field,op:"eq",value:String(row[field])}]})
+    }
     const options=c.tables.filter(v=>v.name===target&&v.component===t.component&&v.columns.includes(field)&&!v.derived);
     if(options.length!==1||row[field]==null)return fallback();
     const table=options[0],filters=[{field,op:"eq",value:String(row[field])}];

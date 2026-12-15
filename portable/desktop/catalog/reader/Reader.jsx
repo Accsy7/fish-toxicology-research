@@ -1,6 +1,13 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from "react";
 import {useRead,Problem,contents,measurement,readValue,rowName,conditions,labels,rawValue,domainNames,save,csv} from "./model.jsx";
 
+import {LinkedRecords} from "./LinkedRecords.jsx";
+
+function canAttach(ctx,t){
+ const names=t.name==="proteins"?["molecular_records","bulk_headers"]:["pathway_annotations","pathway_graphs"];
+ return names.every(n=>ctx.tables.some(x=>x.name===n&&x.component===t.component&&x.source===t.source&&!x.derived))
+}
+
 function Icon({name}){
  const d={back:"M19 12H5m6-6-6 6 6 6",arrow:"M5 12h14m-6-6 6 6-6 6",download:"M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4",
   check:"M5 12l4 4L19 6",plus:"M12 4v16M4 12h16",molecule:"M6 6l6 6m0 0 6-6m-6 6v7M9 13l-5 3M3 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M17 6a2 2 0 1 0 4 0a2 2 0 1 0-4 0M10 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0"};
@@ -30,7 +37,7 @@ function Structure({record,ctx}){
 function Nav({back,detail,open,pane,record,substance}){
  const {index,rows}=detail;
  return <nav className="profile-return" aria-label="Profile navigation / 档案导航">
-  <button className="profile-text-button" onClick={back}><Icon name="back"/>{record?"Experimental evidence":pane?"Substance profile":"Search results"}</button>
+  <button className="profile-text-button" onClick={back}><Icon name="back"/>{record!=null?"Experimental evidence":pane?"Substance profile":detail.parent?"返回"+({pathways:"通路",genes:"基因",proteins:"蛋白"}[detail.parent.kind]||"上一级"):"Search results"}</button>
   {!pane&&<div className="profile-neighbours">
    <span>{index+1} / {rows.length}</span>
    <button aria-label={substance?"Previous substance / 上一个物质":"Previous record / 上一条"} disabled={index===0} onClick={()=>open({...detail,index:index-1})}><Icon name="back"/></button>
@@ -101,7 +108,9 @@ export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,f
  function back(){
    if(record)return select(null);
    if(pane)return change("");
-   delete ctx.memory.reader;onBack()
+   delete ctx.memory.reader;
+   if(detail.parent)return open(detail.parent);
+   onBack()
  }
  const nav=<Nav {...{back,detail,open,pane,record,substance:!!item}}/>;
  if(domainNames[detail.kind])return <div ref={article} className="chemical-profile reader-observation">{nav}
@@ -113,11 +122,12 @@ export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,f
     {nav}
     <header className="profile-titlebar"><div className="profile-names"><h1>{titleFor(table,r)}</h1></div>
      <div className="profile-main-actions"><button className="profile-button" onClick={file}><Icon name="download"/>Source JSON</button>
-      {key&&<button className="profile-text-button" onClick={()=>ctx.attachment(table,key)}>{table.name==="proteins"?"FASTA":"KGML"}</button>}
+      {key&&canAttach(ctx,table)&&<button className="profile-text-button" onClick={()=>ctx.attachment(table,key)}>{table.name==="proteins"?"FASTA":"KGML"}</button>}
       <button className="profile-text-button" onClick={()=>ctx.related(table,r,openRow)}>Network · 关系图<Icon name="arrow"/></button>
      </div></header>
     <Facts fields={Object.entries(r)} showMissing/>
     <p className="profile-form-note">{table.title} · {table.source}</p>
+    <LinkedRecords {...{ctx,detail,open}}/>
    </article>
  }
  const measurements=source?.observations||[];
@@ -179,12 +189,14 @@ export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,f
       </div></div>
      </section>
     </div>
-   </div></>:<section className="profile-panel">
+   </div>
+   <LinkedRecords {...{ctx,detail,open}}/></>:<section className="profile-panel">
     {pane==="files"&&<><h1 className="profile-reader-heading">Files <span lang="zh-CN">资料文件</span></h1>
      <div className="reader-inline">{files}</div><p className="profile-form-note">{table.source} · {source?.revision?.slice(0,12)}</p></>}
     {pane==="structure"&&<><h1 className="profile-reader-heading">Structure &amp; computation <span lang="zh-CN">结构与计算</span></h1>
       <Structure record={r} ctx={ctx}/><Facts fields={[["SMILES",readValue(r,"smiles","isomeric_smiles","canonical_smiles")],["InChIKey",readValue(r,"inchikey","inchi_key")],...ids]}/>
-      <Original record={r}/></>}
+      <Original record={r}/>
+      <p className="reader-note">仅展示已接入的来源字段。原 .21 分发包未附带模型预测或对接坐标。</p></>}
     {pane==="evidence"&&(record?<Evidence row={record} open={()=>save("experiment.json",JSON.stringify(record,null,2))}
       network={source?.source&&record.record_id!=null?()=>network({table:source.source,filters:[{field:"record_id",op:"eq",value:String(record.record_id)}],limit:1}):null}/>:
      <><h1 className="profile-reader-heading">Experimental evidence <span lang="zh-CN">实验与文献</span></h1>
@@ -268,7 +280,7 @@ export function Comparison({ctx,picked,facets,close}){
       return <tr key={item.id}><td>{item.name}</td><td>{item.key}</td><td>{p?.families.join(" · ")||"—"}</td>
        <td>{p?.record.formula||"—"}</td><td>{p?p.observations.length+(p.more?"+":""):"—"}</td><td>{p?.link}</td></tr>
     })}</tbody></table></div>:
-     tab==="predictions"&&!rows.length?<p className="reader-note">已读记录中没有标记为模型预测的资料。</p>:<Records items={shown} comparison/>}
+     tab==="predictions"&&!rows.length?<p className="reader-note">已读记录中没有标记为模型预测的资料。独立保存的分析请在对应物质档案中查看。</p>:<Records items={shown} comparison/>}
    {rows.length>50&&<div className="ws-actions">
      <button className="ws-link" onClick={()=>paginate(rowOffset-50)} disabled={!rowOffset}>上一页</button>
      <span>{rowOffset+1}–{rowOffset+shown.length} / {rows.length}</span>

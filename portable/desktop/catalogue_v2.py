@@ -233,6 +233,7 @@ class Snapshot:
 
     def info(self):
         from profiles_v2 import comparison_key
+        from reader_links_v2 import sections
         result=[]
         for t in self.discover().values():
             out={k:v for k,v in t.items() if k not in ("paths","sql")}
@@ -242,6 +243,8 @@ class Snapshot:
                 parent=PurePosixPath(t["paths"][0]).parent
                 complete=all(str(parent/n) in self.pins["base"].data["files"] for n in ATLAS_FILES)
                 out.update(indexed=True,title="Network · 关系索引",complete=complete)
+            if t["name"] in ("chemicals","pathways","genes","proteins") and not t.get("derived"):
+                out["links"]={section:target["id"] for section,target in sections(self,t).items()}
             result.append(out)
         self.ensure()
         from legacy_v2 import GROUPS
