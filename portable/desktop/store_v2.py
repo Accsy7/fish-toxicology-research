@@ -13,7 +13,7 @@ import uuid
 
 from diagnostics import Fault, classify
 
-VERSION = "2.0.0-rc.4"
+VERSION = "2.0.0-rc.5"
 SCHEMA = 2
 KINDS = {"catalog_zip","base_media","restore_library","adopt_legacy","personal_import","personal_index","personal_restore","personal_embed","export_library","audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
 STATES = ("queued","running","cancelling","cancelled","complete","interrupted","failed","blocked")
@@ -439,15 +439,35 @@ class Store:
             row=con.execute("SELECT value FROM settings WHERE key=?",("copy:"+generation,)).fetchone()
             return row[0] if row else "enabled"
 
-    def versions(self,library):
+    def version_page(self,library,offset=0,component="",term="",*,limit=25):
+        if (type(offset) is not int or not 0<=offset<=10**9 or type(limit) is not int or not 1<=limit<=100
+                or not isinstance(component,str) or (component and component not in COMPONENTS)
+                or not isinstance(term,str) or len(term)>80):
+            raise Fault("invalid_request")
+        where="g.library=?"
+        params=[library]
+        if component:
+            where+=" AND g.component=?"
+            params.append(component)
+        if term.strip():
+            where+=" AND (instr(g.revision,?)>0 OR instr(lower(json_extract(g.receipt,'$.label')),?)>0)"
+            params.extend([term.strip().lower()]*2)
         with self.connection() as con:
+            total=con.execute("SELECT count(*) FROM generation g WHERE "+where,params).fetchone()[0]
+            offset=min(offset,max(0,(total-1)//limit*limit))
             data=con.execute("""SELECT g.id,g.component,g.revision,g.checked,g.created,c.changed,
-                    coalesce(s.value,'enabled') AS registration,(c.generation IS NOT NULL) AS active,json_extract(g.receipt,'$.count') AS count,
-                    json_extract(g.receipt,'$.label') AS label,json_extract(g.receipt,'$.required') AS required
+                    coalesce(s.value,'enabled') AS registration,(c.generation IS NOT NULL) AS active,
+                    json_extract(g.receipt,'$.count') AS count,json_extract(g.receipt,'$.label') AS label,
+                    json_extract(g.receipt,'$.required') AS required
                 FROM generation g LEFT JOIN current c ON c.generation=g.id
-                LEFT JOIN settings s ON s.key='copy:'||g.id
-                WHERE g.library=? ORDER BY active DESC,g.checked DESC LIMIT 250""",(library,)).fetchall()
-        return [dict(row) for row in data]
+                LEFT JOIN settings s ON s.key='copy:'||g.id WHERE """+where+
+                " ORDER BY active DESC,g.checked DESC,g.id LIMIT ? OFFSET ?",[*params,limit,offset]).fetchall()
+        return dict(items=[dict(row) for row in data],offset=offset,total=total,limit=limit)
+
+    def versions(self,library):
+        # The status snapshot needs active versions plus a short list of recent
+        # copies. The full, independently pageable history is available above.
+        return self.version_page(library,limit=max(len(COMPONENTS),25))["items"]
 
     def jobs(self,library,offset=0,limit=25):
         if not 0<=offset<=10000000 or not 1<=limit<=100:

@@ -37,6 +37,7 @@ class BrowserMedia:
         self.files = {}
         self.parts = parts
         self.has_manifest = False
+        self.manifest_bytes = None
         self.verified_target = False
         if source is None:
             return
@@ -79,6 +80,7 @@ class BrowserMedia:
             if len(raw) == RELEASE_BYTES and hashlib.sha256(raw).hexdigest() == RELEASE_SHA:
                 self.files[RELEASE] = ref
                 self.has_manifest = True
+                self.manifest_bytes = raw
                 break
 
     def layout(self, name, obj):

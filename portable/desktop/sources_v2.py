@@ -30,7 +30,7 @@ def estimate(kind,cancel):
     # and building/retaining projections and locators needs additional space.
     work={"names_online":size*7,"bioassay":size*6,"ecotox":size*10,
           "pathways":GIB,"pubchem":size}[kind]
-    return dict(bytes=size,files=int(info.get("files",1)),budget=work+15*GIB,
+    return dict(bytes=size,files=int(info.get("files",1)),budget=work+15*GIB,reserve=15*GIB,
                 indexes_extra=kind=="pubchem",rounded=kind=="pubchem")
 
 

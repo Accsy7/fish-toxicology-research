@@ -45,7 +45,11 @@ async function main(){
     });
     assert(Math.abs(positions.bar-90)<2&&Math.abs(positions.x-120)<12);
     assert(Math.abs(positions.y-307)<4&&positions.y===positions.alt);
-    assert.equal(await page.locator(".data-alternate-action button:disabled").count(),2);
+    assert.equal(await page.locator(".data-alternate-action button:disabled").count(),0);
+    for(const action of ["new","example","restore","attach"])
+      assert(await page.locator('.welcome [data-act="'+action+'"]').isVisible());
+    await click("restore");await page.locator('[data-act="connect"][data-id="restore"]').waitFor();
+    await screenshot("restore-start");await click("close");
     assert.deepEqual(await page.locator(".data-support-list .format").allTextContents(),
       ["sqlite3","gz","zip","tsv.gz","sdf.gz","txt · gaf","多格式"]);
     await screenshot("home",false);
@@ -88,6 +92,8 @@ async function main(){
     await click("connect","attach");
     await page.locator("#issue .errorbox").waitFor();
     await screenshot("error-mobile");
+    await click("reselect","new");
+    assert.equal(await page.locator("#location").inputValue(),location);
     await click("close");
     await page.setViewportSize({width:1440,height:960});
     await click("new");
@@ -95,6 +101,9 @@ async function main(){
     await click("connect","new");
     await visible("检查已有资料");
     await screenshot("library");
+    await click("ws-base-media");await page.locator("#media-path").waitFor();
+    await screenshot("public-base");await click("close");
+    assert.equal(await page.locator('[data-act="ws-restore-library"]').count(),1);
     const statusX=await page.locator(".data-support-list .status").evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().right));
     assert.equal(new Set(statusX).size,1);
     // Stub this single API only. A browser regression check never contacts a publisher.
@@ -106,7 +115,7 @@ async function main(){
       await new Promise(resolve=>setTimeout(resolve,30));
       probes--;
       await route.fulfill({json:{files:100,bytes:100*2**30,budget:115*2**30,
-                               free:30*2**30,rounded:true,indexes_extra:true}});
+                               reserve:15*2**30,free:30*2**30,rounded:true,indexes_extra:true}});
     });
     await click("source","pubchem");
     await visible("联网估算空间");
@@ -116,16 +125,29 @@ async function main(){
     assert.match(await page.locator("#estimate").innerText(),/85\.0 GiB/);
     assert.equal(await page.locator("#space-free").innerText(),"30.0 GiB");
     assert.equal(estimateCalls,1);
+    assert(await page.locator('[data-act="confirm-task"]').isDisabled());
     await screenshot("estimate");
     await click("close");
     await click("ws-zip-list");await page.locator("#catalog-zip").waitFor();
     await screenshot("catalog-zip");await click("close");
-    await click("ws-collect");await click("ws-pick-none");await click("ws-pick-missing");
+    await click("ws-collect");
+    assert.deepEqual(await page.locator('[name="collect"]:checked').evaluateAll(nodes=>nodes.map(n=>n.value)),["ecotox","pathways"]);
+    assert(await page.locator('[data-act="ws-run-all"]').isDisabled());
+    await click("ws-pick-none");await click("ws-pick-missing");
     assert.equal(await page.locator('[name="collect"]:checked').count(),5);
     await click("ws-estimate-all");await page.locator("#collect-budget .notice").first().waitFor();
     assert.equal(estimateCalls,6);
     assert.equal(await page.locator("#collect-budget b").count(),5);
-    await screenshot("acquisition");await click("close");
+    assert.equal(await page.locator("#collect-free").innerText(),"30.0 GiB");
+    assert.match(await page.locator("#collect-budget").innerText(),/515\.0 GiB/);
+    assert.match(await page.locator("#collect-budget .notice").first().innerText(),/485\.0 GiB/);
+    assert(await page.locator('[data-act="ws-run-all"]').isDisabled());
+    await screenshot("acquisition");
+    await page.locator('[name=collect][value=pubchem]').uncheck();
+    assert.equal(await page.locator("#collect-budget").innerText(),"");
+    assert(await page.locator('[data-act="ws-run-all"]').isDisabled());
+    await click("close");
+    console.log("PASS: entry paths, explicit large transfers, single volume estimate and shared reserve");
     await click("audit");
     await visible("已检查 · 有待处理项");
     await screenshot("tasks");
@@ -147,15 +169,20 @@ async function main(){
     const reportText=fs.readFileSync(await privateReport.path(),"utf8");
     assert(!/虚构同义词|资料库接收区|[a-z]:\\/i.test(reportText));
     assert.equal(JSON.parse(reportText).tasks[0].error,"hash_mismatch");
-    fs.writeFileSync(local,gzipSync("682\tExampleName\n"));
-    await click("retry");
+    const fixed=path.join(location,"合成替代原件.gz");
+    fs.writeFileSync(fixed,gzipSync("682\tExampleName\n"));
+    assert.equal(await page.locator(".task").first().locator('[data-act="retry"]').count(),0);
+    await page.locator(".task").first().locator('[data-act="import"]').click();
+    await page.fill("#location",fixed);
+    await click("connect","import");
+    assert.equal(fs.readFileSync(local,"utf8"),"invalid-archive");
     await page.locator(".task").first().locator(".badge.green").waitFor();
     await click("goto","library");
     await click("look","names");
     await page.fill("#term","ExampleName");
     await page.locator("#search-form button").click();
     await page.locator("td").filter({hasText:"682"}).first().waitFor();
-    console.log("PASS: audit gaps, corrupt import, local stage, private diagnostics, retry and query");
+    console.log("PASS: audit gaps, corrupt import, local stage, private diagnostics, replacement and query");
     await click("goto","library");
     await page.locator('.data-alternate-action [data-act="export"]').first().waitFor();
     const textFile=path.join(location,"示例笔记.md");
@@ -887,6 +914,13 @@ async function main(){
     await screenshot("versions-mobile");
     await page.setViewportSize({width:1280,height:840});
     await screenshot("versions");
+    await page.selectOption("#version-component","names");
+    await page.locator("#versions-form [data-act=version-reset]").waitFor();
+    assert.equal(await page.locator('[data-act="verify"]').count(),1);
+    await page.fill("#version-term","missing revision");
+    await page.locator("#version-term").press("Enter");
+    await page.getByText(/没有匹配的版本/).waitFor();
+    await click("version-reset");await page.locator('[data-act="verify"]').first().waitFor();
     await click("goto","settings");
     await page.selectOption("#connections","2");
     await visible("下载上限已更新。");

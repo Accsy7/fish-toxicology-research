@@ -1,4 +1,6 @@
 """Desktop bridge for the fixed, local Dataverse release reader. No browser credentials."""
+import hashlib
+import json
 from pathlib import Path
 import tempfile
 
@@ -20,6 +22,44 @@ PINS={
 }
 
 
+# Browser media is sufficient for the public edition. No registry of private
+# attachment ids, file lists or per-user material is bundled with the program.
+FRAGMENT_BYTES=128*1024**2
+
+
+def from_release(raw):
+    import public_current_base as current
+    if len(raw)!=current.RELEASE_BYTES or hashlib.sha256(raw).hexdigest()!=current.RELEASE_SHA:
+        raise Fault("hash_mismatch","请使用同版原始基础发行清单。")
+    release=json.loads(raw.decode("utf-8-sig"))
+    if release["schema"]!="fish-base-exact-restore-v1":
+        raise Fault("source_invalid")
+    files=[]
+    objects={}
+    split={}
+    for entry in release["objects"]:
+        name=entry["name"]
+        if name in objects:
+            raise Fault("source_invalid")
+        size=entry["bytes"]
+        objects[name]=dict(bytes=size,sha256=entry["sha256"],
+                           kind="zip" if name.endswith(".zip") else "tar-segments")
+        if size>current.BUNDLE_LIMIT:
+            n=(size+FRAGMENT_BYTES-1)//FRAGMENT_BYTES
+            split[name]=[dict(name=f"{name}.part-{i+1:04d}-of-{n:04d}.bin",
+                              bytes=min(size-i*FRAGMENT_BYTES,FRAGMENT_BYTES)) for i in range(n)]
+    for item in release["files"]:
+        route=item["route"].copy()
+        route["object"]=route.pop("object_name")
+        obj=objects[route["object"]]
+        if obj["sha256"]!=route["object_sha256"] or obj["bytes"]!=route["object_bytes"]:
+            raise Fault("source_invalid")
+        files.append(dict(path=item["path"],bytes=item["bytes"],sha256=item["sha256"],route=route))
+    # Keep the same field order and trailing LF as the earlier recovery journal.
+    result=dict(schema="fish-full-recovery-manifest-v1",scope=release["revision"],files=files,objects=objects)
+    return (json.dumps(result,ensure_ascii=False,separators=(",",":"))+"\n").encode(),split
+
+
 def metadata(service,key,args,cancel):
     record=service.store.get("library",key)
     if record["mode"]=="example" or key!=service.store.selected():
@@ -32,9 +72,7 @@ def metadata(service,key,args,cancel):
         if not p.exists() and folder:
             p=member(safe(folder),"software/app/"+name)
         if not p.is_file():
-            if name==HISTORIC:
-                continue
-            raise Fault("missing","请先导入 .21 清单，或选择带原始清单的 .21 软件目录。")
+            continue
         if service.store.hash(p,cancel)!=sha:
             raise Fault("hash_mismatch",name)
         result[name]=p
@@ -53,7 +91,21 @@ def prepare(service,key,args,cancel=lambda:None):
                     and service.store.hash(release,cancel)==HISTORIC_RELEASE)
     if historical and HISTORIC not in paths:
         raise Fault("missing","这是个人历史版介质，请先重新导入 .21 清单。")
-    listing=paths[HISTORIC if historical else "public-base-recovery.json"]
+    standalone=not historical and not (set(PINS)-{HISTORIC}).issubset(paths)
+    raw=None
+    if standalone:
+        probe=current.BrowserMedia(src,{}, {})
+        raw=probe.manifest_bytes
+        saved=member(root,".fish-v2/catalog/"+current.RELEASE)
+        if raw is None and saved.is_file() and saved.stat().st_size==current.RELEASE_BYTES:
+            raw=saved.read_bytes()
+        if raw is None:
+            if release and release.is_file():
+                raise Fault("hash_mismatch","发行清单版本不符。请核对同版清单和附件。")
+            raise Fault("missing","请选择含 fish-base-current-release.json 的获准下载目录，或导入 .21 清单。")
+        listing,split=from_release(raw)
+    else:
+        listing=paths[HISTORIC if historical else "public-base-recovery.json"]
     doc,_=engine.manifest(listing)
     if historical:
         # This edition uses a distinct set of 98 full archives plus a manifest.
@@ -65,6 +117,10 @@ def prepare(service,key,args,cancel=lambda:None):
             p=member(src,name)
             if p.is_file() and p.stat().st_size==obj["bytes"]:
                 media.files[name]=(p,None)
+    elif standalone:
+        media=current.BrowserMedia(src,doc["objects"],split)
+        media.has_manifest=True
+        ids={}
     else:
         parts=read_object(paths["public-base-parts.json"])
         ids=read_object(paths["dataverse-files.json"])
@@ -105,7 +161,7 @@ def prepare(service,key,args,cancel=lambda:None):
                     missing.append((part["name"],part["bytes"]))
     # Only fixed, publicly documented file IDs. The default browser handles permissions.
     batches=[]
-    for name,count in ([] if historical else missing):
+    for name,count in ([] if historical or standalone else missing):
         ident=ids.get(name)
         if type(ident) is not int or ident<=0:
             raise Fault("source_invalid","基础库清单缺少附件编号。")
@@ -115,10 +171,10 @@ def prepare(service,key,args,cancel=lambda:None):
         batches[-1]["bytes"]+=count
     for group in batches:
         group["url"]="https://dataverse.harvard.edu/api/access/datafiles/"+",".join(map(str,group["ids"]))+"?format=original"
-    info=dict(historical=historical,total=len(doc["files"]),restored=len(doc["files"])-len(remaining),archives=len(needed),
+    info=dict(historical=historical,standalone=standalone,total=len(doc["files"]),restored=len(doc["files"])-len(remaining),archives=len(needed),
               ready=len(layouts),missing=[name for name,_ in missing],batches=batches,
               expanded=size,overhead=largest,budget=size+largest+16*GIB)
-    return info,paths,root,target,doc,layouts
+    return info,paths,root,target,doc,layouts,listing,raw
 
 
 def inspect_media(service,key,args):
@@ -132,12 +188,19 @@ def recover(ctx):
     import full_recovery as engine
     from public_base_media import archive_path
     try:
-        info,paths,root,target,doc,layouts=prepare(ctx.service,ctx.key,ctx.args,ctx.cancel)
+        info,paths,root,target,doc,layouts,listing,raw=prepare(ctx.service,ctx.key,ctx.args,ctx.cancel)
         if info["missing"] or info["ready"]!=info["archives"]:
             raise Fault("missing","归档或分片尚不完整，请预览缺件并补齐。")
         for name,p in paths.items():
             copy_verified(ctx,p,member(ctx.private,"catalog/"+name),PINS[name])
-        listing=member(ctx.private,"catalog/"+(HISTORIC if info["historical"] else "public-base-recovery.json"))
+        if raw is not None:
+            import public_current_base as current
+            with tempfile.TemporaryDirectory(dir=ctx.private,prefix="release-") as folder:
+                source=Path(folder)/current.RELEASE
+                source.write_bytes(raw)
+                copy_verified(ctx,source,member(ctx.private,"catalog/"+current.RELEASE),current.RELEASE_SHA)
+        else:
+            listing=member(ctx.private,"catalog/"+(HISTORIC if info["historical"] else "public-base-recovery.json"))
         check_room(root,info["expanded"]+info["overhead"],floor=16*GIB)
         if not target.exists():
             engine.initialize(listing,target)

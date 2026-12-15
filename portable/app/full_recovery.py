@@ -71,7 +71,14 @@ def read_json(path, limit=MAX_META):
 
 
 def manifest(path):
-    value, pin = read_json(path)
+    # A release reconstructed from a pinned publisher document can be checked
+    # without materializing a file during a read-only preview.
+    if isinstance(path, bytes):
+        if len(path) > MAX_META:
+            raise ValueError('Metadata exceeds bound')
+        value, pin = json.loads(path), hashlib.sha256(path).hexdigest()
+    else:
+        value, pin = read_json(path)
     if value.get('schema') != 'fish-full-recovery-manifest-v1':
         raise ValueError('Unsupported full recovery manifest')
     objects = value['objects']

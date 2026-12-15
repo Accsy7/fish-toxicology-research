@@ -51,6 +51,8 @@ const kinds={species:["物种","base","学名、中文名或编号","Oryzias mel
   cid:["活性记录 · CID","bioassay","CID 编号","4539"],aid:["活性记录 · AID","bioassay","AID 编号",""],
   reactome:["通路","pathways","通路名或编号",""],hierarchy:["通路层级","pathways","父级或子级编号",""],
   goa:["GO 注释","pathways","基因符号或 GO 编号",""]};
+let versionFilter={offset:0,term:"",component:""};
+const versionById=id=>state.history?.items.find(v=>v.id===id)||state.versions.find(v=>v.id===id);
 let state=null,view="library",offset=0,serial=0,timer,toastTimer,queryResult,selectedKind="",stopped=false,renderKey="";
 const active=k=>state.versions.find(v=>v.active&&v.component===k);
 const current=()=>state.libraries.find(x=>x.id===state.library);
@@ -88,9 +90,16 @@ function show(title,body,actions="",wide=false){
   modal.innerHTML=`<div class="d-head"><h2 id="modal-title">${esc(title)}</h2><button type="button" class="quiet icon" data-act="close" aria-label="关闭">${icon("close")}</button></div>
     <div class="d-body">${body}<div id="issue"></div></div>${actions?`<div class="d-foot">${actions}</div>`:""}`;
   if(!modal.open)modal.showModal();
+  else {modal.scrollTop=0;$("#modal-title").tabIndex=-1;$("#modal-title").focus({preventScroll:true})}
 }
 function failure(e){
-  if(modal.open&&$("#issue")){const target=$("#issue");target.innerHTML=detail(e);target.scrollIntoView({block:"nearest"});}
+  if(modal.open&&$("#issue")){
+    const target=$("#issue"),mode=$('[data-act="connect"]',modal)?.dataset.id;
+    const remedy=e.code==="no_library"&&mode==="attach"?btn("reselect","在此位置新建资料库","link","new","plus"):
+      e.code==="version_conflict"&&["new","restore"].includes(mode)?btn("reselect","接入已有资料库","link","attach","link"):"";
+    target.innerHTML=detail(e)+remedy;
+    target.scrollIntoView({block:"nearest"});
+  }
   else show("操作未完成",detail(e),btn("close","知道了","primary"));
 }
 function go(next){
@@ -101,7 +110,7 @@ function go(next){
     offset=0;window.scrollTo(0,0);
     clearTimeout(toastTimer);$("#toast").hidden=true;
   }
-  view=next;renderKey="";refresh();
+  view=next;renderKey="";return refresh();
 }
 function file(blob,name){
   const url=URL.createObjectURL(blob),a=document.createElement("a");
@@ -191,18 +200,35 @@ function supporting(){
 }
 function library(){
   const item=current(),s=sample(),count=state.versions.filter(v=>v.active&&v.component!=="archive").length;
+  const ready=state.versions.some(v=>v.active&&!["documents","archive"].includes(v.component));
+  if(!item)return `<div class="data-main-formats welcome">
+    <section class="data-primary-format">
+      <div class="data-format-heading">${icon("db")}<div><h2 lang="en">Library</h2><span>开始使用</span></div></div>
+      <div class="description"><p>在自己的资料库中检索、比较和导出。</p><p>新建资料库不会自动下载数据。</p></div>
+      <div class="install-actions">${btn("new","新建资料库","primary","","plus")}${btn("example","打开示例库","secondary","","sample")}</div>
+    </section>
+    <div class="data-alternate-formats welcome-paths">
+      <section class="data-alternate-format">${btn("attach","接入已有资料库","link","","link")}<p>原资料还在，选择资料库所在文件夹。</p></section>
+      <section class="data-alternate-format">${btn("restore","恢复整库 ZIP","link","","db")}<p>已有完整备份和 SHA-256，可恢复到新位置。</p></section>
+      <div class="welcome-foot">${btn("help","旧版资料与换机说明","link","","book")}${btn("ws-references","读取 .21 参考文件","link","dictionary")}</div>
+    </div></div>
+    <section class="data-support-section"><h2>Data components <span>数据组件</span></h2>${componentList()}</section>`;
   const activeJob=state.jobs.items.find(busy);
   const pending=state.jobs.items.find(j=>["failed","blocked","interrupted"].includes(j.status)&&
     !state.jobs.items.some(later=>later.kind===j.kind&&later.updated>j.updated&&later.status==="complete"));
-  const intro=s?"<p>可查询物种、同义词和实验记录，查看关系图并导出整库。</p><p>示例数据不能用于研究或验收。</p>":
-    item?`<p class="location">${esc(item.location)}</p><p>已接入 ${count} 类组件　·　可用空间 ${bytes(state.space?.free)}</p>`:
-    `<p>尚未接入资料库。换机时请选择原资料库目录。</p>`;
+  const intro=s?"<p>可查询物种、同义词和实验记录，查看关系图并导出。</p><p>示例仅供体验，不能用于研究或恢复个人资料库。</p>":
+    `<p class="location">${esc(item.location)}</p><p>已接入 ${count} 类组件　·　可用空间 ${bytes(state.space?.free)}</p>`;
   const sampleReady=!s||!!active("base")&&!!active("names");
-  const buttons=!item?btn("attach","接入已有资料库","primary","","link")+btn("new","新建资料库","secondary","","plus"):
-    !sampleReady?btn("goto",activeJob?"正在准备示例资料":"查看准备记录","secondary","tasks","tasks"):s?btn("look","查询示例","primary","species","queries")+btn("new","新建资料库","secondary","","plus"):
-      btn("audit","检查已有资料","primary","","shield")+btn("ws-collect","检查并补齐","secondary","","download");
-  const meta=item?(count?btn("ws-download","SQLite only","link","sqlite3")+btn("ws-download","导出当前库","link","zip"):btn("goto","收录范围","link","coverage"))+(!s?btn("ws-base-media","基础分发库","link"):"")+btn("open","打开目录","link","library"):
-    btn("help","换机说明","link")+btn("example","打开示例库","link");
+  const buttons=!sampleReady?btn("goto",activeJob?"正在准备示例资料":"查看准备记录","secondary","tasks","tasks"):s?
+    btn("look","查询示例","primary","species","queries")+btn("new","新建资料库","secondary","","plus"):
+    btn("audit","检查已有资料","primary","","shield")+btn("ws-collect","检查并补齐","secondary","","download");
+  const meta=(ready?btn("ws-download","SQLite only","link","sqlite3"):"")+
+    (count?btn("ws-download",s?"示例 ZIP":"备份当前库","link","zip"):"")+
+    (!s&&ready?btn("ws-restore-library","恢复整库 ZIP","link"):"")+btn("open","打开目录","link","library");
+  const alternate=ready?formatPanel("xlsx")+formatPanel("sql"):s?'<p class="subtle">示例准备完成后可导出。</p>':
+    `<section class="data-alternate-format">${btn("ws-restore-library","恢复整库 ZIP","link","","db")}<p>恢复备份中启用的资料，保留旧版本。</p></section>
+      <section class="data-alternate-format">${btn("ws-base-media","接入基础分发库","link","","library")}<p>使用获准取得的发行清单和归档。</p></section>
+      <div class="welcome-foot">${btn("ws-zip-list","导入 .21 清单","link","","list")}${btn("ws-old-data","接入旧版资料","link")}</div>`;
   return `<div class="data-main-formats">
     <section class="data-primary-format">
       <div class="data-format-heading">${icon("db")}<div><h2 lang="en">Current library</h2><span>${s?"示例库":"当前资料库"}</span></div></div>
@@ -210,13 +236,13 @@ function library(){
       <div class="install-actions">${buttons}</div>
       <div class="data-library-meta">${meta}</div>
     </section>
-    <div class="data-alternate-formats">${formatPanel("xlsx")}${formatPanel("sql")}</div>
+    <div class="data-alternate-formats${ready?"":" welcome-paths"}">${alternate}</div>
   </div>
   ${activeJob?`<div class="notice">${icon("download")}<span>${esc(jobs[activeJob.kind])}　${esc(activeJob.stage)}</span>${btn("goto","查看进度","link","tasks")}</div>`:""}
   ${pending?`<div class="notice amber">${icon("warn")}<span>${esc(jobs[pending.kind])}　${esc(pending.error?.title||pending.stage)}</span>${btn("goto","查看处理方法","link","tasks")}</div>`:""}
-  ${supporting()}
+  ${ready?supporting():""}
   <section class="data-support-section"><h2>Data components <span>数据组件</span></h2>${componentList()}</section>
-  ${item&&!s?`<div class="inset">${section("旧版资料",state.checklists?"已找到本库清单。接入时会核对资料版本和文件摘要。":"可按 .21 原清单选择基础分发库、全文、ToxRef、KEGG 和其他旧版来源。",actions(btn("ws-zip-list",state.checklists?"重新核对 .21 清单":"导入 .21 清单","secondary","","list"),btn("ws-old-data","接入旧版资料","secondary","","link"),btn("ws-restore-library","恢复整库 ZIP","secondary","","db")))}</div>`:""}
+  ${ready&&!s?`<div class="inset">${section("旧版资料",state.checklists?"已找到本库清单。接入时会核对资料版本和文件摘要。":"使用原版 .21 清单核对已有文件，清单不包含原件。",actions(btn("ws-zip-list",state.checklists?"重新核对 .21 清单":"导入 .21 清单","secondary","","list"),btn("ws-old-data","接入旧版资料","secondary","","link")))}</div>`:""}
   ${item&&!s?`<div class="inset">${section("按摘要保存归档","按 SHA-256 核验主来源和备用来源。归档文件不会自动解压或接入。",btn("archive","添加下载","secondary","","plus"))}</div>`:""}
   <div class="footnote">本版按组件接入资料，部分来源另需原件或授权。${btn("goto","查看收录范围","link","coverage")}</div>`;
 }
@@ -224,6 +250,29 @@ function coverage(){
   return `${section("资料来源",sample()?"当前是示例库。以下为个人资料库可接入的来源。":"支持按需获取五组公开来源。基础库和个人文献需使用已有文件核对。")}
     ${componentList(true)}
     <section class="inset"><h2>另需原件、清单或授权</h2>${scopeDetails(false)}</section>`;
+}
+function recoveryAction(j){
+  const code=j.error?.code;
+  if(["interrupted","cancelled"].includes(j.status)||j.error?.retryable)
+    return btn("retry","继续任务","secondary",j.id,"right");
+  const local={
+    names_local:["import","重选同义词原件"],ecotox_local:["import-epa","重选归档"],
+    base_media:["ws-base-media","核对附件"],restore_library:["ws-restore-library","重选备份"],
+    catalog_zip:["ws-zip-list","重选换机包"],archive:["archive","重新核对来源"],
+    adopt_legacy:["ws-old-data","重选资料目录"],personal_restore:["ws-restore-papers","重选备份"],
+    personal_import:["goto","重新导入","papers"],personal_embed:["goto","查看文档设置","papers"],
+    export_library:["goto","重新选择范围","library"],rollback:["goto","核对版本","versions"],
+    verify:["goto","核对版本","versions"],documents:["goto","核对资料","library"]
+  };
+  if(code==="busy"||code==="locked")return btn("retry","重新检查","secondary",j.id);
+  if(["permission","space","no_library"].includes(code))
+    return btn("switch","选择资料库","link")+btn("retry","处理后重试","secondary",j.id);
+  if(code==="network_access"&&j.kind==="ecotox")return btn("import-epa","导入获准归档","secondary");
+  if(code==="network_access"&&j.kind==="names_online")return btn("import","导入获准原件","secondary");
+  if(["names_online","pubchem","pathways","bioassay","ecotox"].includes(j.kind))
+    return btn("source","重新核对来源","secondary",j.kind);
+  const [action,title,target]=local[j.kind]||["goto","查看资料库","library"];
+  return btn(action,title,"secondary",target)
 }
 function taskRow(j){
   const p=j.progress??{},r=j.receipt??{},b=busy(j),ok=j.status==="complete";
@@ -241,7 +290,15 @@ function taskRow(j){
     const help={names:"可从资料库页导入原件或获取公开版。",documents:"请在整库下载中导入 .21 清单，确认原件位置后点「接入文献」。",ecotox:"可从资料库页获取，或导入获准的日期归档。"};
     return help[c.component]||"已有文件请确认资料盘和版本目录，也可以按需获取。";
   };
-  const checks=r.checked?.map(c=>`<li><b>${esc(labels[c.component])}</b><span>${esc(c.label||c.error?.title)}${c.error?` · ${esc(c.error.detail||actionFor(c))}`:""}</span></li>`).join("");
+  const fix=c=>{
+    if(sample()||(!c.error&&!c.partial&&!c.pending))return "";
+    if(c.component==="base")return btn("ws-base-media","核对归档","link");
+    if(c.component==="documents")return btn("source","接入文献","link","documents");
+    if(["names","pubchem","bioassay","ecotox","pathways"].includes(c.component))
+      return btn("source","查看来源","link",c.component==="names"?"names_online":c.component);
+    return "";
+  };
+  const checks=r.checked?.map(c=>`<li><b>${esc(labels[c.component])}</b><span>${esc(c.label||c.error?.title)}${c.error?` · ${esc(c.error.detail||actionFor(c))}`:""}</span>${fix(c)}</li>`).join("");
   return `<article class="panel task">
     <div class="group"><h3>${esc(jobs[j.kind]||j.kind)} ${badge(issues?"已检查 · 有待处理项":states[j.status],issues?"amber":ok?"green":b?"blue":"amber")}</h3><small>${stamp(j.updated)}</small></div>
     ${j.error&&j.status!=="cancelled"?"":`<p>${esc(r.message||j.stage)}</p>`}${extra}
@@ -253,7 +310,7 @@ function taskRow(j){
     ${actions(ok&&r.file&&j.kind==="export_library"?btn("ws-digest","复制摘要","link",j.id,"copy"):"",ok&&r.file&&j.kind==="export_library"?btn("open","打开导出目录","secondary","exports","library"):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
         b&&j.batch&&j.status!=="cancelling"?btn("ws-end-group","停止整批","link",j.batch):"",
         issues&&!sample()?btn("goto","前往资料库","secondary","library"):"",
-        retry?btn("retry","继续任务","secondary",j.id,"right"):"")}</div>
+        retry?recoveryAction(j):"")}</div>
     </article>`
 }
 function tasks(){
@@ -277,13 +334,23 @@ function empty(symbol,title,body,button=true){
     ${button?btn("goto","前往资料库","secondary","library"):""}</div>`
 }
 function versions(){
-  const items=state.versions.map(v=>`<li class="item"><span class="glyph small">${icon("versions")}</span>
+  const page=state.history||{items:[],total:0,offset:0,limit:25};
+  const choices=[["","全部组件"],...Object.entries(labels).filter(([key])=>key!=="supplement")];
+  const filter=`<form id="versions-form" class="versions-tools">
+    <select id="version-component" aria-label="筛选组件">${options(choices,versionFilter.component)}</select>
+    <input id="version-term" type="search" placeholder="名称或摘要" aria-label="按版本名称或 SHA-256 查询" maxlength="80" value="${esc(versionFilter.term)}">
+    <button type="submit" class="secondary">查询</button>
+    ${versionFilter.component||versionFilter.term?btn("version-reset","清除","link"):""}
+    <span class="subtle" role="status">共 ${nfmt(page.total)} 个版本</span></form>`;
+  const items=page.items.map(v=>`<li class="item"><span class="glyph small">${icon("versions")}</span>
     <div class="copy"><h3>${esc(labels[v.component])} ${badge(v.active?"当前使用":"已保留",v.active?"green":"")}</h3>
-    <p>${esc(v.label)}</p><small>${esc(v.revision.slice(0,12))}　核对时间 ${stamp(v.checked)}</small></div>
+    <p>${esc(v.label)}</p><small>${esc(v.revision.slice(0,12))}　核对时间 ${new Date(v.checked).getFullYear()}/${stamp(v.checked)}</small></div>
     ${v.registration==="removed"?btn("ws-manage","恢复登记","link",v.id):""}
     ${btn(v.active?"verify":"rollback",v.active?"重新核验":"切换至此版本","secondary",v.id)}</li>`).join("");
   return `${section("数据版本","切换前会重新核对所选文件。原版本将保留在资料盘。")}
-    ${items?`<ul class="panel list">${items}</ul>`:empty("versions","尚未接入可用版本","可以先核对原资料，也可按组件取得资料。")}`
+    ${filter}
+    ${items?`<ul class="panel list">${items}</ul>`:versionFilter.term||versionFilter.component?'<p class="subtle">没有匹配的版本，请更换条件。</p>':empty("versions","尚未接入可用版本","可以先核对原资料，也可按组件取得资料。")}
+    ${paginator(page.offset,page.limit,page.offset+page.items.length<page.total,"version-page",page.total)}`
 }
 
 const fieldTitles={taxon_id:"物种标识",ncbi_taxid:"NCBI TaxID",scientific_name:"学名",common_name:"常用名",
@@ -353,12 +420,13 @@ function settings(){
       ${row("个人文档","导入、阅读、检索和备份个人资料。",[btn("goto","文档管理","secondary","papers","book")])}
       ${row("并行下载上限","连接数会随网络情况调整。新任务使用新设置。",['<select id="connections" aria-label="并行下载上限">'+limit+'</select>'])}
       ${row("校验缓存",`已登记 ${nfmt(state.cache)} 项文件摘要。清空后，下次使用会重新核对。`,[btn("cache","清空缓存","secondary")])}
+      ${current()?row(sample()?"示例资料":"当前资料库",current().location,[btn("open","打开目录","link","library")]):""}
       ${row("管理记录",state.home+"　退出软件后可从开始菜单恢复管理记录。",[btn("open","打开目录","link","home"),btn("backup","备份记录","secondary","","db")])}
     </ul></section>
     ${copyRows()}
     <section class="panel"><div class="group"><h2>诊断与维护</h2></div><ul class="list">
       ${row("本机诊断","摘要仅包含版本、任务类型、用时和错误代码等。程序不会自动发送。",[btn("open","日志目录","link","logs"),btn("summary","保存摘要","secondary")])}
-      ${row("版本与卸载","从开始菜单或安装目录打开 Uninstall.exe。卸载后保留资料、设置和任务记录。",[btn("open","打开安装目录","secondary","app")])}
+      ${row("卸载桌面版","开始菜单或本版安装目录的 Uninstall.exe 仅移除桌面程序。资料、设置和任务记录保留。旧便携版请用随交付提供的旧版卸载工具。",[btn("open","打开安装目录","secondary","app")])}
       ${row("使用说明","了解资料接入、程序退出和换机注意事项。",[btn("help","查看说明","secondary")])}
     </ul></section>`
 }
@@ -385,7 +453,10 @@ function refreshHeader(){
   $("#connection").textContent=state.health?"任务服务异常":"本机服务已连接";
   $("#version").textContent="v"+state.version;
   $("#help").innerHTML=icon("book")+"<span>User guide</span><small>使用说明</small>";
-  $("#switch").innerHTML=`<span>${item?sample()?"示例库":state.online?"个人资料库":"资料盘离线":"选择资料库"}</span>`+icon("down");
+  const parent=item?.location.split(/[\\/]/).filter(Boolean).at(-2);
+  const caption=item?sample()?"示例库":state.online?(parent||"个人资料库"):"资料盘离线":"选择资料库";
+  $("#switch").innerHTML=`<span>${esc(caption)}</span>`+icon("down");
+  $("#switch").setAttribute("aria-label",item?"切换资料库 · "+caption:"选择资料库");
   $("#switch").title=item?.location||"选择资料库";
   document.documentElement.style.setProperty("--bar-height",$(".masthead").offsetHeight+"px");
   document.title="FishToxicology · "+views[view][1];
@@ -395,7 +466,7 @@ function render(){
   const missing=state.library&&!state.online&&view!=="settings"&&view!=="tasks";
   const busyKeys=["library","tasks","versions","coverage"].includes(view);
   const key=JSON.stringify([state.library,state.online,view,state.health,state.versions,state.connections,
-    busyKeys?state.jobs:view==="settings"?state.cache:null,offset,state.libraries]);
+    busyKeys&&view!=="versions"?state.jobs:view==="settings"?state.cache:null,offset,state.libraries,state.history]);
   if(key===renderKey)return;
   const focus=document.activeElement;
   const focused=main.contains(focus)&&focus.dataset?.act?[focus.dataset.act,focus.dataset.id]:null;
@@ -419,9 +490,10 @@ async function refresh(){
   const ticket=++serial;
   clearTimeout(timer);
   try{
-    const data=await api("state",{offset});
+    const data=await api("state",{offset,...(view==="versions"?{history:versionFilter}:{})});
     if(ticket!==serial||stopped)return;
     if(state?.library!==data.library){
+      versionFilter={offset:0,term:"",component:""};
       selectedKind="";
       if(state&&modal.open){
         modal.close();
@@ -447,15 +519,15 @@ function pathField(id,title,text,kind="folder"){
   return `<label class="pathfield">${title}<span><input type="text" autocomplete="off" id="${id}" placeholder="${text}">${btn("pick","浏览","secondary",id+":"+kind,"library")}</span></label>`
 }
 function pathDialog(mode){
-  const isNew=mode==="new",local=mode==="import";
+  const restore=mode==="restore",isNew=mode==="new"||restore,local=mode==="import";
   const text=local?"导入两列制表符分隔的 gzip 文件。首列为 CID，第二列为名称，无表头。外部文件将先复制到当前资料库。":
+    restore?"先选择存放位置，新建空库后再选完整 ZIP 并核对摘要。已有目标库时请先接入，再选择「恢复整库 ZIP」。":
     isNew?"选择一个已经存在的上级文件夹。程序会在其中新建 FishToxicology-Library 子目录，不会自动下载数据库。":
     "先从通知区域退出旧版。选择带有 .fish-intake.json 的资料库或它的上级文件夹。接入后将检查已有资料。";
-  show(local?"导入同义词原件":isNew?"新建资料库":"接入已有资料库",
+  show(local?"导入同义词原件":restore?"选择恢复位置":isNew?"新建资料库":"接入已有资料库",
     `<p>${text}</p>${pathField("location",local?"同义词文件":isNew?"存放位置":"原资料库",local?"请选择 .gz 文件":"浏览或粘贴完整路径",local?"names":"folder")}
-      ${local?"":pathField("owner","旧版软件目录（可选）","已解压的 FishToxicology 文件夹")}
-      ${local?"":'<p class="muted">读取 .21 的清单可核对更多基础库文件和个人文献。程序不会启动旧版软件。</p>'}`,
-    btn("close","取消")+btn("connect",local?"开始导入":isNew?"创建空库":"接入并检查","primary",mode))
+      ${local||restore?"":`<details class="extra"><summary>使用旧版软件清单（可选）</summary>${pathField("owner","旧版软件目录","已解压的 FishToxicology 文件夹")}<p class="muted">只读取清单，不启动旧程序。</p></details>`}`,
+    btn("close","取消")+btn("connect",local?"开始导入":restore?"创建并选择备份":isNew?"创建空库":"接入并检查","primary",mode))
 }
 function choose(){
   const rows=state.libraries.map(r=>`<li><span><strong>${r.mode==="example"?"示例库":"个人资料库"}</strong>
@@ -468,11 +540,11 @@ function choose(){
 function help(){
   show("使用说明",`<div class="guide">
     <h3>已有资料怎么接入？</h3><p>退出旧软件，保留旧目录、清单、原件和下载分片。在 Data &amp; versions → Downloads 选择「接入已有资料库」。如果只剩部分文件，先在已有文件夹里新建资料库，再导入 .21 清单。</p>
-    <h3>只剩换机包或下载文件</h3><p>从「旧版资料」选择原始 .21 ZIP，程序只导入 6 份清单。基础库归档用「基础分发库」，已展开的文件用「接入旧版资料」。先检查已有资料，再选「检查并补齐」获取所需公开来源。已删除且没有原件或可用来源的文件无法凭清单恢复。</p>
+    <h3>只剩换机包或下载文件</h3><p>从「旧版资料」选择原始 .21 ZIP，程序只导入 6 份清单。获准取得的同版发行清单和归档可直接用「基础分发库」核对，无需 .21 换机包，已展开的文件用「接入旧版资料」。先检查已有资料，再选「检查并补齐」获取所需公开来源。已删除且没有原件或可用来源的文件无法凭清单恢复。</p>
     <h3>查找与比较</h3><p>Search 左侧可选择六类目录。按名称、类别或物种筛选。档案中的 Read evidence 可以查阅实验和出处，通路详情中可查看成员与来源编号。跨页勾选物质后点 Compare，分栏比较默认每组 4 种。比较 CSV 只包含已读取的结果。若要按字段和范围查询或跨表检索，请选择「来源与筛选」。</p>
     <h3>Network 关系图</h3><p>全库图按类别选取部分记录。右侧搜索对象，展开关系后点记录编号可核对来源。可拖动、滚轮缩放、Shift 框选和固定位置，在「画布设置」中导出布局。</p>
     <p>从「资料范围」可打开完整观测关系图，需要对应的完整索引。按表查看关系可以筛选、勾选对象和导出关系。也可在档案或实验记录内点 Network 查看对应范围。距离和连线不能用来判断效应或因果关系。</p>
-    <h3>导出与换机</h3><p>Search 的 Export 可导出本页、全部匹配和整库。也可在 Downloads 选择 Excel 或 SQL 的全库、指定表、筛选结果或当前页。SQLite only 保存单个原库。换机用「导出当前库」，在 Tasks 打开导出目录并复制 SHA-256。到目标库选「恢复整库 ZIP」。归档含当前启用的原件和索引，可能含个人资料。</p>
+    <h3>导出与换机</h3><p>Search 的 Export 可导出本页、全部匹配和整库。也可在 Downloads 选择 Excel 或 SQL 的全库、指定表、筛选结果或当前页。SQLite only 保存单个原库。换机用「备份当前库」，在 Tasks 打开导出目录并复制 SHA-256。到目标库选「恢复整库 ZIP」。归档含当前启用的原件和索引，可能含个人资料。</p>
     <h3>个人文档</h3><p>在 Search → Personal documents 导入、检索和备份。扫描件不执行 OCR，阅读时请核对原件。关键词检索无需模型。本机语义检索需你先配置并同意发送文字给本机服务。</p>
     <h3>重试与核对</h3><p>在 Tasks 继续中断任务。来源换版时重新获取，在「来源与批次」核验和切换。重启后分别核对查询、文件、文献和导出。示例库只供体验。</p>
     <h3>退出和卸载</h3><p>关闭标签页后任务仍会运行。用「退出软件」或通知区域完全退出。开始菜单和安装目录均有卸载入口，资料和管理记录会保留。</p></div>`,
@@ -491,6 +563,11 @@ async function task(kind,args={}){
   await api("task",{kind,args,request_id:crypto.randomUUID()});
   modal.close();offset=0;go("tasks");
 }
+async function checkDownloadSpace(budget,lib){
+  const data=await api("state",{offset:0});
+  if(data.library!==lib||!data.online||!data.space)throw new Error("请重新选择资料库。");
+  if(data.space.free<budget)throw new Error("资料盘可用空间已变化，请重新估算后再获取。");
+}
 function consent(kind){
   const copy={base:"核对现有基础库文件。只有匹配已知清单的资料才接入。",documents:"将按 .21 清单核对资料库或旧版目录中的个人资料。需要复制的文件只会保存到当前资料库，不会联网。",
     ecotox:"连接 EPA，获取当前 ECOTOX 日期归档，建立鱼类结果索引。",names_online:"连接 NCBI，下载官方同义词文件并建立分桶索引。此操作需要较大磁盘空间。",
@@ -501,7 +578,8 @@ function consent(kind){
     ${online?`<p>当前可用 <span id="space-free">${bytes(state.space?.free)}</span>。下载保留 15 GiB 运行空间。请在具备使用权限时继续。</p>
       <div id="estimate" aria-live="polite"><p class="muted">估算时只联网读取官方目录、版本或文件头，不启动下载任务。</p></div>`:""}
     ${!online&&!state.owner&&!state.checklists?`<div class="notice amber">如需配套清单，可在「旧版资料」导入 .21 原始 ZIP，或在接入已有资料库时选择旧版软件目录。</div>`:""}`,
-    btn("close","取消")+(online?btn("estimate","联网估算空间","secondary",kind):"")+btn("confirm-task",online?"开始获取":"开始核对","primary",kind))
+    (online?btn("check-existing","仅检查已有资料","link"):"")+btn("close","取消")+(online?btn("estimate","联网估算空间","secondary",kind):"")+btn("confirm-task",online?"开始获取":"开始核对","primary",kind));
+  if(online)$('[data-act="confirm-task"]',modal).disabled=true;
 }
 async function action(b){
   const a=b.dataset.act,id=b.dataset.id||"";
@@ -514,19 +592,24 @@ async function action(b){
   if(!state)return;
   if(a.startsWith("ws-"))return workspaceAction(a.slice(3),id,b);
   if(a==="switch"){choose();return}
-  if(["attach","new","import"].includes(a)){pathDialog(a);return}
+  if(["attach","new","import","restore"].includes(a)){pathDialog(a);return}
+  if(a==="reselect"){
+    const value=$("#location").value;
+    pathDialog(id);$("#location").value=value;$("#location").focus();return
+  }
   if(a==="pick"){
     const [field,kind]=id.split(":");
     const target=$("#"+field),result=await api("pick",{kind});
     if(result.path&&target.isConnected)target.value=result.path;return;
   }
   if(a==="connect"||a==="example"){
-    const kind=a==="example"?"example":id;
+    const kind=a==="example"?"example":id==="restore"?"new":id;
     const path=$("#location")?.value.trim().replace(/^"(.*)"$/,"$1");
     if(kind==="import"){await task("names_local",{path});return}
     const res=await api("connect",{kind,path,owner:$("#owner")?.value.trim().replace(/^"(.*)"$/,"$1"),request_id:crypto.randomUUID()});
-    go(kind==="attach"?"tasks":"library");
+    await go(kind==="attach"?"tasks":"library");
     if(res.notice)failure(res.notice);
+    else if(id==="restore"&&state?.library===res.library&&!sample())return workspaceAction("restore-library");
     return;
   }
   if(a==="select"||a==="select-tasks"){
@@ -534,7 +617,7 @@ async function action(b){
     offset=0;go(a==="select-tasks"?"tasks":"library");return;
   }
   if(a==="about-source"){
-    show(labels[id],`<p>${esc(sourceInfo[id].detail)}</p><p>${localOnly(id)?"请在「接入已有资料库」时指定旧版软件目录，保留配套清单和原件。":"请先接入或新建个人资料库，再在「资料下载」选择获取。联网前可以查看获取说明，按需估算空间。"}</p>`,
+    show(labels[id],`<p>${esc(sourceInfo[id].detail)}</p><p>${id==="base"?"新建或接入个人资料库后，选择「接入基础分发库」。获准下载的发行清单和附件可直接核对。":localOnly(id)?"请在「接入已有资料库」时指定旧版软件目录，保留配套清单和原件。":"请先接入或新建个人资料库，再在「资料下载」选择获取。联网前可以查看获取说明，按需估算空间。"}</p>`,
       (sample()||!state.library?btn("switch","选择资料库","secondary"):btn("goto","前往资料下载","secondary","library"))+btn("close","知道了","primary"));return
   }
   if(a==="source"){consent(id);return}
@@ -542,12 +625,17 @@ async function action(b){
     const target=$("#estimate"),key=state.library;
     const confirm=$('[data-act="confirm-task"]',modal);
     confirm.disabled=true;
+    delete confirm.dataset.budget;
     target.textContent="正在读取来源清单…";
     try{
       const p=await api("estimate",{kind:id});
       if(!target.isConnected||!modal.open||key!==state.library)return;
       $("#space-free",modal).textContent=bytes(p.free);
       const need=p.budget-p.free;
+      if(need<=0&&Number.isSafeInteger(p.budget)&&p.budget>0){
+        confirm.dataset.budget=String(p.budget);
+        confirm.disabled=false;
+      }
       target.innerHTML=`<p>公开原件共 ${nfmt(p.files)} 份，${p.rounded?"约 ":""}${bytes(p.bytes)}。</p>
         <p>按新库估算，${p.indexes_extra?"仅原件与运行余量约需":"含建库和运行余量约需"} ${bytes(p.budget)}。
         ${p.indexes_extra?"还要另外准备索引和临时空间。":""}</p>
@@ -555,11 +643,18 @@ async function action(b){
         <p class="muted">现有文件复用可能减少用量，实际占用随版本与索引变化。开始任务时会重新核对。</p>`;
     }catch(error){
       if(target.isConnected&&modal.open&&key===state.library)target.innerHTML=detail(error);
-    }finally{confirm.disabled=false}
+    }
     return;
   }
-  if(a==="confirm-task"){await task(id);return}
-  if(a==="audit"){await task("audit");return}
+  if(a==="confirm-task"){
+    if(!["base","documents"].includes(id)){
+      if(!(Number(b.dataset.budget)>0))throw new Error("请先估算空间。");
+      await checkDownloadSpace(Number(b.dataset.budget),state.library);
+      if(!b.isConnected||!modal.open)return;
+    }
+    await task(id);return
+  }
+  if(a==="audit"||a==="check-existing"){await task("audit");return}
   if(a==="import-epa"){
     show("导入本地 ECOTOX 归档",`<p>使用已获准的原始日期归档。保留 ecotox_ascii_MM_DD_YYYY.zip 文件名。导入过程不会联网。</p>
       ${pathField("eco-path","ECOTOX 归档","请选择 .zip 文件","ecotox")}
@@ -580,6 +675,10 @@ async function action(b){
   if(a==="request-archive"){
     await task("archive",{urls:[$("#primary-url").value.trim(),$("#mirror-url").value.trim()].filter(Boolean),sha256:$("#sha").value.trim()});return
   }
+  if(a==="version-reset"||a==="version-page"){
+    versionFilter=a==="version-reset"?{offset:0,term:"",component:""}:{...versionFilter,offset:Number(id)};
+    await refresh();$("#version-component")?.focus();return
+  }
   if(a==="page"){offset=Number(id);refresh();return}
   if(a==="stop"){await api("cancel",{job:id});refresh();return}
   if(a==="retry"){await api("retry",{job:id,request_id:crypto.randomUUID()});offset=0;refresh();return}
@@ -590,13 +689,15 @@ async function action(b){
       <small>${esc([e.fields.code,e.fields.attempt?"第 "+e.fields.attempt+" 次":"",e.fields.bytes?bytes(e.fields.bytes):"",e.fields.version].filter(Boolean).join(" · "))}</small></span><small>${stamp(e.created)}</small></li>`).join("")}</ul>`);return
   }
   if(a==="verify"||a==="rollback"){
-    const v=state.versions.find(x=>x.id===id);
+    const v=versionById(id);
+    if(!v)throw new Error("版本列表已更新，请重新选择。");
     show(a==="verify"?"重新核验当前版本":"切换数据版本",
       `<p>${esc(v.label)}</p><p>重新读取全部文件并比对 SHA-256。${a==="rollback"?"通过后将启用这个版本，原版本仍会保留。":"大文件可能需要较长时间。"}</p>`,
       btn("close","取消")+btn("switch-generation","确认并核验","primary",id));return;
   }
   if(a==="switch-generation"){
-    const v=state.versions.find(x=>x.id===id);
+    const v=versionById(id);
+    if(!v)throw new Error("版本列表已更新，请重新选择。");
     await task(v.active?"verify":"rollback",{generation:v.id,expected:active(v.component)?.id??null});return;
   }
 
@@ -649,6 +750,10 @@ document.addEventListener("click",async e=>{
 });
 document.addEventListener("submit",async e=>{
   e.preventDefault();
+  if(e.target.id==="versions-form"){
+    versionFilter={component:$("#version-component").value,term:$("#version-term").value.trim(),offset:0};
+    await refresh();$("#version-term")?.focus();return
+  }
   if(e.target.id!=="search-form")return;
   const b=$('button[type="submit"]',e.target);
   b.disabled=true;
@@ -664,6 +769,7 @@ document.addEventListener("input",e=>{
   results.innerHTML='<p class="subtle">查询内容已更改，请重新查询。</p>';
 });
 document.addEventListener("change",async e=>{
+  if(e.target.id==="version-component")e.target.form?.requestSubmit();
   if(e.target.id==="kind"){selectedKind=e.target.value;queryResult=null;renderKey="";render();$("#term")?.focus()}
   if(e.target.id==="connections"){
     try{await api("configure",{connections:Number(e.target.value)});message("下载上限已更新。");refresh()}

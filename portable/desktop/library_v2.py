@@ -11,7 +11,7 @@ import time
 import assets_v2 as assets
 import sources_v2 as sources
 from diagnostics import Fault, MESSAGES, classify
-from store_v2 import COMPONENTS, KINDS, STATES, Store, VERSION, atomic, pack, read_object, safe, uid
+from store_v2 import COMPONENTS, KINDS, STATES, Store, VERSION, atomic, pack, read_object, safe, tick, uid
 from transport import Transfer, Web
 
 MARKER=".fish-intake.json"
@@ -500,7 +500,10 @@ class LibraryService:
                     raise Fault("version_conflict")
             result=sources.estimate(kind,cancel)
             cancel()
-            result["free"]=shutil.disk_usage(scoped(self,item)).free
+            volume=scoped(self,item)
+            result["free"]=shutil.disk_usage(volume).free
+            result["volume"]=volume.anchor
+            result["checked"]=tick()
             return result
         finally:
             self.probing.release()
@@ -612,13 +615,17 @@ class LibraryService:
                 self.active[1].set()
         return status
 
-    def state(self,offset=0):
+    def state(self,offset=0,history=None):
         key=self.store.selected()
         result=dict(version=VERSION,library=key,libraries=self.store.libraries(),
                     jobs=self.store.jobs(key,offset),versions=self.store.versions(key) if key else [],
                     home=str(self.home),connections=self.connections(),cache=self.store.count_cache(),
                     unavailable=LIMITATIONS,health=self.failure,space=None,online=False,documents=[])
         if key:
+            if history is not None:
+                if not isinstance(history,dict) or set(history)-{"offset","term","component"}:
+                    raise Fault("invalid_request")
+                result["history"]=self.store.version_page(key,**history)
             item=self.store.get("library",key)
             result["owner"]=item.get("owner")
             try:

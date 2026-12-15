@@ -242,7 +242,7 @@ function copyRows(){
   const rows=state.versions.filter(v=>v.registration!=="removed");
   if(!rows.length)return "";
   return `<section class="panel"><div class="group"><h2>Registered copies <small>本机副本</small></h2>${btn("goto","全部版本","link","versions")}</div>
-    <p class="footnote">停用或移除登记只改变本页的管理入口。来源查询、关联文件和历史版本保持不变。</p>
+    <p class="footnote">显示当前与最近核对的副本。停用或移除登记不删除文件，也不改变查询来源。</p>
     <ul class="list">${rows.map(v=>`<li class="item"><div class="copy"><h3>${esc(labels[v.component])} ${badge(v.registration==="disabled"?"已停用":v.active?"当前版本":"保留版本",v.registration!=="disabled"&&v.active?"green":"")}</h3>
       <p>${esc(v.label)}　·　${esc(v.revision.slice(0,12))}</p></div>
       ${actions(v.registration==="enabled"?btn("ws-copy-files","文件明细","link",v.id,"list"):"",btn("ws-manage","管理","secondary",v.id,"settings"))}</li>`).join("")}</ul></section>`
@@ -343,17 +343,26 @@ function updateFileSelection(){
     action.disabled=true;action.textContent="切换至此版本后可导出";
   }
 }
+function resetBudget(){
+  const budget=$("#collect-budget",modal);
+  if(!budget)return;
+  budget.replaceChildren();
+  $('[data-act="ws-run-all"]',modal).disabled=true;
+  $('[data-act="ws-estimate-all"]',modal).disabled=!checked("collect").length;
+}
 function collectionDialog(){
   const items=["names_online","ecotox","pathways","bioassay","pubchem"];
-  show("检查并补齐公开资料",`<p>先核对当前资料库，再按顺序下载和建立索引。检查中找到的有效版本会复用。已接入的来源只有主动勾选才会更新。</p>
-    <div class="group-tools">${btn("ws-pick-missing","仅选未接入","link")}${btn("ws-pick-none","清空","link")}</div>
+  show("检查并补齐公开资料",`<p>选择需要的来源。先核对现有文件，再按顺序获取和建库。大型来源可能需要数天。</p>
+    <div class="group-tools">${btn("ws-pick-missing","选择全部未接入来源","link")}${btn("ws-pick-none","清空","link")}</div>
     <div class="table-picker">${items.map(k=>{
-      const v=active(k==="names_online"?"names":k);
-      return `<label><input type="checkbox" name="collect" value="${k}" ${v?'data-present="yes"':"checked"}><span>${esc(jobs[k])}<small>${v?"已接入，可另行更新":"未接入"}${["pubchem","bioassay","names_online"].includes(k)?" · 大型来源":""}</small></span></label>`
-    }).join("")}</div><p>当前可用 ${bytes(state.space.free)}。大型来源可能需要数天。建议先联网估算，确认空间和使用权限后再开始。</p>
-    <p class="muted">基础分发库、个人文献和需授权原件单独接入。任务可单独续传，也可整批停止。</p>
+      const v=active(k==="names_online"?"names":k),large=["pubchem","bioassay","names_online"].includes(k);
+      return `<label><input type="checkbox" name="collect" value="${k}" ${v?'data-present="yes"':large?"":"checked"}><span>${esc(jobs[k])}<small>${v?"已接入，选中后更新":"未接入"}${large?" · 大型来源":""}</small></span></label>`
+    }).join("")}</div>
+    <p class="muted">${esc(current().location)}</p>
+    <p class="space-line">当前可用 <span id="collect-free">${bytes(state.space.free)}</span><small id="collect-time"></small></p>
     <div id="collect-budget" aria-live="polite"></div>`,
-    btn("close","取消")+btn("ws-estimate-all","联网估算","secondary")+btn("ws-run-all","检查并获取","primary"),true)
+    btn("check-existing","仅检查已有资料","link")+btn("close","取消")+btn("ws-estimate-all","联网估算","secondary")+btn("ws-run-all","检查并获取","primary"),true);
+  resetBudget()
 }
 const checked=name=>[...modal.querySelectorAll('input[name="'+name+'"]:checked')].map(el=>el.value);
 async function workspaceAction(a,id,b){
@@ -399,11 +408,13 @@ async function workspaceAction(a,id,b){
   }
   if(a==="zip-start")return task("catalog_zip",{path:$("#catalog-zip").value.trim().replace(/^"(.*)"$/,"$1")});
   if(a==="base-media"){
-    show("基础分发库",`<p>选择本人获准取得的基础分发库清单和归档所在目录。兼容浏览器下载的整包、分片和原始附件。未下载时可先查看缺件。</p>
-      ${pathField("media-path","归档所在目录（可选）","下载文件所在目录")}
-      ${pathField("media-owner",".21 软件目录（已有清单可留空）","已解压的 FishToxicology")}
-      <p>公开版含 399 项，另有一项本地授权别名。个人历史版请把 98 个归档和同版发行清单放在一起，软件会按摘要识别。</p>
-      ${actions(btn("ws-references","下载发行清单","link","release","download"),btn("ws-release-notes","查看项目研究笔记","link","","book"),btn("ws-zip-list","导入 .21 清单","link"))}`,
+    show("基础分发库",`<p>选择获准下载的发行清单与归档所在文件夹，支持整包、浏览器下载包和分片。</p>
+      ${pathField("media-path","归档所在目录","包含 fish-base-current-release.json 的目录")}
+      <p class="muted">分发版共 399 项，授权别名另计。原始发行清单可直接核对，无需旧软件。</p>
+      <details class="extra"><summary>使用 .21 或个人历史版</summary>
+      ${pathField("media-owner","旧版软件目录（可选）","已解压的 FishToxicology")}
+      <p class="muted">仅有 .21 换机包时先导入清单。个人历史版的 98 个归档需与同版发行清单放在一起。</p>
+      ${actions(btn("ws-references","从 .21 提取发行文件","link","release","download"),btn("ws-release-notes","研究笔记","link","","book"),btn("ws-zip-list","导入 .21 清单","link"))}</details>`,
       btn("close","取消")+btn("ws-media-plan","检查归档","primary"));
     $("#media-owner").value=work.media?.owner||state.owner||"";
     $("#media-path").value=work.media?.path||"";return
@@ -417,7 +428,7 @@ async function workspaceAction(a,id,b){
       <dt>就绪归档</dt><dd>${nfmt(data.ready)} / ${nfmt(data.archives)} 个</dd>
       <dt>新增原件</dt><dd>${bytes(data.expanded)}　·　临时空间 ${bytes(data.overhead)}</dd>
       <dt>空间预算</dt><dd>${bytes(data.budget)}（含 16 GiB 余量）　·　可用 ${bytes(state.space.free)}</dd></dl>
-      ${data.missing.length?`<p class="notice amber">缺少 ${nfmt(data.missing.length)} 个附件。${data.historical?"请补齐同版原始归档，勿混用公开版附件。":"请在有访问权限的浏览器中分批下载，保留原名，完成后重新检查。"}</p>
+      ${data.missing.length?`<p class="notice amber">缺少 ${nfmt(data.missing.length)} 个附件。${data.historical?"请补齐同版原始归档，勿混用公开版附件。":data.standalone?"请从获准来源补齐同版附件，整包或完整分片均可。":"请在有访问权限的浏览器中分批下载，保留原名，完成后重新检查。"}</p>
         <div class="actions">${data.batches.map((g,i)=>`<a class="publisher" href="${esc(g.url)}" rel="noreferrer noopener" target="_blank">Harvard Dataverse · 第 ${i+1} 批 (${bytes(g.bytes)})</a>`).join("")}</div>
         <details><summary>查看缺件</summary><ul>${data.missing.map(n=>`<li>${esc(n)}</li>`).join("")}</ul></details>`:
       "<p>已定位所需附件，开始后核对摘要并在资料目录恢复，保留原有数据。</p>"}
@@ -452,7 +463,7 @@ async function workspaceAction(a,id,b){
   if(a==="old-data")return legacyDialog();
   if(a==="legacy-plan")return planLegacy();
   if(a==="legacy-start")return task("adopt_legacy",{...work.legacy.args,groups:checked("legacy"),max_copy:legacyBudget()});
-  if(a==="manage")return manageCopy(state.versions.find(v=>v.id===id));
+  if(a==="manage")return manageCopy(versionById(id));
   if(["copy-removed","copy-disabled","copy-enabled"].includes(a)){
     await api("copy-registration",{generation:id,registration:a.slice(5)});
     modal.close();message("副本管理入口已更新，原文件保留。");await refresh();return
@@ -464,7 +475,7 @@ async function workspaceAction(a,id,b){
   if(a==="collect")return collectionDialog();
   if(a==="pick-missing"||a==="pick-none"){
     modal.querySelectorAll('input[name="collect"]').forEach(el=>{el.checked=a==="pick-missing"&&!el.dataset.present});
-    $("#collect-budget").replaceChildren();return
+    resetBudget();return
   }
   if(a==="end-group"){
     show("停止整批任务",`<p>停止这一批正在处理和等待中的任务。已完成的资料会保留，可单独继续各项任务。</p>`,
@@ -478,10 +489,13 @@ async function workspaceAction(a,id,b){
     const chosen=checked("collect"),target=$("#collect-budget"),lib=state.library;
     if(!chosen.length)throw new Error("请至少选择一个来源。");
     if(a==="estimate-all"){
-      // The service deliberately permits only one catalogue probe at a time.
-      const controls=[...modal.querySelectorAll('[name="collect"],[data-act="ws-pick-none"],[data-act="ws-pick-missing"],[data-act="ws-run-all"]')];
+      // Probe in order. Share one reserve across the serial queue, then use
+      // the same last disk reading in both the heading and the shortfall.
+      const controls=[...modal.querySelectorAll('[name="collect"],[data-act="ws-pick-none"],[data-act="ws-pick-missing"]')];
+      const start=$('[data-act="ws-run-all"]',modal);
       controls.forEach(el=>el.disabled=true);
-      let amount=0,failed=0,rounded=false,free=state.space.free;
+      start.disabled=true;
+      let amount=0,reserve=0,failed=0,rounded=false,last=null,raw=0;
       const results=[];
       try{
         for(const kind of chosen){
@@ -489,20 +503,37 @@ async function workspaceAction(a,id,b){
           target.innerHTML=results.join("")+staging("正在读取 "+jobs[kind]+"…");
           try{
             const data=await api("estimate",{kind});
-            amount+=data.budget;free=data.free;rounded||=!!data.indexes_extra;
-            results.push(`<div><span>${esc(jobs[kind])}</span><b>${bytes(data.budget)}${data.indexes_extra?" + 索引":""}</b></div>`)
+            if(![data.free,data.budget,data.bytes,data.reserve].every(n=>Number.isSafeInteger(n)&&n>=0)||data.reserve>data.budget)
+              throw new Error("无效空间读数");
+            amount+=data.budget-data.reserve;
+            reserve=Math.max(reserve,data.reserve);
+            raw+=data.bytes;last=data;rounded||=!!data.indexes_extra;
+            results.push(`<div><span>${esc(jobs[kind])}</span><b>${bytes(data.budget-data.reserve)}${data.indexes_extra?" + 索引":""}</b></div>`)
           }catch(e){
             failed++;
             results.push(`<div><span>${esc(jobs[kind])}</span><span>${esc(e.title||"无法估算")}</span></div>`)
           }
         }
         if(!modal.open||!target.isConnected||lib!==state.library)return;
-        target.innerHTML=results.join("")+`<p>${failed?"可估算部分":"新装预算合计"} ${bytes(amount)}${rounded?"，另需结构索引空间":""}。各项均含运行余量。</p>
-          ${amount>free?`<p class="notice amber">按新装计算还差 ${bytes(amount-free)}。建议减少勾选项，已有文件复用量以检查结果为准。</p>`:""}
-          ${failed?`<p class="notice amber">${failed} 项未取得估算，请核对来源后再试。</p>`:""}`
+        const total=amount+reserve;
+        if(last){
+          $("#collect-free",modal).textContent=bytes(last.free);
+          $("#collect-time",modal).textContent=last.checked?stamp(last.checked)+" 核对":"";
+        }
+        target.innerHTML=results.join("")+(last?`<p>${failed?"可估算部分":"新装预算"} <strong>${bytes(total)}</strong>，含一次 ${bytes(reserve)} 运行余量${rounded?"，结构索引另计":""}。</p>
+          <p class="muted">原件约 ${bytes(raw)}。实际下载量取决于可复用文件，预算按新库保守估计。</p>
+          ${total>last.free?`<p class="notice amber">按新装计算还差 ${bytes(total-last.free)}。减少勾选项，或先检查已有资料。</p>`:""}`:"")+
+          (failed?`<p class="notice amber">${failed} 项未取得估算。请重试或取消这些来源。</p>`:"");
+        start.disabled=!!failed||!last||total>last.free;
+        start.dataset.chosen=chosen.join(",");
+        start.dataset.budget=String(total);
       }finally{controls.forEach(el=>el.disabled=false)}
       return
     }
+    if(b.dataset.chosen!==chosen.join(",")||!(Number(b.dataset.budget)>0))
+      throw new Error("选择已变化，请重新估算。");
+    await checkDownloadSpace(Number(b.dataset.budget),lib);
+    if(!target.isConnected||!modal.open||lib!==state.library)return;
     await api("queue-sources",{library:lib,kinds:chosen,request_id:crypto.randomUUID()});
     if(state.library===lib){offset=0;go("tasks")}
     return
@@ -561,7 +592,7 @@ async function workspaceAction(a,id,b){
 }
 document.addEventListener("input",e=>{
   if(e.target.closest("#browse-form")&&e.target.id!=="browse-table")staleBrowse();
-  if(e.target.name==="collect")$("#collect-budget").replaceChildren();
+  if(e.target.name==="collect")resetBudget();
 });
 document.addEventListener("change",async e=>{
   const el=e.target;

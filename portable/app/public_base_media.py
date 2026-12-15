@@ -32,6 +32,7 @@ def archive_path(layout, obj, scratch, cancel):
         return
     recovery.space(scratch, obj['bytes'])
     joined = scratch / 'joined-archive'
+    whole = hashlib.sha256()
     with joined.open('xb') as dest:
         for ref, part in layout:
             sha = hashlib.sha256()
@@ -43,9 +44,14 @@ def archive_path(layout, obj, scratch, cancel):
                     if written > part['bytes']:
                         raise ValueError('浏览器附件超出登记大小。')
                     sha.update(block)
+                    whole.update(block)
                     dest.write(block)
-            if written != part['bytes'] or sha.hexdigest() != part['sha256']:
+            if written != part['bytes'] or ('sha256' in part and sha.hexdigest() != part['sha256']):
                 raise ValueError('附件校验失败：'+str(ref[1] or ref[0].name))
+    # The standalone release pins complete archives. Older split manifests
+    # additionally pin every fragment. In both cases check the joined bytes.
+    if joined.stat().st_size != obj['bytes'] or whole.hexdigest() != obj['sha256']:
+        raise ValueError('合并后的归档与同版清单不符。')
     yield joined
 
 

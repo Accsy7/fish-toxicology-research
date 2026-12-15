@@ -238,6 +238,82 @@ class Documents(unittest.TestCase):
             with self.assertRaises(Fault):
                 self.app.queue_sources(self.key,["archive"],uid())
 
+    def test_standalone_browser_manifest_without_owner(self):
+        import media_v2,public_current_base as browser
+        src=self.folder/"offline"
+        src.mkdir()
+        data=b"only synthetic bytes"
+        buf=BytesIO()
+        with zipfile.ZipFile(buf,"w") as z:
+            z.writestr("example.txt",data)
+        archive=buf.getvalue()
+        digest=lambda b:hashlib.sha256(b).hexdigest()
+        name="fixture.zip"
+        obj=dict(name=name,bytes=len(archive),sha256=digest(archive))
+        row=dict(path="data/example.txt",bytes=len(data),sha256=digest(data),
+                 route=dict(kind="zip-member",object_name=name,object_sha256=obj["sha256"],
+                            object_bytes=len(archive),member_name="example.txt"))
+        doc=dict(schema="fish-base-exact-restore-v1",revision="synthetic",objects=[obj],files=[row])
+        raw=json.dumps(doc).encode()
+        def installed(ctx):
+            from assets_v2 import generation
+            path=ctx.root/"public-base-data/data/example.txt"
+            self.assertEqual(path.read_bytes(),data)
+            return generation(ctx,"base",{path:digest(data)},count=1,label="fixture")
+        params=dict(path=str(src),owner="")
+        with patch.object(browser,"RELEASE_BYTES",len(raw)),patch.object(browser,"RELEASE_SHA",digest(raw)),\
+             patch.object(browser,"BUNDLE_LIMIT",64),patch.object(media_v2,"FRAGMENT_BYTES",64),\
+             patch.object(media_v2,"base",installed),patch.object(media_v2,"check_room"),patch("full_recovery.space"):
+            (src/browser.RELEASE).write_bytes(b"!"*len(raw))
+            with self.assertRaises(Fault) as mismatch:
+                media_v2.inspect_media(self.app,self.key,params)
+            self.assertEqual(mismatch.exception.code,"hash_mismatch")
+            (src/browser.RELEASE).unlink()
+            def browser_bundle(count,broken=False):
+                pieces=[archive[i:i+64] for i in range(0,len(archive),64)]
+                with zipfile.ZipFile(src/"dataverse_files.zip","w") as z:
+                    z.writestr(browser.RELEASE,raw)
+                    for idx,chunk in enumerate(pieces[:count]):
+                        if idx==0 and broken:
+                            chunk=b"!"*len(chunk)
+                        z.writestr(f"{name}.part-{idx+1:04d}-of-{len(pieces):04d}.bin",chunk)
+            browser_bundle(1)
+            info=media_v2.inspect_media(self.app,self.key,params)
+            self.assertTrue(info["standalone"] and info["missing"])
+            self.assertEqual(info["batches"],[])
+            browser_bundle(80,True)
+            import public_base_media as reader
+            plan=media_v2.prepare(self.app,self.key,params)
+            with tempfile.TemporaryDirectory(dir=self.folder) as td,self.assertRaises(ValueError):
+                with reader.archive_path(plan[5][name],plan[4]["objects"][name],Path(td),lambda:None):
+                    self.fail("corrupt archive was accepted")
+            browser_bundle(80)
+            self.assertEqual(media_v2.inspect_media(self.app,self.key,params)["ready"],1)
+            self.job("base_media",**params)
+            self.assertEqual(media_v2.inspect_media(self.app,self.key,dict(path="",owner=""))["restored"],1)
+            self.assertTrue((src/"dataverse_files.zip").exists())
+
+    def test_history_is_not_silently_truncated(self):
+        store=self.app.store
+        with store.connection(write=True) as con:
+            for n in range(263):
+                store._activate(con,self.key,dict(component="names",revision=f"{n:064x}",
+                    receipt=dict(label=f"Revision {n:03}",count=1)),"fixture")
+        page=store.version_page(self.key)
+        self.assertEqual(page["total"],263)
+        all_ids=[r["revision"] for n in range(0,263,25) for r in store.version_page(self.key,n)["items"]]
+        self.assertEqual(len(set(all_ids)),263)
+        self.assertTrue(page["items"][0]["active"])
+        hit=self.app.state(history=dict(component="names",term="revision 000"))["history"]
+        self.assertEqual(hit["items"][0]["revision"],"0"*64)
+        self.assertEqual(store.version_page(self.key,term="0"*64)["total"],1)
+        self.assertEqual(store.version_page(self.key,component="base")["total"],0)
+        self.assertEqual(store.version_page(self.key,999)["offset"],250)
+        with self.assertRaises(Fault):
+            store.version_page(self.key,component="unknown")
+        with self.assertRaises(Fault):
+            self.app.state(history={"limit":99999})
+
     def test_base_media(self):
         import media_v2,public_current_base as browser
         source=self.folder/"input"

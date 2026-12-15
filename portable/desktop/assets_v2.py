@@ -105,6 +105,15 @@ def base(ctx):
         rows={row[1]:(row[4],row[5]) for row in records if "base" in row[3]}
         if len(rows)!=400 or rows.get(main)!=(BASE_SIZE,BASE_SHA):
             raise Fault("source_invalid")
+    else:
+        import public_current_base as current
+        public=member(ctx.private/"catalog",current.RELEASE)
+        if public.is_file():
+            verify(ctx,public,current.RELEASE_SHA,current.RELEASE_BYTES)
+            records=json.loads(public.read_bytes())
+            rows={r["path"]:(r["bytes"],r["sha256"]) for r in records["files"]}
+            if len(rows)!=399 or rows.get(main)!=(BASE_SIZE,BASE_SHA):
+                raise Fault("source_invalid","基础分发版清单与主库不匹配。")
     best=None
     for d in candidates:
         try:
@@ -147,9 +156,12 @@ def base(ctx):
         raise Fault("bad_index","基础物种表未找到目标物种。")
     note=("基础库 400 项已核对" if len(files)==400 else
           f"可查物种，基础库已核对 {len(files)}/400 项"+("，缺少配套清单" if len(rows)==1 else ""))
+    expected=399 if len(rows)==399 else 400
+    if expected==399:
+        note=f"基础分发版已核对 {len(files)}/399 项 · 授权别名另计"
     if wrong:
         note+=f"，{wrong} 项摘要不符"
-    return generation(ctx,"base",files,label=note,count=len(files),required=400,
+    return generation(ctx,"base",files,label=note,count=len(files),required=expected,
                       database=relative(root,d/main),example=False)
 
 

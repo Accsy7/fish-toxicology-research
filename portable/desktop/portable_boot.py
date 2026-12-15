@@ -131,7 +131,7 @@ def api(s,action,data,cancel=lambda:None):
     store=app.store
     key=data.get("library")
     if action=="state":
-        return app.state(data.get("offset",0))
+        return app.state(data.get("offset",0),data.get("history"))
     if action=="release-notes":
         from media_v2 import read_notes
         return read_notes(data.get("path"))

@@ -446,3 +446,55 @@ dialog.global-search[open]{display:flex;flex-direction:column}
 .notes-bar label:last-child{flex:1;min-width:min(100%,220px)}
 .notes-nav{justify-content:space-between;margin:14px 0;color:var(--quiet);font-size:13px}
 .notes-nav button{min-height:26px;padding-block:0}
+/* Library entrances, controls and metadata use the same type scale as the reader. */
+#switch span{max-width:clamp(72px,14vw,216px);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.welcome-paths{padding:9px 0 3px;justify-content:center;gap:24px}
+.welcome-paths .data-alternate-format>button.link{font-size:19px;font-weight:600;gap:13px;min-height:40px;text-align:left}
+.welcome-paths .data-alternate-format>button .i{width:21px;height:21px}
+.welcome-paths .data-alternate-format p{padding-left:34px;font-size:14px;margin-top:5px}
+.welcome-foot{display:flex;gap:4px 22px;flex-wrap:wrap;border-top:1px solid var(--border);padding-top:14px}
+.welcome-foot button{font-size:13px}
+.welcome .description,.space-line,.data-library-meta button{font-size:14px}
+.welcome .description{margin-bottom:24px}
+.welcome .data-primary-format{min-height:294px;justify-content:center}
+.welcome .install-actions{margin-top:6px}
+.extra summary{cursor:pointer;color:var(--accent);font-size:13px}
+.extra[open]>:not(summary){margin-top:12px}
+#issue>button{margin-top:8px}
+.checks li{grid-template-columns:minmax(126px,18%) minmax(0,1fr) auto;align-items:center;gap:5px 22px}
+.checks li>button.link{justify-self:start;font-size:13px}
+.versions-tools{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:0 0 20px}
+.versions-tools select{width:auto;max-width:100%}
+.versions-tools input{width:clamp(180px,25vw,320px);min-width:0;max-width:100%}
+.versions-tools .subtle{margin-left:auto}
+.space-line,#collect-budget{font-variant-numeric:tabular-nums}
+.space-line small{margin-left:12px}
+.d-foot button.primary:disabled{background:var(--tint);border-color:var(--border);color:#586e7c}
+#modal .d-foot{background:#fff}
+@media(max-width:760px){
+  .checks li{grid-template-columns:minmax(0,1fr) auto}
+  .checks li span{grid-row:2;grid-column:1/-1}
+  .checks li>button.link{grid-area:1/2}
+  .welcome .data-primary-format{min-height:0}
+  .welcome-paths{gap:16px;padding-top:0}
+  .welcome-paths .data-alternate-format>button.link{font-size:17px}
+  .welcome-paths .data-alternate-format p{font-size:13px}
+}
+@media(max-width:550px){
+  .support-downloads li{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px;padding:14px 0}
+  .support-downloads li .format{display:none}
+  .support-downloads li .copy{min-width:0;grid-column:1/-1}
+  .support-downloads li .file-hint{display:block;grid-column:1;overflow-wrap:anywhere}
+  .support-downloads li button.link{grid-column:2;font-size:13px;min-height:32px}
+  .support-downloads li .copy p{font-size:12px}
+  .versions-tools{display:grid;grid-template-columns:minmax(0,1fr) auto}
+  .versions-tools select{grid-column:1/-1;width:100%}
+  .versions-tools input{width:100%}
+  .versions-tools .subtle{margin-left:0}
+  #switch span{max-width:24vw}
+  #modal .d-foot button{min-height:35px}
+  .task-footer .actions{flex-wrap:wrap}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{scroll-behavior:auto!important;transition-duration:0s!important}
+}
