@@ -1,3 +1,4 @@
+import {labels as supportLabels,recordSummary,exposureText,review} from "./evidence.mjs";
 import React,{useEffect,useRef,useState,useMemo} from 'react';
 import {CatalogRenderer} from './renderer.js';
 import {SearchPicker} from './SearchPicker.jsx';
@@ -21,14 +22,14 @@ const assets={"chevron-right":asset_chevron_right,"download":asset_download,"max
 const palette={identity:'#6b91b0',chemical:'#3c8e9b',observation:'#3c8e9b',gene:'#9386ad',protein:'#9386ad',pathway:'#9386ad',species:'#599780',taxa:'#599780',endpoint:'#b48e60',assay:'#b48e60',activity:'#b48e60',source:'#577f8e'};
 const number=n=>Number(n||0).toLocaleString('en-US');
 const Icon=({name})=><img className="icon" src={assets[name]} alt=""/>;
-const fieldNames={chemical_id:"物质编号",entity_key:"对象标识",node_id:"节点编号",degree:"关联数",label:"名称",kind:"索引类型",source_identifier:'来源标识',source_degree:'观测关系数',record_id:'来源记录',provider:'提供方',domain:'资料领域',property_name:'指标',value:'结果数值',value_text:'原始结果',unit:'单位',temperature_c:'温度（°C）',species:'来源物种',support_type:'支持类型',source_url:'来源网址',asset_path:'来源文件',source_file:'来源文件',source_row:'来源行号',reference:'引用',exposure_conditions:'实验条件',gene_id:'基因编号',protein_id:'蛋白编号',pathway_id:'通路编号',taxon_id:'库内物种编号',ncbi_taxid:'NCBI TaxID',scientific_name:'科学名称',name:'名称',description:'来源描述',gene_label:'基因标签',sequence_length:'序列长度',raw_id:'原始编号',source_version:'来源版本',cid:'PubChem CID',title:'名称',identity_basis:'身份依据',source_id:'来源编号'};
-const values={experimental:'实验结果',pending_verification:'尚待核对',inferred_annotation:'推定注释',model_prediction:'模型预测',toxicity:'毒性',properties:'理化性质',environment:'环境与体内过程',bioactivity:'生物作用'};
+const fieldNames={chemical_id:"物质编号",entity_key:"对象标识",node_id:"节点编号",degree:"关联数",label:"名称",kind:"索引类型",source_identifier:'来源标识',source_degree:'观测关系数',record_id:'来源记录',provider:'提供方',domain:'资料领域',property_name:'指标',value:'结果数值',value_text:'原始结果',unit:'单位',temperature_c:'温度（°C）',species:'来源物种',support_type:'资料类型',review_status:'复核状态',source_url:'来源网址',asset_path:'来源文件',source_file:'来源文件',source_row:'来源行号',reference:'引用',exposure_conditions:'实验条件',gene_id:'基因编号',protein_id:'蛋白编号',pathway_id:'通路编号',taxon_id:'库内物种编号',ncbi_taxid:'NCBI TaxID',scientific_name:'科学名称',name:'名称',description:'来源描述',gene_label:'基因标签',sequence_length:'序列长度',raw_id:'原始编号',source_version:'来源版本',cid:'PubChem CID',title:'名称',identity_basis:'身份依据',source_id:'来源编号'};
+const values={...supportLabels,toxicity:'毒性',properties:'理化性质',environment:'环境与体内过程',bioactivity:'生物作用'};
 const prefersReducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 // The drawer omits fields repeating the heading or object id, shows each label and value once,
 // and shortens local paths and long text; "查看来源记录" (all) keeps every field verbatim.
 const pathFields=new Set(['asset_path','source_file']);
 const fieldText=v=>Object.hasOwn(values,v)?values[v]:(typeof v==='object'?JSON.stringify(v):String(v));
-function RecordFields({node,all=false}){const seen=new Set(),list=Object.entries(node?.detail||{}).filter(([k,v])=>{if(all)return true;if(v===null||v===''||v===undefined)return false;if(!fieldNames[k]||String(v)===node.key||String(v)===node.label)return false;const id=fieldNames[k]+'|'+fieldText(v);if(seen.has(id))return false;seen.add(id);return true;}).slice(0,all?undefined:14);return <dl className={all?'record-fields':'record-fields compact'}>{list.map(([k,v])=>{const text=all?(v==null?"—":v===""?"（空字符串）":typeof v==="object"?JSON.stringify(v):String(v)):fieldText(v),short=!all&&pathFields.has(k)?text.split(/[\\/]/).pop():text;return <React.Fragment key={k}><dt>{Object.hasOwn(fieldNames,k)?<>{fieldNames[k]}{all&&<small>{k}</small>}</>:k}</dt><dd title={!all&&(short!==text||text.length>60)&&text.length<=600?text:undefined}>{k==='source_url'&&/^https?:\/\//.test(v)?<a href={v} target="_blank" rel="noreferrer">{all?text:"查看原始来源"}</a>:short}</dd></React.Fragment>;})}</dl>;}
+function RecordFields({node,all=false}){const seen=new Set(),list=Object.entries(node?.detail||{}).filter(([k,v])=>{if(all)return true;if(v===null||v===''||v===undefined)return false;if(!fieldNames[k]||String(v)===node.key||String(v)===node.label)return false;const id=fieldNames[k]+'|'+fieldText(v);if(seen.has(id))return false;seen.add(id);return true;}).slice(0,all?undefined:14);return <dl className={all?'record-fields':'record-fields compact'}>{list.map(([k,v])=>{const text=all?(v==null?"—":v===""?"（空字符串）":typeof v==="object"?JSON.stringify(v):String(v)):k==="exposure_conditions"?exposureText(node.detail)||"见来源字段":k==="review_status"?review(node.detail):fieldText(v),short=!all&&pathFields.has(k)?text.split(/[\\/]/).pop():text;return <React.Fragment key={k}><dt>{Object.hasOwn(fieldNames,k)?<>{fieldNames[k]}{all&&<small>{k}</small>}</>:k}</dt><dd title={!all&&(short!==text||text.length>60)&&text.length<=600?text:undefined}>{k==='source_url'&&/^https?:\/\//.test(v)?<a href={v} target="_blank" rel="noreferrer">{all?text:"查看原始来源"}</a>:short}</dd></React.Fragment>;})}</dl>;}
 function SourceRecord({source,transport}){
  const [result,set]=useState(null),[attempt,retry]=useState(0);
  useEffect(()=>{
@@ -40,10 +41,16 @@ function SourceRecord({source,transport}){
   return ()=>controller.abort()
  },[source.id,transport,attempt]);
  if(!result)return <p className="subtle" role="status">正在核对来源编号…</p>;
+ const record=result.fields||source.detail||{};
+ const observation=source.kind==="observation";
  return <div data-source-scope={result.scope||"error"}>
    {result.error?<p className="subtle" role="alert">{result.error} <button onClick={()=>retry(n=>n+1)}>重试</button></p>:
-     <p className="subtle">{result.fields?(result.scope==="index"?"关系索引":"来源表")+" · "+result.source+" / "+result.table:"仅显示已加载字段，当前版本中未定位到唯一来源行。"}</p>}
-   <RecordFields node={result.fields?{...source,detail:result.fields}:source} all/>
+     <p className="subtle">{result.fields?(result.scope==="index"?"关系索引":"来源表")+" · "+result.source+" / "+result.table+" · "+result.revision.slice(0,8):"仅显示已加载字段，当前版本中未定位到唯一来源行。"}</p>}
+   {observation?<><dl className="record-fields readable-fields">{recordSummary(record,result.citation).map(([key,text])=>
+      <React.Fragment key={key}><dt>{key}</dt><dd>{text}</dd></React.Fragment>)}</dl>
+    <details className="raw-source"><summary>{result.fields?"查看原始字段":"查看已加载字段"}</summary>
+     <RecordFields node={{...source,detail:record}} all/>
+    </details></>:<RecordFields node={result.fields?{...source,detail:result.fields}:source} all/>}
    <p className="subtle">目录归属和成员注释不自动构成生物学因果关系。</p>
  </div>
 }
@@ -113,13 +120,37 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
   }catch(e){if(e.name!=='AbortError'&&alive.current)setError(e.message);}
   finally{handlers.current.expanding=false;if(alive.current)setExpandingId('');end(job);}
  }
- async function doSearch(e,append=false){e?.preventDefault();if(!append)setTab('explore');const searchVersion=++requestSeq.current;setSearching(true);setError('');try{let value;const offset=append?results?.matches.length||0:0;if(kind==='all'||!moduleMap[kind]?.available||['画布检索','按测定定位'].includes(moduleMap[kind]?.status)){const query=q.trim().toLowerCase();const matches=graph.current.nodes.filter(n=>(kind==='all'||n.kind===kind)&&`${n.label} ${n.key} ${n.id}`.toLowerCase().includes(query));value={matches:matches.slice(offset,offset+40),hasMore:matches.length>offset+40,scope:'当前已加载来源切片'};}else{value=await request("search",{kind,q,offset});}if(searchVersion!==requestSeq.current)return;setResults(append?{...value,matches:[...results.matches,...value.matches]}:value);}catch(e){if(alive.current&&e.name!=='AbortError'&&searchVersion===requestSeq.current)setError(e.message);}finally{if(alive.current&&searchVersion===requestSeq.current)setSearching(false);}}
- function moduleSelect(module){cancelPendingFocus();requestSeq.current++;setSearching(false);setResults(null);setKind(module.id);setQ('');renderer.current.select([],{restoreCamera:false});setSelected(null);setMulti(0);renderer.current.focusKind(module.id);}
+ async function doSearch(e,append=false,filter=kind,term=q){
+  e?.preventDefault();
+  if(!append)setTab('explore');
+  const searchVersion=++requestSeq.current;
+  setSearching(true);setError('');
+  try{
+   let value;const offset=append?results?.matches.length||0:0;
+   if(filter==='all'||!moduleMap[filter]?.available||['画布检索','按测定定位'].includes(moduleMap[filter]?.status)){
+     const query=term.trim().toLowerCase();
+     const matches=graph.current.nodes.filter(n=>(filter==='all'||n.kind===filter)&&[n.label,n.key,n.id].join(' ').toLowerCase().includes(query));
+     value={matches:matches.slice(offset,offset+40),hasMore:matches.length>offset+40,scope:'当前已加载来源切片'};
+   }else value=await request("search",{kind:filter,q:term,offset});
+   if(searchVersion!==requestSeq.current)return;
+   setResults(append?{...value,matches:[...results.matches,...value.matches]}:value);
+   if(!append){const panel=canvas.current?.closest('.catalog-network-root')?.querySelector('.drawer-body');if(panel)panel.scrollTop=0}
+  }catch(e){
+    if(alive.current&&e.name!=='AbortError'&&searchVersion===requestSeq.current)setError(e.message);
+  }finally{if(alive.current&&searchVersion===requestSeq.current)setSearching(false)}
+ }
+ function moduleSelect(module){
+   cancelPendingFocus();requestSeq.current++;setSearching(false);setResults(null);setKind(module.id);setQ('');
+   renderer.current.select([],{restoreCamera:false});setSelected(null);setMulti(0);
+   if(localCounts[module.id])renderer.current.focusKind(module.id);
+   else if(module.available&&['目录检索','按编号检索'].includes(module.status))doSearch(null,false,module.id,'');
+   else setTab('coverage')
+ }
  function fitView(){const r=renderer.current;r.noteUserCamera();r.fit();}
  function reset(){requestSeq.current++;setSearching(false);cancelPendingFocus();setKind('all');setQ('');setResults(null);setSelected(null);setMulti(0);renderer.current.select([],{restoreCamera:false});fitView();}
  function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  function saveLayout(){const r=renderer.current,data={format:'catalog-layout-v1',catalog:meta.catalogVersion,positions:r.nodes.map((n,i)=>[n.id,r.positions[2*i],r.positions[2*i+1],Boolean(n.pinned)]),camera:r.camera};download(new Blob([JSON.stringify(data)],{type:'application/json'}),'关系画布布局.json');notify('布局已导出，来源数据未改变。');}
- async function importLayout(e){const file=e.target.files[0];if(!file)return;try{if(!meta||file.size>16*1024**2)throw Error("请先载入画布并选择小于 16 MiB 的布局文件。");const x=JSON.parse(await file.text());if(x.format!=='catalog-layout-v1'||x.catalog!==meta.catalogVersion||!Array.isArray(x.positions))throw Error('布局文件与当前资料版本不匹配');const r=renderer.current;if(!alive.current)return;
+ async function importLayout(e){const file=e.target.files[0];if(!file)return;try{if(!meta||file.size>16*1024**2)throw Error("请先载入画布并选择小于 16 MiB 的布局文件。");setError("");const x=JSON.parse(await file.text());if(x.format!=='catalog-layout-v1'||x.catalog!==meta.catalogVersion||!Array.isArray(x.positions))throw Error('布局文件与当前资料版本不匹配');const r=renderer.current;if(!alive.current)return;
    const seen=new Set();
    for(const row of x.positions){
     if(!Array.isArray(row)||row.length!==4||typeof row[0]!=='string'||seen.has(row[0])||typeof row[3]!=='boolean'||
@@ -190,7 +221,7 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
  useEffect(()=>{if(!source)return;const previous=document.activeElement,dialog=modal.current;dialog.querySelector('button')?.focus();const key=e=>{if(e.key==='Escape'){e.preventDefault();setSource(null);}if(e.key==='Tab'){const items=[...dialog.querySelectorAll('button,a[href],input,select,[tabindex="0"]')],first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};dialog.addEventListener('keydown',key);return()=>{dialog.removeEventListener('keydown',key);previous?.focus();};},[source]);
  const modules=meta?.modules||[],moduleMap=Object.fromEntries(modules.map(m=>[m.id,m]));const selectedModule=selected&&moduleMap[selected.kind];
  const localCounts=useMemo(()=>{const counts={};for(const n of graph.current.nodes)counts[n.kind]=(counts[n.kind]||0)+1;return counts;},[version]);const nodeMap=useMemo(()=>new Map(graph.current.nodes.map(n=>[n.id,n])),[version]);
- useEffect(()=>{if(meta)onRows?.(modules.map(m=>({'资料模块':m.label,'当前加载对象':localCounts[m.id]||0})));},[meta,version,onRows]);
+ useEffect(()=>{if(meta)onRows?.(modules.map(m=>({'资料模块':m.label,'当前加载对象':localCounts[m.id]||0,'目录':m.count,'状态':m.status})));},[meta,version,onRows]);
  // Scanned only when the selection or loaded graph changes, not on every canvas stats update.
  const selectedId=selected?.id;
  const [linkCount,setLinkCount]=useState(30);
@@ -221,11 +252,20 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
      {tab==='explore'&&<>
       {results&&<section className="search-results"><div className="section-title"><h3>检索结果</h3><button onClick={()=>setResults(null)}>关闭</button></div><p className="subtle">{results.scope} · 已返回 {number(results.matches.length)} 项</p>{results.matches.length?results.matches.map(n=><button className="result" key={n.id} onClick={()=>choose(n)}><i style={{background:moduleMap[n.kind]?.color}}/><span><strong>{n.label}</strong><small>{moduleMap[n.kind]?.label} · {n.key}</small></span></button>):<p className="empty">没有匹配对象。可尝试精确来源编号或切换资料类别。</p>}{results.hasMore&&<button className="more" disabled={searching} onClick={e=>doSearch(e,true)}>继续读取</button>}</section>}
       {context?.available&&<div className="current-query-entry"><span>{context.summary||'Search 当前筛选范围'}</span><button onClick={onCurrentScope}>查看当前筛选关系</button></div>}
-      {selected?<section className="object-panel"><div className="section-title"><span className="object-type" style={{color:selectedModule?.color}}>{selectedModule?.label}</span><button onClick={clearSelection}>清除</button></div><h3 className="object-name">{selected.label}</h3><div className="object-id">{selected.key}</div><div className="object-actions"><button className="primary" disabled={Boolean(expandingId)||(Boolean(expansion)&&!expansion.more&&!drawn)} onClick={()=>expand(selected)}>{!expansion?'展开关系':expansion.more?'继续展开':'聚焦关系'}</button><button disabled={!drawn} onClick={togglePin}>{pinned?'解除固定':'固定位置'}</button><button onClick={()=>setSource(nodeMap.get(selected.id)||selected)}>查看来源记录</button></div>{expansion?.scopeNotice&&<p className="subtle">{expansion.scopeNotice}</p>}<div className="section-title"><h3>直接关系</h3><span>{number(links.length)} 条已加载</span></div><div className="relations">{links.slice(0,linkCount).map(({node,edge})=><button className="relation" key={node.id+edge.relation} title={node.label} onClick={()=>choose(node)}><small>{edge.label} · {moduleMap[node.kind]?.label}{node.kind==="observation"&&node.label!==node.key?" · "+node.key:""}</small><strong>{node.label}</strong></button>)}{links.length>linkCount&&<button className="relation" onClick={()=>setLinkCount(n=>n+30)}>继续查看直接关系 · 还剩 {number(links.length-linkCount)} 条</button>}{!links.length&&<p className="empty">点击“展开关系”读取这个对象的来源邻域。</p>}</div><RecordFields node={selected}/></section>:<section className="explore-intro"><div className="section-title"><h3>{multi>1?`已框选 ${multi} 个对象`:'从一个对象开始'}</h3>{multi>1&&<button onClick={clearSelection}>清除</button>}</div><p>点选画布中的节点，或搜索一个来源编号，逐层查看它连接的资料。</p><div className="examples">{meta?.examples.map(e=><button key={e.id} onClick={()=>{const n=nodeMap.get(e.id);if(n)choose(n);}}>{e.label}<Icon name="chevron-right"/></button>)}</div><details open={coverage} onToggle={e=>setCoverage(e.currentTarget.open)}><summary>资料模块 <span>12</span></summary><div className="module-compact">{modules.map(m=><button key={m.id} onClick={()=>moduleSelect(m)} title={m.note}><i style={{background:m.color}}/><span>{m.label}</span><small>{number(localCounts[m.id])}</small></button>)}</div></details><p className="subtle">右侧数量为当前画布对象数。目录范围与接入说明见“资料范围”。</p></section>}
+      {selected?<section className="object-panel"><div className="section-title"><span className="object-type" style={{color:selectedModule?.color}}>{selectedModule?.label}</span><button onClick={clearSelection}>清除</button></div><h3 className="object-name">{selected.label}</h3><div className="object-id">{selected.key}</div><div className="object-actions"><button className="primary" disabled={Boolean(expandingId)||(Boolean(expansion)&&!expansion.more&&!drawn)} onClick={()=>expand(selected)}>{!expansion?'展开关系':expansion.more?'继续展开':'聚焦关系'}</button><button disabled={!drawn} onClick={togglePin}>{pinned?'解除固定':'固定位置'}</button><button onClick={()=>setSource(nodeMap.get(selected.id)||selected)}>查看来源记录</button></div>{expansion?.scopeNotice&&<p className="subtle">{expansion.scopeNotice}</p>}<div className="section-title"><h3>直接关系</h3><span>{number(links.length)} 条已加载</span></div><div className="relations">{links.slice(0,linkCount).map(({node,edge})=><button className="relation" key={node.id+edge.relation} title={node.label} onClick={()=>choose(node)}><small>{edge.label} · {moduleMap[node.kind]?.label}{node.kind==="observation"&&node.label!==node.key?" · "+node.key:""}</small><strong>{node.label}</strong></button>)}{links.length>linkCount&&<button className="relation" onClick={()=>setLinkCount(n=>n+30)}>继续查看直接关系 · 还剩 {number(links.length-linkCount)} 条</button>}{!links.length&&<p className="empty">点击“展开关系”读取这个对象的来源邻域。</p>}</div><RecordFields node={selected}/></section>:<section className="explore-intro"><div className="section-title"><h3>{multi>1?`已框选 ${multi} 个对象`:'从一个对象开始'}</h3>{multi>1&&<button onClick={clearSelection}>清除</button>}</div><p>点选画布中的节点，或搜索一个来源编号，逐层查看它连接的资料。</p><div className="examples">{meta?.examples.map(e=><button key={e.id} onClick={()=>{const n=nodeMap.get(e.id);if(n)choose(n);}}>{e.label}<Icon name="chevron-right"/></button>)}</div><details open={coverage} onToggle={e=>setCoverage(e.currentTarget.open)}><summary>资料模块 <span>图上 / 目录</span></summary>
+        <div className="module-compact">{modules.map(m=>{
+          const count=localCounts[m.id]||0,lookup=!count&&['目录检索','按编号检索'].includes(m.status);
+          const directory=m.count??(m.status==="未接入"?"未接入":m.status==="画布检索"?"仅画布":m.status==="按测定定位"?"按测定":"未计数");
+          return <button key={m.id} data-module={m.id} onClick={()=>moduleSelect(m)} title={m.note}
+            aria-label={m.label+"，图上 "+number(count)+" 个对象，目录 "+directory+(m.count!=null?" "+m.unit:"")+(lookup?"，查目录":"")}>
+             <i style={{background:m.color}}/><span>{m.label}</span>
+             <small>{number(count)} / {directory}{lookup&&<em>查目录</em>}</small></button>
+        })}</div></details>
+        <p className="subtle">图上为已加载对象，目录为来源条目。各模块分别计数。</p></section>}
      </>}
      {tab==='coverage'&&<section className="coverage-panel"><h3>全库目录，分层读取</h3><button className="more" onClick={onObservations} disabled={!context.atlas}>打开完整观测关系图</button>
         {!context.atlas&&<p>还需接入完整观测索引。</p>}<button className="more" onClick={onTables}>按表查看关系</button>
-        <p>首屏为已接入来源的分层切片。点击类别可定位画布区域并切换检索范围。</p>{modules.map(m=><button className="module-card" key={m.id} onClick={()=>{moduleSelect(m);setTab('explore');}}><div><i style={{background:m.color}}/><strong>{m.label}</strong><span>{m.status}</span></div><b>{m.count??(m.available?'按记录定位':'—')} <small>{m.count!=null?m.unit:''}</small></b><p>{m.note}</p></button>)}<p className="subtle">仅在有对应目录时跨页检索。画布检索只包含已加载的对象。各模块计数不能相加为去重对象数。</p></section>}
+        <p>首屏为已接入来源的分层切片。点击类别可定位画布区域并切换检索范围。</p>{modules.map(m=><button className="module-card" key={m.id} onClick={()=>{setTab('explore');moduleSelect(m);}}><div><i style={{background:m.color}}/><strong>{m.label}</strong><span>{m.status}</span></div><b>图上 {number(localCounts[m.id])} <small>个对象</small>　目录 {m.count??(m.available?'未计数':'未接入')} <small>{m.count!=null?m.unit:''}</small></b><p>{m.note}</p></button>)}<p className="subtle">仅在有对应目录时跨页检索。画布检索只包含已加载的对象。各模块计数不能相加为去重对象数。</p></section>}
      {tab==='appearance'&&<section className="appearance"><h3>显示与操作</h3><label className="switch"><span>平滑镜头</span><input type="checkbox" checked={smooth} onChange={e=>changeSmooth(e.target.checked)}/></label><p className="subtle">定位对象和展开关系时平滑移动；关闭后直接切换视图。</p><label className="switch"><span>节点动效</span><input type="checkbox" checked={motion} onChange={e=>changeMotion(e.target.checked)}/></label><label className="switch"><span>显示标签</span><input type="checkbox" checked={labels} onChange={e=>setLabels(e.target.checked)}/></label><label className="range">连线清晰度<input aria-label="连线清晰度" type="range" min=".005" max=".12" step=".005" value={opacity} onChange={e=>setOpacity(e.target.value)}/></label><label className="range">节点大小<input aria-label="节点大小" type="range" min=".7" max="2" step=".1" value={scale} onChange={e=>setScale(e.target.value)}/></label><details><summary>保存与恢复布局</summary><p className="subtle">保存拖动后的节点位置与镜头；来源数据保持独立。</p><div className="object-actions"><button onClick={saveLayout} disabled={!stats.nodes}>导出布局</button><label className="file-button">导入布局<input type="file" accept="application/json" onChange={importLayout}/></label></div></details><details><summary>本机性能记录</summary><dl className="record-fields"><dt>当前对象</dt><dd>{number(stats.nodes)}</dd><dt>当前关系</dt><dd>{number(stats.edges)}</dd><dt>绘制提交 P95</dt><dd>{stats.drawP95?.toFixed(1)} ms</dd><dt>活跃帧间隔 P95</dt><dd>{stats.frameP95?.toFixed(1)} ms</dd><dt>顶点缓冲</dt><dd>{stats.bufferMB?.toFixed(1)} MB</dd></dl><p className="subtle">当前浏览器测量；提交耗时不等于 GPU 完成时间，缓冲大小不等于整体内存。</p></details></section>}
     </div>
    </aside>}

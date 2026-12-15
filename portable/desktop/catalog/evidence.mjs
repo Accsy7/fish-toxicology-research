@@ -66,3 +66,34 @@ export function evidenceCounts(rows){
   }
   return [...counts].map(([label,n])=>label+" "+n).join(" · ")
 }
+export function recordSummary(row,citation={}){
+  if(!row)return [];
+  const columns=[
+    ["物质",join(first(row.chemical_name,row.preferred_name),row.chemical_id)],
+    ["物种",exposure(row).species],["指标",first(row.property_name,row.endpoint)],
+    ["原始值",[row.qualifier,first(row.value,row.value_text,row.result,row.activity_value),row.unit].filter(present).join(" ")],
+    ["条件",exposureText(row)],["资料类型",support(row)],["复核状态",review(row)],
+    ["出处",first(row.source_title,citation.title,citation.name,row.reference,row.citation)],
+    ["来源编号",row.source_id],["来源行号",row.source_row],["DOI",first(row.doi,citation.doi)]
+  ];
+  return columns.filter(([,v])=>present(v)).map(([key,v])=>[key,display(v)])
+}
+const facetNames={chemical:"物质",class:"类别",species:"物种",support:"资料类型",stage:"发育阶段",domains:"领域",assertion:"判断范围",endpoint:"指标"};
+const fieldNames={record_id:"记录编号",value:"原始值",chemical_id:"物质编号",name:"名称",species:"物种",source_id:"来源编号",scientific_name:"学名",property_name:"指标",support_type:"资料类型",taxon_id:"物种编号"};
+const operators={eq:"=",ne:"≠",lt:"<",le:"≤",lte:"≤",gt:">",ge:"≥",gte:"≥",contains:"包含",prefix:"开头为",empty:"为空",not_empty:"非空"};
+const domains={toxicity:"毒性",properties:"理化性质",environment:"环境与体内过程",bioactivity:"生物作用"};
+export function describeQuery(q){
+  const tokens=[];
+  if(q.term?.trim())tokens.push("关键词 “"+q.term.trim()+"”");
+  if(q.focus?.value!=null)tokens.push("对象 "+q.focus.value);
+  for(const [k,v] of Object.entries(q.facets||{})){
+    const values=(Array.isArray(v)?v:[v]).map(x=>k==="support"?x==="all"?"全部非预测资料":labels[x]||x:
+      k==="domains"&&Object.hasOwn(domains,x)?domains[x]:x);
+    tokens.push((facetNames[k]||k)+" "+values.join("、"))
+  }
+  for(const f of q.filters||[]){
+    tokens.push([fieldNames[f.field]||f.field,operators[f.op]||f.op||"=",f.value].filter(present).join(" "))
+  }
+  if(q.sort)tokens.push((fieldNames[q.sort]||q.sort)+(q.desc?" 降序":" 升序"));
+  return tokens.join(" · ")
+}

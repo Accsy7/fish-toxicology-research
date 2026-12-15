@@ -215,3 +215,30 @@
 @media(max-width:600px) and (min-height:745px){
  .workspace .catalog-network-root .drawer{top:174px}
 }
+.workspace .catalog-network-root{font-family:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",Arial,sans-serif}
+.workspace .catalog-network-root .module-compact{gap:2px 8px;margin-top:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.workspace .catalog-network-root .module-compact button{display:grid;grid-template-columns:7px minmax(0,1fr);gap:0 6px;line-height:1.5;align-items:center;padding:5px 0;font-size:12px;border-radius:6px}
+.workspace .catalog-network-root .module-compact span{white-space:normal;overflow-wrap:anywhere}
+.workspace .catalog-network-root .module-compact button small{grid-column:2;display:block;line-height:1.5;color:#526d7e;font-size:12px;font-variant-numeric:tabular-nums;margin:0;white-space:normal;overflow-wrap:anywhere}
+.workspace .catalog-network-root .module-compact em{font-style:normal;color:#086e85;margin-left:8px;white-space:nowrap}
+.workspace .catalog-network-root .module-card b{display:block;white-space:normal;font-size:13px;font-variant-numeric:tabular-nums;line-height:1.6}
+.workspace .catalog-network-root .current-query-entry span{overflow-wrap:anywhere}
+.workspace .catalog-network-root .source-modal .readable-fields{margin:18px 0 20px;grid-template-columns:96px minmax(0,1fr);gap:10px}
+.workspace .catalog-network-root .raw-source{border-top:1px solid #dce7ec;padding:12px 0 2px;font-size:13px}
+.workspace .catalog-network-root .raw-source summary{cursor:pointer;color:#116c83;padding:4px 0}
+.workspace .catalog-network-root .drawer-body button:focus-visible,.workspace .catalog-network-root summary:focus-visible{outline:2px solid #15738d;outline-offset:-2px}
+@media(max-width:700px){
+ .workspace .catalog-network-root .drawer{inset:auto 10px 10px;width:auto;height:min(55%,400px);border-radius:21px;background:#f9fdffef}
+ .workspace .catalog-network-root .drawer-heading{padding:9px 15px 4px}
+ .workspace .catalog-network-root .drawer-heading h2{font-size:15px}
+ .workspace .catalog-network-root .drawer-search .catalog-category-picker{margin-top:4px}
+ .workspace .catalog-network-root .drawer .drawer-tabs{margin:5px 13px}
+ .workspace .catalog-network-root .drawer .drawer-tabs button{min-height:32px;padding:5px}
+ .workspace .catalog-network-root .drawer-body{padding-inline:14px}
+ .workspace .catalog-network-root .drawer-search:has(.is-open){overflow:visible}
+ .workspace .catalog-network-root .drawer:has(.is-open){height:min(76%,520px)}
+}
+@media(max-width:700px) and (max-height:600px){
+ .workspace .catalog-network-root .drawer{height:80%;overflow:auto}
+ .workspace .catalog-network-root .drawer .drawer-body{flex:none}
+}

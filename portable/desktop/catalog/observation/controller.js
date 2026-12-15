@@ -1,3 +1,4 @@
+import {labels as supports,exposureText,support,review} from "../evidence.mjs";
 import {NetworkRenderer} from './renderer.js';
 import './style.css';
 import {NetworkLifetime} from './lifetime.mjs';
@@ -23,7 +24,7 @@ const number = value => Number(value || 0).toLocaleString('en-US');
 const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const kinds = {chemical:'物质标识',species:'物种',endpoint:'测量指标',target:'原记录靶点',observation:'观测记录'};
 const domains = {toxicity:'毒性',properties:'理化性质',environment:'环境与体内过程',bioactivity:'生物作用'};
-const supports = {experimental:'实验结果',experimental_result:'实验结果',inferred_annotation:'推定注释',predicted:'模型预测',pending_verification:'尚待核对'};
+
 let manifest = null, renderer = null, ready = false, selected = [], lastState = {}, latestSelection = 0, searchSequence = 0, searchTimer, searchAbort, noticeTimer;
 let labelsVisible = true, started = performance.now(), fetchMs = 0, readyMs = 0, fileBytes = 0;
 const labelCache = new Map(), requestedLabels = new Set();
@@ -143,11 +144,10 @@ function recordFields(record) {
     ['物种', record.species || record.taxon_id],
     ['指标', record.property_name],
     ['结果', [record.value ?? record.value_text,record.unit].filter(v => v != null && v !== '').join(' ')],
-    ['条件', record.exposure_conditions == null || record.exposure_conditions === '' ? '未提供' : typeof record.exposure_conditions === 'object' ? JSON.stringify(record.exposure_conditions) : record.exposure_conditions],
-    ['介质', record.medium], ['方法',record.method], ['来源',record.provider], ['引用',record.reference]
+    ['条件',exposureText(record)], ['复核状态',review(record)], ['方法',record.method], ['来源',record.provider], ['引用',record.reference]
   ].filter(([,value]) => value != null && value !== '');
   const source = safeSource(record.source_url);
-  return `<span class="support-tag">${escape(supports[record.support_type] || record.support_type || '尚待核对')}</span><dl class="field-list">${fields.map(([label,value]) => `<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join('')}</dl><p class="source-note">${escape(record.record_id || '')}</p>${source ? `<p class="source-note"><a href="${escape(source)}" target="_blank" rel="noopener noreferrer">查看原始来源</a></p>` : ''}`;
+  return `<span class="support-tag">${escape(support(record))}</span><dl class="field-list">${fields.map(([label,value]) => `<dt>${escape(label)}</dt><dd>${escape(value)}</dd>`).join('')}</dl><p class="source-note">${escape(record.record_id || '')}</p>${source ? `<p class="source-note"><a href="${escape(source)}" target="_blank" rel="noopener noreferrer">查看原始来源</a></p>` : ''}`;
 }
 async function showRelations(id, sequence) {
   try {

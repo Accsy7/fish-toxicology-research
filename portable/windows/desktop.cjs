@@ -498,6 +498,13 @@ async function main(){
     console.log("CATALOG_METRICS",JSON.stringify({nodes:+graphInfo.nodes,edges:+graphInfo.edges,drawn:+graphInfo.drawnEdges,
        frame:artboard,drawer:tools,engine:graphInfo.engine,layout_ms:Math.round(+graphInfo.layoutMs)}));
     await screenshot("network",false);
+    const identityScope=graphics.locator('button[data-module="identity"]');
+    assert((await identityScope.getAttribute("aria-label")).includes("图上 0 个对象，目录 1,846"));
+    await identityScope.click();
+    await graphics.locator(".search-results .result").first().waitFor();
+    assert((await graphics.locator(".search-results").innerText()).includes("身份与结构目录"));
+    await screenshot("network-directory",false);
+    await graphics.locator(".search-results button").filter({hasText:"关闭"}).click();
     const tool=name=>graphics.getByRole("button",{name,exact:true});
     const [picture]=await Promise.all([page.waitForEvent("download"),tool("导出 PNG").click()]);
     const catalogPng=fs.readFileSync(await picture.path());
@@ -535,7 +542,12 @@ async function main(){
     await direct.first().click();
     await tool("查看来源记录").click();
     await graphics.locator('[data-source-scope="table"]').filter({hasText:"observations"}).waitFor();
+    const sourceCard=graphics.locator('[data-source-scope="table"]');
+    for(const value of ["待核对记录","尚未复核","0 mg/L","示例记录集 A"])
+      assert((await sourceCard.locator(".readable-fields").innerText()).includes(value),value);
     await screenshot("network-source",false);
+    await sourceCard.locator(".raw-source summary").click();
+    assert((await sourceCard.locator(".raw-source").innerText()).includes("pending_verification"));
     await page.keyboard.press("Escape");
     await graphics.getByRole("dialog").waitFor({state:"hidden"});
     await graphics.locator(".relations .relation").filter({hasText:"示例物质 A"}).first().click();
@@ -547,6 +559,9 @@ async function main(){
     const viewData=JSON.parse(fs.readFileSync(dataPath,"utf8"));
     assert.equal(viewData.format,"catalog-layout-v1");
     assert(viewData.positions.some(([key,x,y,pinned])=>key==="chemical:D01"&&pinned));
+    await graphics.locator("input[type=file]").setInputFiles({name:"previous-layout.json",mimeType:"application/json",
+       buffer:Buffer.from(JSON.stringify({...viewData,catalog:"another-active-version"}))});
+    await graphics.getByRole("alert").filter({hasText:"布局文件与当前资料版本不匹配"}).waitFor();
     await graphics.locator("input[type=file]").setInputFiles(dataPath);
     await graphics.locator(".notice").filter({hasText:"已恢复"}).waitFor();
     await click("goto","library");await visible("查询示例");
@@ -566,6 +581,8 @@ async function main(){
     });
     await screenshot("network-mobile",false);
     await tool("展开网络工具").click();
+    const narrowTools=await graphics.locator(".drawer").boundingBox();
+    assert(narrowTools.y>360&&narrowTools.height<420,JSON.stringify(narrowTools));
     await screenshot("network-mobile-tools",false);
     await page.setViewportSize({width:1440,height:960});
     await screenshot("network-wide",false);
@@ -604,7 +621,7 @@ async function main(){
     await screenshot("observations-focus",false);
     await page.locator("#relation-detail button[data-record-node]").first().click();
     await page.locator("#open-record").click();
-    await page.locator("dialog[open] .record-fields").getByText("EX-001",{exact:true}).waitFor();
+    await page.locator("dialog[open] .readable-fields").getByText("EX-001",{exact:true}).waitFor();
     await click("close");
     const [imageNatural]=await Promise.all([page.waitForEvent("download"),page.locator("#export-png").click()]);
     assert(fs.readFileSync(await imageNatural.path()).length>5000);
@@ -653,11 +670,18 @@ async function main(){
     const [selection]=await Promise.all([page.waitForEvent("download"),scopeCanvas.locator(".sn-exports button").first().click()]);
     const subset=JSON.parse(fs.readFileSync(await selection.path(),"utf8"));
     assert(subset.complete&&subset.selected_node_ids.length===1&&subset.record_references.length===1&&subset.edges.length>0);
+    assert(subset.provenance.example&&subset.provenance.sources[0].revision&&subset.provenance.complete);
+    assert(!("token" in subset.provenance.query));
     const [subsetCSV]=await Promise.all([page.waitForEvent("download"),scopeCanvas.locator(".sn-exports button").last().click()]);
-    assert(fs.readFileSync(await subsetCSV.path(),"utf8").includes("EX-001"));
+    const relationsText=fs.readFileSync(await subsetCSV.path(),"utf8");
+    for(const value of ["EX-001","export_sources","pending_verification","example","network_relations","export_complete"])
+      assert(relationsText.includes(value),value);
     await scopeTab("节点与连线").click();
-    await scopeCanvas.locator(".sn-detail .live-node-link").first().click();
-    await scopeCanvas.locator(".sn-detail .ws-button").first().click();
+    await scopeCanvas.locator(".sn-detail .live-node-link").filter({hasText:"EX-001"}).first().click();
+    await scopeCanvas.locator(".sn-detail .sn-facts").filter({hasText:"待核对记录"}).waitFor();
+    await scopeButton("打开资料详情").click();
+    await page.locator('dialog[open] .readable-fields').filter({hasText:"0 mg/L"}).waitFor();
+    await page.keyboard.press("Escape");
     await scopeTab("对象勾选").click();
     await scopeButton("清除勾选").click();
     await scopeTab("范围与筛选").click();
@@ -665,6 +689,8 @@ async function main(){
     await scopeButton("检索").click();
     await scopeCanvas.getByRole("status").filter({hasText:"1 条记录"}).first().waitFor();
     await readyScope();
+    const titlesOnCanvas=await scopeCanvas.locator("[data-network-metrics]").evaluate(el=>JSON.parse(el.dataset.networkMetrics).node_captions);
+    assert(titlesOnCanvas.some(s=>s.includes("EX-001"))&&titlesOnCanvas.every(s=>!s.includes("1 个成员")),JSON.stringify(titlesOnCanvas));
     await screenshot("network-scope-record",false);
     const [scopePng]=await Promise.all([page.waitForEvent("download"),scopeButton("导出 PNG").click()]);
     assert(fs.readFileSync(await scopePng.path()).length>5000);
@@ -686,8 +712,28 @@ async function main(){
     await resizeGraph(390,840,true);
     await scopeButton("展开右侧工具栏").waitFor();
     await screenshot("network-scope-mobile",false);
+    await scopeButton("展开右侧工具栏").click();
+    await scopeTab("范围与筛选").focus();
+    await page.keyboard.press("ArrowRight");
+    assert.equal(await scopeTab("对象勾选").getAttribute("aria-selected"),"true");
+    await page.keyboard.press("ArrowRight");
+    await scopeCanvas.locator(".sn-detail .live-node-link").filter({hasText:"EX-001"}).first().click();
+    await scopeCanvas.locator(".sn-legend").filter({hasText:"EX-001"}).waitFor();
+    const sheet=await scopeCanvas.locator(".sn-drawer").boundingBox();
+    const chart=await scopeCanvas.locator(".graph-workspace").boundingBox();
+    assert(sheet.height<360&&chart.height>138&&chart.y+chart.height<=sheet.y+1,JSON.stringify({sheet,chart}));
+    await screenshot("network-scope-mobile-tools",false);
+    await scopeTab("节点与连线").focus();
+    await page.keyboard.press("Escape");
+    assert(await scopeButton("展开右侧工具栏").evaluate(el=>el===el.getRootNode().activeElement));
+    assert((await scopeCanvas.locator(".sn-legend").innerText()).includes("EX-001"));
+    await page.emulateMedia({reducedMotion:"reduce"});
+    await scopeCanvas.locator('.graph-workspace[data-motion-paused=true]').waitFor();
+    await page.emulateMedia({reducedMotion:"no-preference"});
+    console.log("PASS: zero loaded versus nonempty directory, citation, stale layout rejection, singleton labels and keyboard drawer");
     await page.setViewportSize({width:1672,height:816});
     await scopeButton("展开右侧工具栏").click();
+    await scopeTab("范围与筛选").click();
     await scopeButton("Reset · 重置").click();
     await scopeCanvas.getByRole("status").filter({hasText:/3,400 条记录/}).first().waitFor();
     await page.setViewportSize({width:1440,height:960});
@@ -729,7 +775,7 @@ async function main(){
     await click("ws-graph-expand");
     await page.locator('[data-act="ws-graph-back"]').waitFor();
     await click("ws-graph-details");
-    await page.locator("dialog[open] .record-fields").waitFor();
+    await page.locator("dialog[open] .record-fields:visible").first().waitFor();
     await click("close");
     await click("ws-graph-back");
     await click("ws-graph-atlas");

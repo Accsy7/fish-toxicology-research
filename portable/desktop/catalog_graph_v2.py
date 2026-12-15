@@ -49,7 +49,7 @@ DIRECT={
     "assay":("assays","aid",("BioAssay Name","title","name")),
 }
 COLUMNS=("record_id","provider","domain","property_name","value","value_text","unit",
-         "temperature_c","species","support_type","source_url","asset_path","source_row",
+         "temperature_c","species","support_type","review_status","source_url","asset_path","source_row","doi",
          "reference","exposure_conditions","source_id","chemical_id","taxon_id","name",
          "scientific_name","common_name","ncbi_taxid","protein_id","gene_id","pathway_id",
          "symbol","gene_label","sequence_length","description","external_member_id","source_asset_id",
@@ -632,7 +632,18 @@ class CatalogGraph:
         if not record:
             return dict(fields=None,scope="node")
         value=dict(fields=record,scope="index" if indexed else "table",table=t["name"],
-                   source=PurePosixPath(t["paths"][0]).name,component=t["component"])
+                   source=PurePosixPath(t["paths"][0]).name,component=t["component"],
+                   revision=self.snap.pins[t["component"]].g["revision"])
+        directory=self.direct.get("source")
+        source_id=record.get("source_id")
+        if kind=="observation" and directory and source_id not in (None,""):
+            table,column=directory
+            if table["component"]==t["component"]:
+                refs=self.read(table,ident(column)+"=?",[str(source_id)]," LIMIT 2")
+                if len(refs)==1:
+                    value["citation"]={k:refs[0][k] for k in ("source_id","title","name","provider","doi")
+                                       if k in refs[0] and refs[0][k] not in (None,"")}
+                self.snap.ensure()
         if len(pack(value).encode())>8*1024**2:
             raise Fault("invalid_request","这条来源记录较大，请在来源与筛选中按编号导出。")
         return value

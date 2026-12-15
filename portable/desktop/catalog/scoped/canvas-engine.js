@@ -82,11 +82,12 @@ const listeners=new AbortController();
 const palette={root:'#294c60',hub:'#34596c',chemical_group:'#6c87a0',family:'#6685a0',generation:'#87a1b4',chemical:'#3b8d9b',organism:'#58907b',domain:'#b39067',endpoint:'#b39067',study:'#8f84a8',assay:'#8f84a8',role:'#718e75',gene:'#718e75',protein:'#6c9387',mechanism:'#b48967',docking:'#9692a5'};
 const major=n=>['root','hub','chemical_group','family','generation','domain','role'].includes(n.kind)||n.isGroup;
 const trim=(s,n=22)=>s?.length>n?s.slice(0,n-1)+'…':s||'';
-const fullLabel=n=>trim(n.display_name||n.label||n.name_en||n.id,n.kind==='study'?28:22)+(n.isGroup?'\n'+n.count+' 个成员':'');
+const fullLabel=n=>trim(n.display_name||n.label||n.name_en||n.id,n.kind==='study'?28:22)+(n.isGroup?'\n'+n.count+' 个成员':n.caption?'\n'+trim(n.caption,22):'');
 const safeText=s=>String(s||'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let records={nodes:[],edges:[]},positions={},zones=[],selected=null,labelsVisible=true,hovered=null,dragging=[],key='',layoutCacheKey='',large=false,layoutMs=0,updateMs=0;
 let labelCandidates=[],neighbors=new Map(),connectedEdges=new Map(),activeSet=new Set(),textCache=new Map(),labelsDirty=true,lastLabelView='',labelPlacements=[];
-let drawStart=0,frameMs=[],metricTimer,requestId=0,motionEnabled=true,viewTransition=null,viewportRight=0;
+const reduced=window.matchMedia("(prefers-reduced-motion: reduce)");
+let drawStart=0,frameMs=[],metricTimer,requestId=0,motionEnabled=!reduced.matches,viewTransition=null,viewportRight=0;
 let physicsFrames=0,lastPhysicsStats=0,interacting=false,restPositions={},dragTrace=null;
 let cameraFrame=0,cameraId=0,dataFrame=0,viewportTimer=0,cameraTouched=false,lastScaleSent=null;
 let streaming=false,motionChosen=false,initialFit=false;
@@ -114,13 +115,13 @@ function highlight(){
 function stats(){
  const sorted=[...frameMs].sort((a,b)=>a-b),p95=sorted.length?sorted[Math.floor((sorted.length-1)*.95)]:0;
  const sample=records.nodes[0]?.id,p=sample&&positions[sample],screen=p&&screenPoint(p);
- send('metrics',{value:{nodes:records.nodes.length,edges:records.edges.length,layout_key:layoutKey,layout_style:layoutStyle,data_revision:requestId,fit_count:fitCount,camera_moves:cameraMoves,camera:{...graph.getViewPosition(),scale:graph.getScale()},layout_ms:+layoutMs.toFixed(2),update_ms:+updateMs.toFixed(2),draw_ms_p95:+p95.toFixed(2),frames:sorted.length,cache_entries:cache.size,view_transition:viewTransition,viewport_right:viewportRight,motion_enabled:motionEnabled,motion_engine:'vis-network/barnesHut',physics_running:!!graph.physics.viewFunction,physics_frames:physicsFrames,drag_release:dragTrace,labels_visible:labelsVisible,labels_drawn:labelsVisible?labelPlacements.length:0,position_sample:p?{id:sample,x:+p.x.toFixed(3),y:+p.y.toFixed(3),screen_x:screen.x,screen_y:screen.y}:null,position_samples:records.nodes.slice(0,16).map(n=>{const p=positions[n.id],s=p&&screenPoint(p);return p?{id:n.id,x:p.x,y:p.y,screen_x:s.x,screen_y:s.y}:null;}).filter(Boolean)}});
+ send('metrics',{value:{nodes:records.nodes.length,edges:records.edges.length,layout_key:layoutKey,layout_style:layoutStyle,data_revision:requestId,fit_count:fitCount,camera_moves:cameraMoves,camera:{...graph.getViewPosition(),scale:graph.getScale()},layout_ms:+layoutMs.toFixed(2),update_ms:+updateMs.toFixed(2),draw_ms_p95:+p95.toFixed(2),frames:sorted.length,cache_entries:cache.size,view_transition:viewTransition,viewport_right:viewportRight,motion_enabled:motionEnabled,motion_engine:'vis-network/barnesHut',physics_running:!!graph.physics.viewFunction,physics_frames:physicsFrames,drag_release:dragTrace,labels_visible:labelsVisible,labels_drawn:labelsVisible?labelPlacements.length:0,node_captions:records.nodes.slice(0,16).map(fullLabel),position_sample:p?{id:sample,x:+p.x.toFixed(3),y:+p.y.toFixed(3),screen_x:screen.x,screen_y:screen.y}:null,position_samples:records.nodes.slice(0,16).map(n=>{const p=positions[n.id],s=p&&screenPoint(p);return p?{id:n.id,x:p.x,y:p.y,screen_x:s.x,screen_y:s.y}:null;}).filter(Boolean)}});
 }
 function queueStats(){clearTimeout(metricTimer);metricTimer=setTimeout(stats,250);}
 function screenPoint(p){return graph.canvasToDOM(p);}
 function labelSize(ctx,text,weight=400){
  const k=weight+':'+text;if(textCache.has(k))return textCache.get(k);
- const lines=text.split('\n');ctx.font=weight+' 12px Arial, Microsoft YaHei, sans-serif';
+ const lines=text.split('\n');ctx.font=weight+' 12px "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",Arial,sans-serif';
  const v={lines,w:Math.max(...lines.map(l=>ctx.measureText(l).width))+12,h:lines.length*17+6};textCache.set(k,v);return v;
 }
 function drawZones(ctx){
@@ -166,7 +167,7 @@ function drawLabels(ctx){
  }
  for(const p of labelPlacements){
   ctx.globalAlpha=p.dim?.4:1;ctx.fillStyle=p.zone?'rgba(247,251,253,.93)':'rgba(255,255,255,.92)';ctx.beginPath();ctx.roundRect(p.x,p.y,p.w,p.h,5);ctx.fill();
-  ctx.fillStyle=p.color;ctx.font=p.weight+' 12px Arial, Microsoft YaHei, sans-serif';p.lines.forEach((l,i)=>ctx.fillText(l,p.x+6,p.y+3+i*17));
+  ctx.fillStyle=p.color;ctx.font=p.weight+' 12px "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",Arial,sans-serif';p.lines.forEach((l,i)=>ctx.fillText(l,p.x+6,p.y+3+i*17));
  }
  ctx.restore();
 }
@@ -262,6 +263,12 @@ function toggleMotion(){
  if(motionEnabled)startMotion();else{cancelCamera();stopMotion();savePositions();}
  queueStats();
 }
+reduced.addEventListener("change",event=>{
+ if(motionChosen)return;
+ motionEnabled=!event.matches&&!large;
+ if(motionEnabled)startMotion();else{cancelCamera();stopMotion();savePositions()}
+ send("motion",{enabled:motionEnabled})
+},{signal:listeners.signal});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){cancelCamera();stopMotion();}else if(motionEnabled)startMotion();},{signal:listeners.signal});
 
 // Apply only changed canvas records. Source records and group membership remain
@@ -297,7 +304,7 @@ function applyPatch(message){
   stopMotion();savePositions();cancelCamera();clearTimeout(viewportTimer);cancelAnimationFrame(dataFrame);
   records={nodes:[],edges:[]};nodeRecords.clear();edgeRecords.clear();nodeIndex.clear();edgeIndex.clear();majorNodes.clear();neighborCounts.clear();neighbors.clear();connectedEdges.clear();
   edges.clear();nodes.clear();positions={};restPositions={};zones=[];textCache.clear();layoutKey=message.layoutKey;layoutCacheKey=layoutKey;cameraTouched=false;initialFit=false;viewTransition=null;hovered=null;dragging=[];interacting=false;large=false;
-  if(!motionChosen){motionEnabled=true;send('motion',{enabled:motionEnabled});}
+  if(!motionChosen){motionEnabled=!reduced.matches;send('motion',{enabled:motionEnabled});}
  }
  requestId++;selected=message.selected;labelsVisible=message.labelsVisible!==false;receiveViewport(message.viewport);
  const removeEdges=message.removeEdges||[],removeNodes=message.removeNodes||[];

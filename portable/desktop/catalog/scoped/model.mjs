@@ -2,7 +2,7 @@ export const kindLabels={observation:'观测记录',record:'来源记录',source
 const labels={};
 // These are display groups only. Neither collapse nor expansion changes exports.
 export function groupNetwork(model,mode='overview',expanded=new Set()){
- const byId=new Map(model.nodes.map(n=>[n.id,n])),groups=new Map(),projection=new Map();
+ const groups=new Map(),projection=new Map();
  for(const n of model.nodes){
   const promoted=(mode==='families'&&n.kind==='family')||(mode==='organisms'&&n.kind==='organism')||(mode==='endpoints'&&n.kind==='domain');
   const bucket=mode==='endpoints'&&n.kind==='endpoint'?'group:domain:'+n.domain:'group:kind:'+n.kind;
@@ -10,7 +10,15 @@ export function groupNetwork(model,mode='overview',expanded=new Set()){
   if(!groups.has(bucket))groups.set(bucket,{id:bucket,kind:n.kind,label:mode==='endpoints'&&n.kind==='endpoint'?(labels[n.domain]||n.domain||'其他指标'):(kindLabels[n.kind]||n.kind),isGroup:true,member_ids:[]});
   groups.get(bucket).member_ids.push(n.id);projection.set(n.id,bucket);
  }
- const visible=[...groups.values()].map(g=>({...g,count:g.member_ids.length}));
+ // A single item is already at the leaf of the projection. Preserve its real
+ // identity for selection, keyboard navigation, source links and labels.
+ const visible=[];
+ for(const group of groups.values()){
+   if(group.member_ids.length===1){
+     const [id]=group.member_ids;
+     projection.set(id,id)
+   }else visible.push({...group,count:group.member_ids.length})
+ }
  for(const n of model.nodes)if(projection.get(n.id)===n.id)visible.push(n);
  const collapsed=new Map();
  for(const e of model.edges){
@@ -24,10 +32,14 @@ export function groupNetwork(model,mode='overview',expanded=new Set()){
 
 
 export function canvasNode(node,displayName){
- return {id:node.id,kind:node.kind,label:node.label||node.id,display_name:displayName(node),isGroup:!!node.isGroup,count:node.count||0};
+ const row=node.record;
+ const id=node.value??row?.record_id??row?.chemical_id??row?.source_id??row?.taxon_id;
+ const main=String(node.kind==="observation"&&row?.property_name?row.property_name:displayName(node));
+ const caption=!node.isGroup&&id!=null&&String(id)!==main?String(id):"";
+ return {id:node.id,kind:node.kind,label:node.label||node.id,display_name:main,caption,isGroup:!!node.isGroup,count:node.count||0};
 }
 export function canvasEdge(edge){
  return {id:edge.id,source:edge.source,target:edge.target,basis:edge.basis,relation:edge.relation,records:edge.records||0};
 }
-export function sameCanvasNode(a,b){return a&&a.id===b.id&&a.kind===b.kind&&a.label===b.label&&a.display_name===b.display_name&&a.isGroup===b.isGroup&&a.count===b.count;}
+export function sameCanvasNode(a,b){return a&&a.id===b.id&&a.kind===b.kind&&a.label===b.label&&a.display_name===b.display_name&&a.value===b.value&&a.record===b.record&&a.isGroup===b.isGroup&&a.count===b.count;}
 export function sameCanvasEdge(a,b){return a&&a.id===b.id&&a.source===b.source&&a.target===b.target&&a.basis===b.basis&&a.relation===b.relation&&a.records===b.records;}

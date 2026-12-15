@@ -5,7 +5,7 @@ const graphColors={toxicity:"#398ba0",properties:"#b89266",environment:"#58937e"
 const graphTypes={record_key:"记录编号",identifier:"来源标识",category:"家族",dtxsid:"物质",chemical:"物质",cid:"物质",cas:"CAS",aid:"测定",sid:"物质",species:"物种",taxon:"物种",taxid:"物种",
   endpoint:"指标",target:"靶点",record:"记录",source:"来源",protein:"蛋白",gene:"基因",pathway:"通路",document:"文档",term:"GO",name:"名称"};
 const domains={toxicity:"毒性",properties:"理化性质",environment:"环境与体内过程",bioactivity:"生物作用"};
-const supportNames={experimental:"实验记录",pending_verification:"待核验",inferred_annotation:"推断注释",model_prediction:"模型预测"};
+
 function graphType(n){return graphTypes[n.kind]||n.kind}
 function graphClass(n){
   if(n.kind==="record"&&domains[n.row?.domain])return n.row.domain;
@@ -90,7 +90,7 @@ function graphToolbar(){
 }
 function fullObservationNetwork(panel){
   const w=work,c=w.cat,version=c.token;
-  const context={available:!!(w.scopeFromReader?w.readerScope:w.result),summary:currentTable(w.readerScope?.table||w.query?.table)?.title};
+  const context={available:!!(w.scopeFromReader?w.readerScope:w.result),summary:[currentTable(w.readerScope?.table||w.query?.table)?.title,CatalogWorkbench.evidence.describeQuery(w.readerScope||w.query||{})].filter(Boolean).join(" · ")};
   const check=document.createElement("canvas").getContext("webgl2");
   if(!check){
     w.graphPane="atlas";w.atlas=true;
@@ -127,23 +127,32 @@ function fullObservationNetwork(panel){
     onOpenRecord:async item=>{
       if(w!==work)return;
       const chemical=item.kind==="chemicals",name=chemical?"chemicals":"observations";
-      const t=c.tables.find(t=>t.name===name&&t.component==="base"&&!t.derived);
+      const origins=c.tables.filter(t=>t.name===name&&t.component==="base"&&!t.derived);
+      if(origins.length>1){message("有多张同名来源表，请在来源与筛选中按编号核对。");return}
+      const t=origins[0];
       if(!t){message("此对象只有索引。请先接入相应的资料表。");return}
       const field=chemical?"chemical_id":"record_id";
       try{
-        const q={table:t.id,token:version,limit:1,offset:0,filters:[{field,op:"eq",value:String(item.id)}]};
+        const q={table:t.id,token:version,limit:2,offset:0,filters:[{field,op:"eq",value:String(item.id)}]};
         const r=await readData(w.pageRead,"browse",q);
         if(w!==work||!panel.isConnected)return;
         if(!r.rows.length){message("此来源编号没有直接对应的资料行，可按标识查询。");return}
-        show("来源记录",rowDetails(r.rows[0]),btn("close","关闭"),true)
+        if(r.rows.length>1){message("来源编号不唯一，请在来源与筛选中核对原行。");return}
+        show("来源记录",relationDetails(r.rows[0]),btn("close","关闭"),true)
       }catch(e){if(w===work&&panel.isConnected)failure(e)}
     }
   });
   w.disposeCatalog=()=>{delete w.disposeCatalog;dispose()}
 }
+function relationDetails(row){
+  if(row.record_id==null&&!row.support_type)return rowDetails(row);
+  const readable=[["来源记录",row.record_id],...CatalogWorkbench.evidence.recordSummary(row)];
+  return `<dl class="record-fields readable-fields">${readable.filter(([,v])=>v!=null).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("")}</dl>
+    <details class="extra"><summary>查看原始字段</summary>${rowDetails(row)}</details>`
+}
 function mountCatalog(panel){
   const w=work,c=w.cat;
-  const context={atlas:c.tables.some(t=>t.indexed&&t.complete),available:!!(w.scopeFromReader?w.readerScope:w.result),summary:currentTable(w.readerScope?.table||w.query?.table)?.title};
+  const context={atlas:c.tables.some(t=>t.indexed&&t.complete),available:!!(w.scopeFromReader?w.readerScope:w.result),summary:[currentTable(w.readerScope?.table||w.query?.table)?.title,CatalogWorkbench.evidence.describeQuery(w.readerScope||w.query||{})].filter(Boolean).join(" · ")};
   panel.innerHTML='<div class="catalog-network-shell"></div>';
   function navigate(route){
     return async()=>{
@@ -185,11 +194,11 @@ function mountScoped(panel){
     ${btn("ws-graph-advanced","逐层展开与布局","link")}</div>
     <div class="native-network-shell scoped-host"></div>`;
   const dispose=CatalogWorkbench.scoped($(".scoped-host",panel),{
-    initialQuery:w.scopedQuery,tables:cat.tables,example:sample(),
+    initialQuery:w.scopedQuery,tables:cat.tables,components:cat.components,software:state.version,example:sample(),
     onQuery:q=>{w.scopedQuery=q},
     onAdvanced:()=>graphAction("graph-advanced").catch(failure),
     retry:()=>showNetwork(panel).catch(failure),
-    onOpen(node){show("来源记录",rowDetails(node.record),btn("close","关闭"),true)},
+    onOpen(node){show("来源记录",relationDetails(node.record),btn("close","关闭"),true)},
     async read(params,signal){
       if(signal.aborted||w!==work)throw new DOMException("Closed","AbortError");
       const owner={},cancel=()=>stopReading(owner);
@@ -379,7 +388,7 @@ function showNode(p,g){
   const scope=n.focus&&n.kind!=="record";
   $("#node-detail").innerHTML=`<h3><i class="swatch ${p.c}"></i>${esc(n.label)}</h3>
     <p>${esc(graphType(n))}　·　${esc(labels[t?.component]||n.field||"来源")} ${t?.title?"　·　"+esc(t.title):""}</p>
-    ${data.support_type?`<p class="support-mark" title="${esc(data.support_type)}">${badge(supportNames[data.support_type]||data.support_type,data.support_type==="pending_verification"?"amber":"blue")}</p>`:""}
+    ${data.support_type?`<p class="support-mark" title="${esc(data.support_type)}">${badge(CatalogWorkbench.evidence.support(data),data.support_type==="pending_verification"?"amber":"blue")}</p>`:""}
     ${summary.length?`<dl>${summary.map(k=>`<dt>${esc(fieldName(k))}</dt><dd>${esc(k==="domain"&&domains[data[k]]||graphPreview(data[k]))}</dd>`).join("")}</dl>`:""}
     <div class="actions">${scope?btn("ws-graph-expand","展开关系","primary",n.id):""}${btn("ws-graph-details","资料详情","secondary",n.id)}
     ${scope?btn("ws-graph-focus","单独查看","link",n.id):""}${btn("ws-graph-fix",p.fixed?"解除固定":"固定位置","link",n.id)}</div>
@@ -749,7 +758,7 @@ async function graphAction(action,id,b){
       const other=d.nodes.find(x=>x.id===(e.source===id?e.target:e.source));
       return `<li><span>${esc(other.label)}<small>${esc(currentTable(e.table)?.title)} · ${esc(e.relation)}</small></span>${btn("ws-graph-jump","定位","link",other.id)}</li>`
     }).join("");
-    show("资料详情",`<p>${esc(labels[t.component])} / ${esc(t.source)} / ${esc(t.name)}　${esc(n.revision||"")}</p>${rowDetails(row)}
+    show("资料详情",`<p>${esc(labels[t.component])} / ${esc(t.source)} / ${esc(t.name)}　${esc(n.revision||"")}</p>${relationDetails(row)}
       ${context?`<h3>关联记录与字段</h3><ul class="picker">${context}</ul>`:""}`,btn("close","关闭"),true);return
   }
   if(a==="jump"){modal.close();return work.graphControls("node",id)}
