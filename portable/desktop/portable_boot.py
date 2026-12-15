@@ -97,10 +97,12 @@ def api(s,action,data):
         return {}
     if action=="open":
         kind=data["kind"]
-        if kind=="library":
+        if kind in ("library","exports"):
             if not key or store.selected()!=key:
                 raise Fault("version_conflict")
             location=scoped(app,store.get("library",key))
+            if kind=="exports":
+                location=safe(location/".fish-v2"/"exports")
         else:
             location={"app":APP.parent.parent,"home":app.home,"backup":store.home/"backups",
                       "logs":app.home/"runtime/logs"}.get(kind)
@@ -123,6 +125,25 @@ def api(s,action,data):
         if job["library"]!=key:
             raise Fault("invalid_request")
         return dict(events=store.events(job["id"]))
+    if action in ("catalogue","browse","network","inventory","export-plan"):
+        from catalogue_v2 import Snapshot
+        from network_v2 import network
+        from exports_v2 import metadata
+        args=data.get("args",{})
+        if not isinstance(args,dict) or (action not in ("catalogue","inventory") and not args.get("token")):
+            raise Fault("invalid_request")
+        snap=Snapshot(app,key,args.get("token"))
+        if action=="catalogue":
+            return snap.info()
+        if action=="browse":
+            return snap.query(args)
+        if action=="network":
+            return network(snap,args)
+        if action=="inventory":
+            return snap.inventory(args)
+        result=metadata(snap,args)
+        snap.ensure()
+        return result
     if action=="query":
         return s.queries.query(key,data["args"])
     if action=="acceptance":

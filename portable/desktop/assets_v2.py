@@ -343,7 +343,7 @@ def names(ctx,online):
 def example(ctx):
     if ctx.library["mode"]!="example":
         raise Fault("no_library")
-    folder=safe(ctx.private/"example-1")
+    folder=safe(ctx.private/"example-2")
     folder.mkdir(parents=True,exist_ok=True)
     db=folder/"species.sqlite3"
     src=folder/"names.gz"
@@ -355,6 +355,30 @@ def example(ctx):
                             "scientific_name TEXT,common_name TEXT)")
                 con.executemany("INSERT INTO taxa VALUES(?,?,?,?)",
                                 [(1,None,SCIENTIFIC,"海水青鳉 · 示例"),(2,None,"Oryzias latipes","青鳉 · 示例")])
+                # Synthetic links for the graph, paging and lossless full export.
+                # These are deliberately fictitious records, never study results.
+                con.executescript("""
+                    CREATE TABLE observations(record_id TEXT PRIMARY KEY,domain TEXT,taxon_id INTEGER,
+                        chemical_id TEXT,property_name TEXT,source_id TEXT,support_type TEXT,value REAL,unit TEXT);
+                    CREATE TABLE chemicals(chemical_id TEXT PRIMARY KEY,name TEXT,category_id TEXT);
+                    CREATE TABLE sources(source_id TEXT PRIMARY KEY,title TEXT,publication_year INTEGER);
+                    CREATE TABLE pathways(pathway_id TEXT PRIMARY KEY,name TEXT);
+                    CREATE TABLE pathway_members(pathway_id TEXT,gene_id TEXT,protein_id TEXT);
+                    CREATE TABLE genes(gene_id TEXT PRIMARY KEY,symbol TEXT,taxon_id INTEGER);
+                    CREATE TABLE proteins(protein_id TEXT PRIMARY KEY,name TEXT,gene_id TEXT);
+                    CREATE TABLE mechanism_evidence(mechanism_id TEXT PRIMARY KEY,subject TEXT,predicate TEXT,object TEXT);
+                    INSERT INTO chemicals VALUES ('D01','示例物质 A','Family A'),('D02','示例物质 B','Family B');
+                    INSERT INTO sources VALUES ('S01','示例记录集 A',2025),('S02','示例记录集 B',2026);
+                    INSERT INTO pathways VALUES ('P01','演示通路');
+                    INSERT INTO pathway_members VALUES ('P01','G01','PR01');
+                    INSERT INTO genes VALUES ('G01','DEMO1',1);
+                    INSERT INTO proteins VALUES ('PR01','演示蛋白','G01');
+                    INSERT INTO mechanism_evidence VALUES ('M01','演示节点一','示例关系','演示节点二');
+                """)
+                con.executemany("INSERT INTO observations VALUES(?,?,?,?,?,?,?,?,?)",[
+                    (f"EX-{i+1:03}",("toxicity","properties","environment","bioactivity")[i%4],1+i%2,
+                     "D0"+str(1+(i//2)%2),"演示指标 "+str(i%3+1),"S0"+str(1+(i//3)%2),
+                     "pending_verification",i+.25,"示例单位") for i in range(38)])
                 con.commit()
             publish(path,db)
     if not src.exists():

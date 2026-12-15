@@ -1,0 +1,142 @@
+"""End-to-end source, graph, export and isolation checks in hosted synthetic libraries."""
+import csv
+from io import BytesIO
+import hashlib
+import json
+import os
+from pathlib import Path
+import sqlite3
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+import zipfile
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.path[:0]=[str(ROOT/"desktop"),str(ROOT/"app")]
+from catalogue_v2 import Snapshot
+from diagnostics import Fault
+from exports_v2 import workbook,read_excel
+from library_v2 import LibraryService
+from network_v2 import network
+from store_v2 import uid
+
+
+class Workspace(unittest.TestCase):
+    @classmethod
+    def wait(cls, job, expect="complete"):
+        limit=time.monotonic()+60
+        while time.monotonic()<limit:
+            row=cls.app.store.get("job",job)
+            if row["status"] not in ("running","queued","cancelling"):
+                if row["status"]!=expect:
+                    raise AssertionError(row)
+                return json.loads(row["receipt"]) if row["receipt"] else None
+            time.sleep(.04)
+        raise AssertionError(row)
+
+    @classmethod
+    def setUpClass(cls):
+        tmp=tempfile.TemporaryDirectory(dir=os.environ.get("RUNNER_TEMP"))
+        cls.addClassCleanup(tmp.cleanup)
+        cls.folder=Path(tmp.name)
+        cls.app=LibraryService(cls.folder/"home")
+        cls.addClassCleanup(cls.app.close)
+        record=cls.app.connect("example")
+        cls.wait(record["job"])
+        cls.key=record["library"]
+        cls.snap=Snapshot(cls.app,cls.key)
+        cls.info=cls.snap.info()
+        cls.tables={t["name"]:t["id"] for t in cls.info["tables"] if not t.get("derived")}
+
+    def export(self,fmt,scope="all",query=None,tables=None):
+        args=dict(format=fmt,scope=scope,query=query or {},tables=tables or [],token=self.info["token"])
+        receipt=self.wait(self.app.enqueue(self.key,"export_library",args,uid()))
+        path=self.snap.root/".fish-v2"/"exports"/receipt["file"]
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),receipt["sha256"])
+        return path,receipt
+
+    def test_real_graph(self):
+        self.assertIn("synonyms",self.tables)
+        params=dict(table=self.tables["observations"],limit=2)
+        graph=network(self.snap,params)
+        self.assertEqual(graph["next"],2)
+        self.assertGreater(len(graph["edges"]),4)
+        chemical=next(n for n in graph["nodes"] if n["kind"]=="chemical")
+        links=network(self.snap,dict(params,limit=30,focus=chemical["focus"]))
+        self.assertTrue(any(n.get("row",{}).get("name")=="示例物质 A" for n in links["nodes"]))
+        self.assertTrue(all(e["target"] in {n["id"] for n in links["nodes"]} for e in links["edges"]))
+        self.assertEqual(network(self.snap,dict(params,term="not a match"))["nodes"],[])
+        names=network(self.snap,dict(table=self.tables["synonyms"],term="Norfloxacin"))
+        self.assertEqual(len([n for n in names["nodes"] if n["kind"]=="cid"]),1)
+
+    def test_filters_and_inventory(self):
+        q=dict(table=self.tables["observations"],filters=[dict(field="value",op="ge",value="20")],
+               sort="value",desc=True,limit=4)
+        data=self.snap.query(q)
+        self.assertEqual([r["value"] for r in data["rows"]],[37.25,36.25,35.25,34.25])
+        with self.assertRaises(Fault):
+            self.snap.query(dict(q,sort="unknown"))
+        with self.assertRaises(Fault):
+            Snapshot(self.app,self.key,"outdated")
+        listing=self.snap.inventory(dict(sort="size",desc=True,limit=2))
+        self.assertEqual(listing["items"][0]["status"],"verified")
+        self.assertTrue(listing["items"][0]["size"]>=listing["items"][1]["size"])
+
+    def test_all_and_selected_rows(self):
+        counts=[]
+        for fmt in ("csv","sql","xlsx"):
+            path,r=self.export(fmt)
+            counts.append(r["rows"])
+            self.assertEqual(r["tables"],len(self.tables))
+            if fmt=="xlsx":
+                values=list(read_excel(path))
+            elif fmt=="sql":
+                with sqlite3.connect(":memory:") as db:
+                    db.executescript(path.read_text("utf8"))
+                    values=[j[0] for j in db.execute("SELECT record_json FROM catalog_records")]
+            else:
+                with path.open(encoding="utf-8-sig",newline="") as src:
+                    values=[j["record_json"] for j in csv.DictReader(src)]
+            self.assertEqual(len(values),r["rows"])
+            parsed=[json.loads(v) for v in values]
+            self.assertTrue(all(v["example"] for v in parsed))
+            self.assertEqual(sum(1 for v in parsed if "record_id" in v["record"]),38)
+            self.assertTrue(any(v["record"].get("synonym")=="=demo" for v in parsed))
+        self.assertEqual(len(set(counts)),1)
+        p,r=self.export("sql","selection",tables=[self.tables["taxa"],self.tables["synonyms"]])
+        self.assertEqual(r["rows"],5)
+        q=dict(table=self.tables["observations"],filters=[dict(field="domain",op="eq",value="toxicity")],limit=3,offset=3)
+        self.assertEqual(self.export("csv","filtered",q)[1]["rows"],10)
+        self.assertEqual(self.export("csv","page",q)[1]["rows"],3)
+        self.assertEqual(self.export("csv","filtered",dict(q,take=4))[1]["rows"],4)
+
+    def test_files(self):
+        for fmt in ("dictionary","manifest","schema"):
+            p,_=self.export(fmt)
+            self.assertGreater(p.stat().st_size,110)
+            if fmt=="schema":
+                with sqlite3.connect(":memory:") as db:
+                    db.executescript(p.read_text("utf8"))
+        dbp=self.snap.pins["base"].data["database"]
+        db,_=self.export("sqlite3",query=dict(path=dbp))
+        self.assertEqual(db.read_bytes(),(self.snap.root/dbp).read_bytes())
+        archive,_=self.export("zip")
+        with zipfile.ZipFile(archive) as z:
+            meta=json.loads(z.read("library-manifest.json"))
+            self.assertEqual(len(meta["files"]),len(list(self.snap.files())))
+            for item in meta["files"]:
+                self.assertEqual(hashlib.sha256(z.read("library/"+item["path"])).hexdigest(),item["sha256"])
+
+    def test_excel_unicode_long_rows_split_sheets(self):
+        path=self.folder/"long.xlsx"
+        line=json.dumps(dict(text="长文字𠮷\n"*15000),ensure_ascii=False)
+        with patch("exports_v2.MAX_EXCEL",2):
+            workbook(path,[([str(i)]*9,line) for i in range(2)])
+        self.assertEqual(list(read_excel(path)),[line,line])
+
+    def test_wrong_snapshot(self):
+        with self.assertRaises(Fault):
+            self.app.enqueue(self.key,"export_library",dict(format="sql",scope="all",
+                             query={},tables=[],token="wrong"),uid())

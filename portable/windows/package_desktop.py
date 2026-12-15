@@ -99,7 +99,7 @@ def compile_windows(work,dest):
     run([builder,icon])
     info=work/"Product.cs"
     info.write_text('using System.Reflection; [assembly: AssemblyProduct("FishToxicology")] '
-                    '[assembly: AssemblyFileVersion("2.0.0.2")] '
+                    '[assembly: AssemblyFileVersion("2.0.0.3")] '
                     '[assembly: AssemblyInformationalVersion("'+VERSION+'")]','utf8')
     compiler+=["/win32icon:"+str(icon)]
     run(compiler+["/define:DESKTOP_V2","/out:"+str(dest/"FishToxicology.exe"),
@@ -128,7 +128,8 @@ def package(work,platform_only=False):
     if platform_only:
         return
     for name in ("portable_boot.py","store_v2.py","diagnostics.py","transport.py","library_v2.py",
-                 "assets_v2.py","sources_v2.py","recovery_v2.py","queries_v2.py","ui/index.html","ui/medaka-filled.png","ui/desktop.js","ui/desktop.css"):
+                 "assets_v2.py","sources_v2.py","recovery_v2.py","queries_v2.py","catalogue_v2.py","network_v2.py","exports_v2.py",
+                 "ui/index.html","ui/medaka-filled.png","ui/desktop.js","ui/desktop.css"):
         dst=app/name
         dst.parent.mkdir(parents=True,exist_ok=True)
         shutil.copy2(SOURCE/"desktop"/name,dst)

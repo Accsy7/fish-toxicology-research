@@ -13,9 +13,9 @@ import uuid
 
 from diagnostics import Fault, classify
 
-VERSION = "2.0.0-rc.2"
+VERSION = "2.0.0-rc.3"
 SCHEMA = 2
-KINDS = {"audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
+KINDS = {"export_library","audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
 STATES = ("queued","running","cancelling","cancelled","complete","interrupted","failed","blocked")
 COMPONENTS = ("base","names","documents","pubchem","bioassay","ecotox","pathways","archive")
 DDL = """

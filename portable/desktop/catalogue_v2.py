@@ -1,0 +1,384 @@
+"""A snapshot of verified, active generations. No paths or SQL accepted from the UI."""
+from collections import defaultdict
+from contextlib import closing, contextmanager
+import base64
+import datetime
+import decimal
+import gzip
+import hashlib
+import json
+import math
+from pathlib import Path, PurePosixPath
+import re
+import sqlite3
+import time
+import zlib
+
+from assets_v2 import member, signature
+from diagnostics import Fault
+from library_v2 import scoped
+from queries_v2 import Pin, rdonly
+from store_v2 import identity, pack, safe
+
+
+TITLES={
+    "taxa":"物种与实验体系","sources":"研究文献","chemicals":"化合物","chemical_identifiers":"物质标识",
+    "chemical_categories":"化学家族","chemical_category_memberships":"家族成员",
+    "observations":"实验与性质","identifiers":"原始记录标识","genes":"基因","proteins":"蛋白质",
+    "pathways":"通路","pathway_members":"通路成员","pathway_member_links":"通路成员对应关系",
+    "mechanism_evidence":"机制证据","assertions":"功能注释","existence":"存在证据",
+    "pathway_directory":"通路目录","pathway_hierarchy":"上下级关系","result":"试验结果","test":"试验",
+    "chemical":"化学品","paper":"参考文献","species":"物种","records":"记录","entities":"实体",
+    "activities":"活性记录","assays":"测定目录","revoked":"撤销清单","synonyms":"同义词",
+    "molecules":"分子属性","endpoints":"效应指标","sequences":"序列","documents":"文档",
+    "passages":"文档片段","toxicity":"毒性","properties":"理化性质","environment":"环境行为",
+    "bioactivity":"生物活性","annotations":"注释","pathway_annotations":"通路注释"
+}
+DOMAIN=("toxicity","properties","environment","bioactivity")
+LABELS={"base":"基础库","names":"PubChem 同义词","documents":"原件","pathways":"Reactome / GOA",
+        "bioassay":"BioAssay","pubchem":"PubChem","ecotox":"EPA ECOTOX","archive":"归档",
+        "personal":"个人文档","supplement":"其他来源"}
+ID_FIELDS=("record_id","observation_id","taxon_id","ncbi_taxid","chemical_id","source_id","cid","aid",
+           "gene_id","protein_id","pathway_id","entity_id","id","test_id","result_id","document_id")
+NAME_FIELDS=("scientific_name","common_name","name","preferred_name","label","synonym","chemical","title",
+             "symbol","property_name","endpoint","key","term","text","passage","description")
+MAX_RECORD=16*1024*1024
+
+
+def ident(s):
+    return '"'+s.replace('"','""')+'"'
+
+
+def portable(value):
+    if isinstance(value,bytes):
+        return {"_base64":base64.b64encode(value).decode("ascii")}
+    if isinstance(value,(datetime.date,datetime.time,datetime.timedelta,decimal.Decimal)):
+        return str(value)
+    if isinstance(value,float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value,list):
+        return [portable(v) for v in value]
+    if isinstance(value,dict):
+        return {str(k):portable(v) for k,v in value.items()}
+    return value
+
+
+def unpack_record(fields,values):
+    record={k:portable(v) for k,v in zip(fields,values)}
+    # Preserve the stored bytes on malformed/unknown compressed rows.
+    if "raw_zlib" in fields:
+        data=values[fields.index("raw_zlib")]
+        if isinstance(data,bytes):
+            try:
+                decoder=zlib.decompressobj()
+                raw=decoder.decompress(data,MAX_RECORD)
+                if decoder.eof and not decoder.unused_data:
+                    record["original_record"]=json.loads(raw)
+                    record.pop("raw_zlib")
+            except (ValueError,UnicodeError,zlib.error,RecursionError):
+                pass
+    return record
+
+
+def virtual_name(component,rel):
+    p=PurePosixPath(rel)
+    if component=="names" and "/index/bucket=" in "/"+rel:
+        return "synonyms"
+    if component=="pubchem":
+        return "molecules"
+    if component=="bioassay" and "activities" in p.parts:
+        return "activities"
+    if component=="base" and "sdf" in p.parts:
+        return "molecules"
+    return p.stem
+
+
+def stamp(service,key):
+    if not key or key!=service.store.selected():
+        raise Fault("version_conflict")
+    with service.store.connection() as db:
+        ids=dict(db.execute("SELECT component,generation FROM current WHERE library=? ORDER BY component",(key,)))
+    return signature([key,ids]),ids
+
+
+def request_int(value,low,high):
+    if type(value) is not int or not low<=value<=high:
+        raise Fault("invalid_request")
+    return value
+
+
+def request_text(text,maximum=512):
+    if not isinstance(text,str) or len(text)>maximum or "\x00" in text:
+        raise Fault("invalid_request")
+    return text.strip()
+
+
+@contextmanager
+def parquet():
+    import duckdb
+    with duckdb.connect(config={"threads":2,"memory_limit":"512MB","autoinstall_known_extensions":False,
+                               "autoload_known_extensions":False,"temp_directory":""}) as db:
+        db.execute("SET preserve_insertion_order=true")
+        yield db
+
+
+class Snapshot:
+    def __init__(self,service,key,expected=None,cancel=lambda:None):
+        self.service=service
+        self.key=key
+        self.cancel=cancel
+        self.token,self.ids=stamp(service,key)
+        if expected is not None and self.token!=expected:
+            raise Fault("version_conflict","资料库或版本已变化，请刷新后重选。")
+        self.lib=service.store.get("library",key)
+        self.root=scoped(service,self.lib)
+        self.pins={k:Pin(service,key,k,v) for k,v in self.ids.items()}
+        self.example=self.lib["mode"]=="example"
+        self.tables={}
+        self._catalogued=False
+
+    def ensure(self):
+        self.cancel()
+        if stamp(self.service,self.key)[0]!=self.token:
+            raise Fault("version_conflict")
+        for pin in self.pins.values():
+            pin.ensure()
+
+    def path(self,component,rel):
+        self.cancel()
+        pin=self.pins[component]
+        path=member(self.root,rel)
+        if path in pin.seen:
+            if identity(path)!=pin.seen[path]:
+                raise Fault("source_changed",path.name)
+            return path
+        return pin.file(path)
+
+    def files(self,selected=None):
+        seen=set()
+        for component,pin in self.pins.items():
+            if selected is not None and component not in selected:
+                continue
+            for rel,sha in pin.data["files"].items():
+                if rel not in seen:
+                    yield component,rel,sha
+                    seen.add(rel)
+
+    def add(self,component,rel,table,engine,columns,types,pk,**extra):
+        names=[str(c) for c in columns]
+        if not names or len(names)>2048:
+            raise Fault("bad_index","字段清单无效。")
+        token=signature([component,rel[0],table,extra.get("domain")])[:24]
+        title=TITLES.get(extra.get("domain") or table,table.replace("_"," "))
+        self.tables[token]=dict(id=token,component=component,name=table,title=title,engine=engine,
+            columns=names,types=types,primary=pk,paths=rel,**extra)
+
+    def discover(self):
+        if self._catalogued:
+            return self.tables
+        groups=defaultdict(list)
+        for component,rel,_ in self.files():
+            if component=="archive":
+                continue
+            path=PurePosixPath(rel)
+            if path.suffix.lower()==".parquet":
+                groups[(component,virtual_name(component,rel))].append(rel)
+            elif path.suffix.lower() in (".sqlite3",".sqlite",".db"):
+                with closing(rdonly(self.path(component,rel))) as db:
+                    tables=db.execute("PRAGMA table_list").fetchall()
+                    for item in sorted(tables,key=lambda r:r["name"]):
+                        name=item["name"]
+                        if item["schema"]!="main" or item["type"]!="table" or name.startswith("sqlite_"):
+                            continue
+                        cols=db.execute("PRAGMA table_info("+ident(name)+")").fetchall()
+                        fields=[x["name"] for x in cols]
+                        types=[x["type"] for x in cols]
+                        pk=[x["name"] for x in sorted(cols,key=lambda x:x["pk"]) if x["pk"]]
+                        args=(component,[rel],name,"sqlite",fields,types,pk)
+                        self.add(*args,sql=db.execute("SELECT sql FROM sqlite_schema WHERE type='table' AND name=?",(name,)).fetchone()[0])
+                        if name=="observations" and "domain" in fields:
+                            for domain in DOMAIN:
+                                self.add(*args,domain=domain,derived=True)
+                            if "property_name" in fields:
+                                self.add(component,[rel],"endpoints","sqlite",["domain","property_name","records"],
+                                         ["TEXT","TEXT","INTEGER"],["domain","property_name"],derived=True)
+        for (component,name),paths in sorted(groups.items()):
+            # The physical order of the parts is fixed for paging and export.
+            paths.sort()
+            with parquet() as db:
+                result=db.execute("SELECT * FROM read_parquet(?,hive_partitioning=false) LIMIT 0",
+                                  [str(self.path(component,paths[0]))])
+                self.add(component,paths,name,"parquet",[x[0] for x in result.description],
+                         [str(x[1]) for x in result.description],[])
+        self._catalogued=True
+        return self.tables
+
+    def info(self):
+        result=[]
+        for t in self.discover().values():
+            out={k:v for k,v in t.items() if k not in ("paths","sql")}
+            out.update(source=PurePosixPath(t["paths"][0]).name,parts=len(t["paths"]))
+            result.append(out)
+        self.ensure()
+        return dict(token=self.token,example=self.example,tables=result,
+                    components=[dict(key=k,label=LABELS.get(k,k),revision=p.g["revision"],
+                                     count=len(p.data["files"])) for k,p in self.pins.items()])
+
+    def table(self,key):
+        t=self.discover().get(request_text(key,40))
+        if not t:
+            raise Fault("missing","当前版本没有这份资料，请检查组件。")
+        return t
+
+    def select(self,t,params,*,summary=False):
+        columns=t["columns"]
+        sql=[]
+        values=[]
+        if "domain" in t:
+            sql.append('"domain"=?')
+            values.append(t["domain"])
+        term=request_text(params.get("term",""))
+        if term:
+            lookup={k.lower():k for k in columns}
+            fields=[lookup[k] for k in dict.fromkeys(NAME_FIELDS+ID_FIELDS) if k in lookup]
+            fields+= [k for k in columns if k not in fields and re.search(r"cas|identifier|taxon|accession|doi|^sid$|gene|subject|object|provider|author|abstract|family|evidence",k,re.I)]
+            if not fields:
+                fields=columns[:16]
+            sql.append("("+" OR ".join("instr(lower(CAST("+ident(k)+" AS VARCHAR)),lower(?))>0" for k in fields)+")")
+            values.extend([term]*len(fields))
+        filters=params.get("filters",[])
+        if not isinstance(filters,list) or len(filters)>12:
+            raise Fault("invalid_request")
+        for item in filters:
+            if not isinstance(item,dict) or item.get("field") not in columns:
+                raise Fault("invalid_request","请选择当前表中的字段。")
+            field=ident(item["field"])
+            op=item.get("op","eq")
+            value=request_text(item.get("value",""),1024)
+            if op=="empty":
+                sql.append("("+field+" IS NULL OR CAST("+field+" AS VARCHAR)='')")
+            elif op in ("eq","contains","prefix") and value:
+                if op=="eq":
+                    sql.append(field+"=?")
+                    values.append(value)
+                else:
+                    sql.append("instr(lower(CAST("+field+" AS VARCHAR)),lower(?))"+("=1" if op=="prefix" else ">0"))
+                    values.append(value)
+            elif op in ("ge","le") and value:
+                if not re.match(r"^(INT|U?BIG|DOUBLE|FLOAT|REAL|SMALL|DECIMAL|NUMERIC|HUGE|TINY)",t["types"][columns.index(item["field"])],re.I):
+                    raise Fault("invalid_request","范围筛选只接受声明为数值的字段，原文浓度保持不变。")
+                try:
+                    number=float(value)
+                except ValueError:
+                    number=float("nan")
+                if not math.isfinite(number):
+                    raise Fault("invalid_request","请输入有限数值。")
+                sql.append(field+(">=" if op=="ge" else "<=")+"?")
+                values.append(number)
+            else:
+                raise Fault("invalid_request","过滤条件不完整。")
+        sort=params.get("sort","")
+        if sort and sort not in columns:
+            raise Fault("invalid_request")
+        order=[ident(sort)+(" DESC" if params.get("desc") is True else " ASC")] if sort else []
+        if order or not summary:
+            order.extend(ident(k) for k in t["primary"] if k!=sort)
+        clause=" WHERE "+" AND ".join(sql) if sql else ""
+        return clause,values,(" ORDER BY "+",".join(order)) if order else ""
+
+    @contextmanager
+    def stream(self,t,params,limit=None,offset=0):
+        clause,values,order=self.select(t,params,summary=limit is None)
+        engine=t["engine"]
+        part=t["paths"]
+        if engine=="sqlite":
+            source=ident(t["name"])
+            if t.get("derived") and t["name"]=="endpoints":
+                source="(SELECT domain,property_name,count(*) AS records FROM observations GROUP BY domain,property_name)"
+            handle=closing(rdonly(self.path(t["component"],part[0])))
+        else:
+            paths=[str(self.path(t["component"],r)) for r in part]
+            source="read_parquet(?,union_by_name=true,hive_partitioning=false)"
+            values=[paths]+values
+            handle=parquet()
+        query="SELECT * FROM "+source+clause+order
+        if limit is not None:
+            query+=" LIMIT ? OFFSET ?"
+            values.extend((limit,offset))
+        with handle as db:
+            if engine=="sqlite":
+                stopped=[]
+                def check():
+                    try:
+                        self.cancel()
+                    except Fault as exc:
+                        stopped.append(exc)
+                        return 1
+                    return 0
+                db.set_progress_handler(check,20000)
+            try:
+                cursor=db.execute(query,values)
+                fields=[d[0] for d in cursor.description]
+                def iterator():
+                    while True:
+                        self.cancel()
+                        batch=cursor.fetchmany(256)
+                        if not batch:
+                            break
+                        for row in batch:
+                            yield unpack_record(fields,row)
+                yield iterator()
+            except sqlite3.OperationalError:
+                if stopped:
+                    raise stopped[0]
+                raise
+
+    def query(self,params):
+        t=self.table(params.get("table"))
+        n=request_int(params.get("limit",25),1,200)
+        begin=request_int(params.get("offset",0),0,10**12)
+        start=time.monotonic()
+        with self.stream(t,params,n+1,begin) as it:
+            rows=[]
+            size=0
+            for row in it:
+                size+=len(pack(row).encode())
+                if size>24*1024**2:
+                    raise Fault("invalid_request","本页记录过大，请减小每页条数或使用完整导出。")
+                rows.append(row)
+        self.ensure()
+        return dict(rows=rows[:n],more=len(rows)>n,offset=begin,limit=n,token=self.token,
+                    version=self.pins[t["component"]].g["revision"][:12],example=self.example,
+                    elapsed_ms=round((time.monotonic()-start)*1000,1))
+
+    def inventory(self,params):
+        term=request_text(params.get("term","")).lower()
+        status=params.get("status","")
+        order=params.get("sort","path")
+        minimum=request_int(params.get("minimum",0),0,10**16)
+        maximum=request_int(params.get("maximum",10**16),0,10**16)
+        limit=request_int(params.get("limit",25),1,100)
+        begin=request_int(params.get("offset",0),0,10**10)
+        if order not in ("path","component","size","status") or status not in ("","present","missing","changed","verified"):
+            raise Fault("invalid_request")
+        result=[]
+        with self.service.store.connection() as con:
+            for component,rel,sha in self.files():
+                if term not in rel.lower() or (params.get("component") and component!=params["component"]):
+                    continue
+                path=member(self.root,rel)
+                size=0
+                state="missing"
+                if path.is_file():
+                    size=path.stat().st_size
+                    cached=con.execute("SELECT identity,sha FROM verified WHERE path=?",(str(path),)).fetchone()
+                    state="present"
+                    if cached:
+                        state="verified" if cached[0]==identity(path) and cached[1]==sha else "changed"
+                if (status and status!=state) or not minimum<=size<=maximum:
+                    continue
+                result.append(dict(component=component,path=rel,location=str(path),size=size,status=state,sha=sha))
+        result.sort(key=lambda r:(r[order],r["path"]),reverse=params.get("desc") is True)
+        self.ensure()
+        return dict(items=result[begin:begin+limit],offset=begin,limit=limit,total=len(result),
+                    bytes=sum(x["size"] for x in result),token=self.token)

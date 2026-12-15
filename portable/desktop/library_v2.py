@@ -282,6 +282,9 @@ class Context:
             return self.verify_previous()
         if self.kind=="audit":
             return self.audit()
+        if self.kind=="export_library":
+            from exports_v2 import run
+            return run(self)
         if self.kind=="example":
             return dict(message="示例库可用，仅供熟悉操作。"),assets.example(self)
         if self.library["mode"]=="example":
@@ -460,14 +463,19 @@ class LibraryService:
         record=self.store.get("library",key)
         scoped(self,record)
         if (kind=="example" and record["mode"]!="example") or (
-                record["mode"]=="example" and kind not in ("example","verify","rollback","audit")):
+                record["mode"]=="example" and kind not in ("example","verify","rollback","audit","export_library")):
             raise Fault("invalid_request","示例与个人资料必须分开管理。")
-        fields={"ecotox_local":{"path","sha256"},"names_local":{"path"},"verify":{"generation","expected"},"rollback":{"generation","expected"},
+        fields={"export_library":{"token","scope","format","query","tables"},
+                "ecotox_local":{"path","sha256"},"names_local":{"path"},"verify":{"generation","expected"},"rollback":{"generation","expected"},
                 "archive":{"urls","sha256"}}
         if not isinstance(args,dict) or set(args)!=fields.get(kind,set()):
             raise Fault("invalid_request")
         if kind in ("names_local","ecotox_local"):
             safe(args["path"],file=True)
+        if kind=="export_library":
+            from catalogue_v2 import stamp
+            if args["token"]!=stamp(self,key)[0]:
+                raise Fault("version_conflict")
         job=self.store.enqueue(key,kind,args,request_id)
         self.wake.set()
         return job
