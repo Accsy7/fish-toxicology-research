@@ -294,7 +294,11 @@ async function main(){
     await page.locator(".scoped-host [data-network-complete=true]").waitFor();
     await page.locator(".scoped-host .sn-workbench-heading").filter({hasText:"1 条记录"}).waitFor();
     await click("goto","research");
-    await search.locator(".reader-evidence").waitFor();
+    await search.locator(".er-source").filter({hasText:"EX-001"}).waitFor();
+    await researchButton("Experimental evidence").click();
+    await search.locator(".reader-results .ws-name").first().waitFor();
+    await researchButton("Substance profile").click();
+    await search.locator(".reader-evidence button").first().waitFor();
     await researchButton("Network · 关系图").click();
     await page.locator(".scoped-host [data-network-complete=true]").waitFor();
     await page.locator(".scoped-host .sn-workbench-heading").filter({hasText:"8 条记录"}).waitFor();
@@ -315,13 +319,49 @@ async function main(){
     await search.getByRole("heading",{name:/Results/}).waitFor();
     await records.first().waitFor();
     await screenshot("catalog-results",false);
+    const selectFacet=async(name,choice)=>{
+      await researchButton("选择"+name).click();
+      const picker=search.locator(".picker-panel").filter({visible:true});
+      if(await picker.locator("input[type=search]").count())await picker.locator("input[type=search]").fill(choice);
+      await picker.locator(".picker-option").filter({hasText:choice}).first().locator("input[type=checkbox]").check();
+      await picker.getByRole("button",{name:"完成",exact:true}).click();
+    };
+    await search.locator(".ws-catalog-nav > button").first().click();
+    await catalogReady();
+    await selectFacet("Class · 类别","Family A");
+    await selectFacet("Species · 物种","Oryzias melastigma");
+    await search.locator(".result-page-status").filter({hasText:"1–3 / 3 条"}).waitFor();
+    assert.deepEqual(await records.allTextContents(),["示例物质 A","示例物质 C","示例物质 F"]);
+    await search.locator(".ws-catalog-nav > button").nth(1).click();
+    await search.locator(".reader-tools summary").click();
+    await researchButton("Network · 全部所选类别").click();
+    await page.locator(".scoped-host [data-network-complete=true]").waitFor();
+    await page.locator(".scoped-host .sn-workbench-heading").filter({hasText:"10 条记录"}).waitFor();
+    await page.locator('.scoped-host [aria-label="检索关系对象"]').fill("EX-0");
+    await page.locator(".scoped-host").getByRole("button",{name:"检索",exact:true}).click();
+    await page.locator(".scoped-host [data-network-complete=true]").waitFor();
+    await page.locator(".scoped-host .sn-workbench-heading").filter({hasText:"10 条记录"}).waitFor();
+    await click("goto","research");
+    await researchButton("Reset · 重置").click();
     for(const i of [2,3,4,5,0]){
       await search.locator(".ws-catalog-nav > button").nth(i).click();
       await records.first().waitFor();
     }
     await catalogReady();
-    await page.setViewportSize({width:390,height:840});
+    for(const width of [768,320,390]){
+      await page.setViewportSize({width,height:840});
+      await search.locator(".reader-toggle").waitFor();
+      const tableBounds=await search.locator(".live-table-scroll").first().boundingBox();
+      const pager=await search.locator(".result-pagination").first().boundingBox();
+      const layoutWidth=await page.evaluate(()=>document.documentElement.scrollWidth);
+      console.log("READER_WIDTH",JSON.stringify({width,layoutWidth,tableBounds,pager}));
+      assert(layoutWidth<=width+1&&tableBounds.height>160&&pager.y+1>=tableBounds.y+tableBounds.height);
+    }
     await screenshot("catalog-mobile",false);
+    await search.locator(".reader-toggle").click();
+    await researchButton("选择Class · 类别").waitFor();
+    await search.locator(".reader-toggle").click();
+    await researchButton("选择Class · 类别").waitFor({state:"hidden"});
     await page.setViewportSize({width:1672,height:816});
     console.log("PASS: original search and reader, pagination, all six directories, comparison, structure, evidence, scoped graph and exports");
     await click("goto","network");
@@ -512,6 +552,10 @@ async function main(){
     const [scopePng]=await Promise.all([page.waitForEvent("download"),scopeButton("导出 PNG").click()]);
     assert(fs.readFileSync(await scopePng.path()).length>5000);
     await scopeButton("收起右侧工具栏").click();
+    await page.setViewportSize({width:390,height:840});
+    await scopeButton("展开右侧工具栏").waitFor();
+    await screenshot("network-scope-mobile",false);
+    await page.setViewportSize({width:1672,height:816});
     await scopeButton("展开右侧工具栏").click();
     await scopeButton("Reset · 重置").click();
     await scopeCanvas.getByRole("status").filter({hasText:/3,400 条记录/}).first().waitFor();

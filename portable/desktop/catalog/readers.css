@@ -56,7 +56,7 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
 .reader-root .sn-read-actions{flex-wrap:wrap}
 
 /* Measured desktop search & reader viewport. */
-.reader-root .workspace-search-frame{--background:#fff;--text:#19364a;--secondary:#556b7c;--accent:#0d7793;--border:#dfe6ea;--control-hover:#ebf2f6;--control:#fff;font-family:var(--font-sans);font-size:14px}
+.reader-root .workspace-search-frame{--background:#fff;--text:#19364a;--secondary:#536574;--border-strong:#cad6de;--accent:#0d7793;--border:#dfe6ea;--control-hover:#ebf2f6;--control:#fff;font-family:var(--font-sans);font-size:14px}
 .reader-root .workspace-search-frame input[type=search]{font-size:14px}
 .reader-root .workspace-search-frame .ws-catalog-nav{background:none;box-shadow:none;border:none;padding:0;gap:2px}
 .reader-root .workspace-search-frame .ws-catalog-nav>button{min-height:41px;padding:4px 10px;line-height:1.35;color:var(--secondary);border:0;box-shadow:none}
@@ -116,7 +116,7 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
 @media(min-width:1000px){
  .reader-root .workspace.workspace-search-frame:not(.is-profile){padding:22px 32px 20px;gap:24px}
  .reader-root .workspace-search-frame .ws-browser-layout:not(.is-profile){grid-template-columns:188px minmax(0,1fr);gap:34px}
- .reader-root .workspace-search-frame .ws-scope{padding:0 0 16px}
+ .reader-root .workspace-search-frame .ws-scope{padding:0 0 20px}
  .reader-root .workspace-search-frame .ws-filter-grid{gap:14px;grid-template-columns:1.35fr 1fr 1fr .9fr}
  .reader-root .workspace-search-frame .ws-scope input[type=search]{padding:10px 12px}
  .reader-root .workspace-search-frame .ws-filter-bottom{min-height:36px;margin:10px 0 0}
@@ -127,14 +127,48 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
  .reader-root .workspace.workspace-search-frame .ws-catalog-nav>button{flex:none}
  .reader-root .workspace-search-frame .ws-export-options{right:0;max-width:calc(100vw - 32px)}
 }
-@media(max-width:700px){
+.reader-root .workspace-search-frame .reader-toggle{display:none}
+.reader-root .reader-results thead th{position:sticky;top:0;z-index:1;background:#fff;box-shadow:inset 0 -1px #dfe7eb}
+.reader-root .chemical-profile .profile-identity .reader-structure>img{width:min(85%,360px);height:165px;min-height:0;max-height:180px;object-fit:contain;border:0}
+.reader-root .chemical-profile .profile-button-primary .profile-icon{color:inherit;stroke:currentColor;filter:none}
+@media(max-width:800px){
  .reader-root .workspace.workspace-search-frame{overflow:visible;height:auto;min-height:calc(100dvh - var(--bar-height));padding:16px}
  .reader-root .workspace.workspace-search-frame :is(.ws-browser-layout,.ws-catalog-body){display:block;overflow:visible;height:auto}
- .reader-root .workspace.workspace-search-frame .ws-catalog-nav{margin-bottom:18px}
- .reader-root .workspace.workspace-search-frame .catalog-result-list,.reader-root .workspace.workspace-search-frame .catalog-result-section{display:block;height:auto}
- .reader-root .workspace.workspace-search-frame .catalog-result-list .live-table-scroll{max-height:54dvh;min-height:98px}
+ .reader-root .workspace.workspace-search-frame .ws-catalog-nav{margin-bottom:16px}
+ .reader-root .workspace.workspace-search-frame .ws-browser-layout:not(.is-profile){min-height:0}
+ .reader-root .workspace.workspace-search-frame .ws-catalog-body.is-catalog-list,
+ .reader-root .workspace.workspace-search-frame .ws-catalog-body .catalog-result-list,
+ .reader-root .workspace.workspace-search-frame .ws-catalog-body .catalog-result-list>.catalog-result-section,
+ .reader-root .workspace.workspace-search-frame .catalog-result-list>.catalog-result-section>.live-table-block,
+ .reader-root .workspace.workspace-search-frame .catalog-result-list>.catalog-result-section>.live-table-block>.dashboard-component{
+  display:block;flex:none;height:auto;max-height:none;min-height:0;overflow:visible
+ }
+ .reader-root .workspace.workspace-search-frame .catalog-result-list .live-table-scroll{height:auto;max-height:clamp(170px,50dvh,440px);min-height:0;overflow:auto;max-width:100%;overscroll-behavior:auto}
+ .reader-root .workspace.workspace-search-frame .catalog-result-list .result-pagination{position:static;width:100%}
  .reader-root .workspace.workspace-search-frame .ws-scope-actions{flex-wrap:wrap}
  .reader-root .workspace-search-frame .ws-filter-bottom{flex-wrap:wrap}
  .reader-root .workspace-search-frame .ws-compare{padding:14px}
  .reader-root .workspace-search-frame .profile-main-actions{flex-wrap:wrap}
+}
+
+@media(max-width:800px){
+ .reader-root .workspace.workspace-search-frame .ws-catalog-nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px 4px;overflow:visible}
+ .reader-root .workspace.workspace-search-frame .ws-catalog-nav>button{min-width:0;line-height:1.24;padding:4px 6px;white-space:normal}
+ .reader-root .workspace.workspace-search-frame .ws-catalog-nav>button strong{font-size:13px;white-space:normal}
+ .reader-root .workspace.workspace-search-frame .ws-catalog-nav .reader-shortcuts{grid-column:1/-1;border:0;padding:0;display:flex;gap:8px}
+ .reader-root .workspace.workspace-search-frame .ws-catalog-nav .reader-shortcuts button{padding:3px 6px}
+ .reader-root .workspace.workspace-search-frame .ws-filter-grid{grid-template-columns:minmax(0,1fr);gap:10px}
+ .reader-root .workspace-search-frame .ws-filter-grid:not(.reader-expanded)>.search-picker{display:none}
+ .reader-root .workspace-search-frame .reader-toggle{display:inline-flex;align-items:center;min-height:32px}
+ .reader-root .workspace-search-frame .ws-filter-bottom{justify-content:flex-start;gap:6px 12px;margin-top:7px}
+ .reader-root .workspace.workspace-search-frame .ws-scope-actions{margin-left:auto;justify-content:flex-end}
+ .reader-root .workspace-search-frame .ws-export-options{max-width:calc(100vw - 36px);min-width:min(248px,calc(100vw - 36px))}
+ .reader-root .workspace-search-frame .ws-scope{padding-bottom:12px}
+ .reader-root .workspace-search-frame .ws-section-title{margin-bottom:8px}
+ .reader-root .workspace-search-frame .result-pagination .result-page-actions{flex-wrap:wrap}
+}
+@media(max-width:420px){
+ .reader-root .workspace.workspace-search-frame .ws-catalog-nav>button strong{font-size:12px}
+ .reader-root .workspace.workspace-search-frame .ws-scope-actions{width:100%;margin-left:0;justify-content:space-between}
+ .reader-root .workspace.workspace-search-frame .ws-scope-actions .ws-export-menu{margin-left:auto}
 }

@@ -2,7 +2,7 @@ import React,{useEffect,useMemo,useRef,useState} from 'react';
 import {NetworkCanvas} from './NetworkCanvas.jsx';
 import {SearchPicker} from '../SearchPicker.jsx';
 import {groupNetwork,kindLabels} from './model.mjs';
-import {createStore,titles,saveCsv,downloadJSON} from './store.mjs';
+import {createStore,titles,names,saveCsv,downloadJSON} from './store.mjs';
 
 const number=n=>(n||0).toLocaleString("en-US");
 const initial={data:{nodes:[],edges:[]},loaded:0,loading:true,complete:false,phase:"querying"};
@@ -70,19 +70,27 @@ function SourceFields({record}){
 function Filters({query,tables,onChange}){
  const [term,setTerm]=useState(query.term||"");
  useEffect(()=>setTerm(query.term||""),[query]);
- function change(table,term){
-   onChange({table,term:term.trim(),offset:0,token:query.token});
+ const captions={chemical:"物质",class:"类别",species:"物种",support:"资料类型",stage:"发育阶段",domains:"资料类别",assertion:"判断范围",endpoint:"指标"};
+ const applied=Object.entries(query.facets||{});
+ function reset(table){
+   onChange({table,term:"",offset:0,token:query.token});
  }
- return <form className="sn-tool-section sn-form" onSubmit={e=>{e.preventDefault();change(query.table,term)}}>
+ function submit(e){
+   e.preventDefault();
+   const {table,token,filters,facets,sort,desc}=query;
+   onChange({table,token,filters,facets,sort,desc,term:term.trim(),offset:0})
+ }
+ return <form className="sn-tool-section sn-form" onSubmit={submit}>
   <label className="sn-field">Search · 检索<input type="search" aria-label="检索关系对象" maxLength={512} placeholder="Name, synonym or CAS · 名称、别名或 CAS" value={term} onChange={e=>setTerm(e.target.value)}/></label>
-  <div className="sn-selection-actions"><button type="button" className="ws-link" onClick={()=>change(query.table,"")}>Reset · 重置</button>
+  <div className="sn-selection-actions"><button type="button" className="ws-link" onClick={()=>reset(query.table)}>Reset · 重置</button>
   <button type="submit" className="ws-link">检索</button></div>
-  <details className="sn-display-settings"><summary>资料表与筛选条件</summary>
-   <select aria-label="关系资料表" value={query.table} onChange={e=>change(e.target.value,"")}>
+  <details className="sn-display-settings"><summary>资料表与筛选条件{applied.length||query.filters?.length?" · "+(applied.length+(query.filters?.length||0)):""}</summary>
+   <select aria-label="关系资料表" value={query.table} onChange={e=>reset(e.target.value)}>
     {tables.map(t=><option value={t.id} key={t.id}>{t.title} · {t.name} ({t.component})</option>)}
    </select>
    {query.single&&<p>当前仅显示这一条来源记录及其关联对象。</p>}
    {query.focus&&<p>对象标识　{query.focus.value}</p>}
+   {applied.map(([k,v])=><p key={k}>{captions[k]||k}　{(Array.isArray(v)?v:[v]).map(x=>k==="domains"?titles[x]||x:k==="support"?x==="all"?"全部非预测资料":names[x]||x:x).join("、")}</p>)}
    {query.filters?.map((f,i)=><p key={i}>{f.field} {f.op} {f.value}</p>)}
   </details>
  </form>

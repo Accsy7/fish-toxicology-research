@@ -27,10 +27,10 @@ function Structure({record,ctx}){
  if(!source)return <figure className="profile-no-structure">2D image unavailable · 当前来源未提供可绘制的结构</figure>;
  return <figure ref={target} key={source} className="ws-structure-figure reader-structure">正在绘制二维结构…</figure>
 }
-function Nav({back,detail,open,pane,substance}){
+function Nav({back,detail,open,pane,record,substance}){
  const {index,rows}=detail;
  return <nav className="profile-return" aria-label="Profile navigation / 档案导航">
-  <button className="profile-text-button" onClick={back}><Icon name="back"/>{pane?"Substance profile":"Search results"}</button>
+  <button className="profile-text-button" onClick={back}><Icon name="back"/>{record?"Experimental evidence":pane?"Substance profile":"Search results"}</button>
   {!pane&&<div className="profile-neighbours">
    <span>{index+1} / {rows.length}</span>
    <button aria-label={substance?"Previous substance / 上一个物质":"Previous record / 上一条"} disabled={index===0} onClick={()=>open({...detail,index:index-1})}><Icon name="back"/></button>
@@ -64,7 +64,7 @@ function Evidence({row,network,open}){
     <dl className="er-provenance">{[["Record ID",row.record_id||row.result_id],["Source ID",row.source_id||row.reference_id],["DOI",row.doi],["Reference",row.reference],["Provenance",row.source_row]].map(
       ([k,v])=>v!=null?<div key={k}><dt>{k}</dt><dd>{rawValue(v)}</dd></div>:null)}</dl>
     {row.quality_note&&<p>{row.quality_note}</p>}
-    <div className="ws-actions"><button className="ws-button" onClick={network}>Network · 关系图</button>
+    <div className="ws-actions"><button className="ws-button" disabled={!network} onClick={network}>Network · 关系图</button>
      <button className="ws-link" onClick={open}>Source JSON</button></div>
    </aside>
   </div>
@@ -88,7 +88,9 @@ function Records({items,onOpen,comparison=false}){
 export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,facets}){
  const {table,rows,index,query}=detail,raw=rows[index];
  const item=table.compare&&ctx.identity(table,raw);
- const [pane,change]=useState(""),[offset,page]=useState(0),[record,select]=useState(null);
+ const resume=ctx.memory.reader?.detail===detail?ctx.memory.reader:null;
+ const [pane,change]=useState(resume?.pane||""),[offset,page]=useState(resume?.offset||0),[record,select]=useState(resume?.record||null);
+ useLayoutEffect(()=>{ctx.memory.reader={detail,pane,offset,record}},[detail,pane,offset,record]);
  const state=useRead(ctx.read,"profile",item?{table:table.id,key:item.key,criteria:evidenceFilters(facets),limit:25,offset}:null);
  const source=state.data,r=source?.record||raw;
  const chosen=item&&selected.has(item.id);
@@ -99,9 +101,9 @@ export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,f
  function back(){
    if(record)return select(null);
    if(pane)return change("");
-   onBack()
+   delete ctx.memory.reader;onBack()
  }
- const nav=<Nav {...{back,detail,open,pane,substance:!!item}}/>;
+ const nav=<Nav {...{back,detail,open,pane,record,substance:!!item}}/>;
  if(domainNames[detail.kind])return <div ref={article} className="chemical-profile reader-observation">{nav}
    <Evidence row={raw} open={file} network={openRow}/>
   </div>;
@@ -166,7 +168,7 @@ export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,f
       </>}
       <div className="reader-inline">
        <button className="profile-button profile-button-primary" disabled={!measurements.length} onClick={()=>change("evidence")}>Read evidence<Icon name="arrow"/></button>
-       <button className="profile-text-button" onClick={showGraph}>Network · 关系图<Icon name="arrow"/></button>
+       <button className="profile-text-button" disabled={!source} onClick={showGraph}>Network · 关系图<Icon name="arrow"/></button>
       </div>
      </section>
      <section className="profile-computation-entry">
@@ -184,7 +186,7 @@ export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,f
       <Structure record={r} ctx={ctx}/><Facts fields={[["SMILES",readValue(r,"smiles","isomeric_smiles","canonical_smiles")],["InChIKey",readValue(r,"inchikey","inchi_key")],...ids]}/>
       <Original record={r}/></>}
     {pane==="evidence"&&(record?<Evidence row={record} open={()=>save("experiment.json",JSON.stringify(record,null,2))}
-      network={()=>network({table:source.source,filters:[{field:"record_id",op:"eq",value:String(record.record_id)}],limit:1})}/>:
+      network={source?.source&&record.record_id!=null?()=>network({table:source.source,filters:[{field:"record_id",op:"eq",value:String(record.record_id)}],limit:1}):null}/>:
      <><h1 className="profile-reader-heading">Experimental evidence <span lang="zh-CN">实验与文献</span></h1>
       {state.loading?<p role="status">正在读取…</p>:<Records items={measurements} onOpen={select}/>}
       <div className="reader-inline">

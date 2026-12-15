@@ -23,13 +23,13 @@ function graphToolbar(indexed){
     <label>查找对象<input id="graph-term" type="search" value="${esc(work.graphQuery.term||"")}" placeholder="名称或标识" maxlength="512"></label>
     <label>每次展开<select id="graph-limit">${options([1,5,10,20,40].map(n=>[n,n+" 条"]),work.graphQuery.limit)}</select></label>
     <button class="primary" type="submit">${icon("queries")}查找</button>
-    ${work.result?btn("ws-browse-graph","当前筛选","secondary","","filter"):""}
+    ${(work.scopeFromReader?work.readerScope:work.result)?btn("ws-browse-graph","当前筛选","secondary","","filter"):""}
     ${indexed?btn("ws-graph-atlas","全量总览","secondary","","network"):""}
   </div></form>`
 }
 function fullObservationNetwork(panel){
   const w=work,c=w.cat,version=c.token;
-  const context={available:!!(w.readerScope||w.result),summary:currentTable(w.readerScope?.table||w.query?.table)?.title};
+  const context={available:!!(w.scopeFromReader?w.readerScope:w.result),summary:currentTable(w.readerScope?.table||w.query?.table)?.title};
   const check=document.createElement("canvas").getContext("webgl2");
   if(!check){
     w.graphPane="atlas";w.atlas=true;
@@ -82,7 +82,7 @@ function fullObservationNetwork(panel){
 }
 function mountCatalog(panel){
   const w=work,c=w.cat;
-  const context={atlas:c.tables.some(t=>t.indexed&&t.complete),available:!!(w.readerScope||w.result),summary:currentTable(w.readerScope?.table||w.query?.table)?.title};
+  const context={atlas:c.tables.some(t=>t.indexed&&t.complete),available:!!(w.scopeFromReader?w.readerScope:w.result),summary:currentTable(w.readerScope?.table||w.query?.table)?.title};
   panel.innerHTML='<div class="catalog-network-shell"></div>';
   function navigate(route){
     return async()=>{
@@ -613,8 +613,13 @@ async function graphPng(width,height,draw){
   file(blob,(sample()?"Sample-":"")+"FishToxicology-network.png")
 }
 async function graphAction(action,id,b){
-  if(action==="browse-graph"&&work.readerScope&&!b)return graphHref({...work.readerScope,offset:0,limit:5});
+  if(action==="browse-graph"&&work.scopeFromReader){
+    if(!work.readerScope)return message("请先在检索页选择范围。");
+    work.returnToReader=true;
+    return graphHref({...work.readerScope,offset:0,limit:5})
+  }
   if(action==="browse-graph"||action==="record-graph"){
+    work.returnToReader=false;
     const {table,filters,term,offset,sort,desc}=work.query;
     if(currentTable(table).indexed){
       const r=work.result.rows[Number(id||0)];

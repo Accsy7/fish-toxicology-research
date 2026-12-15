@@ -1,4 +1,4 @@
-import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
+import React,{useLayoutEffect,useMemo,useRef,useState} from "react";
 import {SearchPicker} from "../SearchPicker.jsx";
 import {SearchHit} from "./SearchHit.jsx";
 import {ResultPager,SortableTable} from "./Table.jsx";
@@ -26,6 +26,9 @@ function Menu({name,title,meta,facets,set,read}){
 }
 function Filters({read,table,kind,facets,setFacets,term,onSearch,actions,reset,meta}){
  const fields=meta?.options||{};
+ const [expanded,toggleFilters]=useState(false);
+ const count=["class","species","support"].filter(key=>facets[key]?.length).length;
+ const collapsible=!!(fields.class||fields.species&&kind!=="species"||fields.support);
  const set=(key,value)=>{
    const data={...facets};
    if(value?.length)data[key]=value;else delete data[key];
@@ -38,7 +41,7 @@ function Filters({read,table,kind,facets,setFacets,term,onSearch,actions,reset,m
  const stages=table&&findField(table,"life_stage","exposure_conditions");
  const molecular=kind==="genes"||kind==="proteins";
  return <section className="ws-scope" aria-label="Research filters / 研究范围">
-  <div className="ws-filter-grid">
+  <div className={"ws-filter-grid"+(expanded?" reader-expanded":"")} id="reader-filters">
     <label className="ws-search">检索<input type="search" aria-label="Search catalog" maxLength={512} placeholder={molecular?"Name, gene symbol or ID · 名称、基因或编号":"Name, synonym or CAS · 名称、别名或 CAS"}
       value={term} onChange={e=>onSearch(e.target.value)}/></label>
     {menu("class","Class · 类别")}
@@ -50,6 +53,8 @@ function Filters({read,table,kind,facets,setFacets,term,onSearch,actions,reset,m
       onChange={ids=>set("support",ids.includes("all")&&support!=="all"?"all":ids.includes("default")&&support?[]:ids.filter(id=>id!=="default"&&id!=="all"))}/>}
   </div>
   <div className="ws-filter-bottom">
+    {collapsible&&<button aria-controls="reader-filters" className="reader-toggle ws-link" type="button" aria-expanded={expanded} onClick={()=>toggleFilters(v=>!v)}>
+      {expanded?"收起筛选":"筛选条件"}{count>0?" ("+count+")":""}</button>}
     {(fields.endpoint||stages||fields.assertion)&&<details><summary>More filters · 更多条件</summary><div className="ws-extra-filters">
       {menu("endpoint","Endpoint · 具体指标")}{menu("assertion","判断范围")}
       {stages&&<label>Life stage · 发育阶段<input value={facets.stage||""} aria-label="Life stage" maxLength={512} placeholder="原来源阶段名称" onChange={e=>set("stage",e.target.value)}/></label>}
@@ -142,6 +147,11 @@ export function Search(ctx){
  const queries=Object.fromEntries(visible.map(k=>[k,queryFor(map[k],term,facets,pages[k],pages[k]?.sort)]));
  const current=visible.map(k=>({k,q:queries[k],data:loaded[k]?.key===JSON.stringify(queries[k])?loaded[k].data:null}));
  const ready=current.length&&current.every(i=>i.data);
+ // Only combine domain views that resolve to one physical observation table.
+ const physical=visible.length>1&&visible.every(k=>map[k].domain===k&&map[k].name==="observations"&&map[k].component===first.component&&map[k].source===first.source)
+    ?tables.filter(t=>t.name==="observations"&&!t.derived&&t.component===first.component&&t.source===first.source):[];
+ const combined=physical.length===1?{table:physical[0].id,term:term.trim(),facets:{...facets,domains:visible}}:null;
+ const activeQuery=combined||(visible.length===1?current[0].q:null);
  const rows=ready?current[0].data.rows:[];
  const picked=[...selected.values()];
  useLayoutEffect(()=>{
@@ -151,7 +161,10 @@ export function Search(ctx){
    surface.classList.toggle("is-result-reading",!!domainNames[detail?.kind]);
    if(detail)frame.current.scrollTop=0;
  },[options,detail]);
- useEffect(()=>{ctx.currentScope(ready?current[0].q:null)},[ready,JSON.stringify(queries)]);
+ useLayoutEffect(()=>{
+   const activeFilters=collection!=="chemicals"||term.trim()||Object.keys(facets).length;
+   ctx.currentScope(ready&&activeFilters?activeQuery:null)
+ },[ready,collection,JSON.stringify(queries)]);
  function toggle(items,checked){
    const next=new Map(selected);
    for(const x of items)if(x){if(checked)next.set(x.id,x);else next.delete(x.id)}
@@ -214,7 +227,7 @@ export function Search(ctx){
         onChange={ids=>filter({[collection]:ids,facets:{}})} label={collection==="results"?"资料类别":"分子资料类别"}/>}
        {!!visible.length&&<details className="reader-tools">
         <summary aria-label="资料操作">···</summary>
-        <div>{current.map(({k,q,data})=><button key={k} disabled={!data?.rows.length} onClick={()=>openGraph(q)}>Network · {current.length===1?"当前条件关系图":map[k].title}</button>)}
+        <div>{combined&&<button disabled={!ready} onClick={()=>openGraph(combined)}>Network · 全部所选类别</button>}{current.map(({k,q,data})=><button key={k} disabled={!data?.rows.length} onClick={()=>openGraph(q)}>Network · {current.length===1?"当前条件关系图":domainNames[k]||map[k].title}</button>)}
          <button data-act="goto" data-id="browse" onClick={()=>go("browse")}>按原始字段筛选</button>
          <button onClick={()=>go("inventory")}>文件明细</button></div>
        </details>}

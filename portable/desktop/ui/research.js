@@ -3,6 +3,7 @@ function researchView(){return targetView("research","尚无资料目录","请�
 function showResearch(panel){
   const w=work,c=w.cat,version=c.token;
   const memory=w.research??={};
+  w.scopeFromReader=true;w.readerScope=null;
   panel.innerHTML='<div class="research-host"></div>';
   const activeVersion=()=>w===work&&w.cat.token===version&&panel.isConnected;
   function navigate(next){

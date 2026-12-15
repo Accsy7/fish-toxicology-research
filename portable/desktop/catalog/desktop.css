@@ -98,4 +98,4 @@
 .research-mode #research-workspace{height:calc(100dvh - var(--bar-height,90px));min-height:420px}
 .research-mode .research-host{height:100%;background:#fff}
 .research-mode #research-workspace>.working{height:100%;display:flex;align-items:center;justify-content:center}
-@media(max-width:700px){.research-mode #research-workspace{height:auto;min-height:calc(100dvh - var(--bar-height,90px))}}
+@media(max-width:800px){.research-mode #research-workspace{height:auto;min-height:calc(100dvh - var(--bar-height,90px))}}

@@ -179,7 +179,7 @@ function readBrowse(){
     filters:readConditions(f)}
 }
 async function showBrowse(panel,selected){
-  work.readerScope=null;work.returnToReader=false;
+  work.scopeFromReader=false;work.readerScope=null;work.returnToReader=false;
   const id=selected||work.query?.table||firstTable();
   const t=currentTable(id),q=work.query?.table===id?work.query:{token:work.cat.token,table:id,term:"",limit:work.page,offset:0};
   panel.innerHTML=browserForm(t,q)+'<div id="browse-results" aria-live="polite"></div>';
