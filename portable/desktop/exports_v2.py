@@ -69,12 +69,30 @@ def selected_files(snap,args):
     return files
 
 
+def output_name(fmt,query,example,job):
+    if not isinstance(fmt,str) or fmt not in FORMATS:
+        raise Fault("invalid_request")
+    suffix="."+SUFFIX.get(fmt,fmt)
+    name=request_text(query.get("filename",""),100)
+    if name:
+        if name.lower().endswith(suffix):
+            name=name[:-len(suffix)]
+        if (not name or name[0]=="." or name[-1] in ". "
+                or re.search(r'[\\/:*?"<>|\x00-\x1f]',name)
+                or re.fullmatch(r"(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(?:\..*)?",name,re.I)):
+            raise Fault("invalid_request","请填写文件名，不能包含路径或 Windows 保留名称。")
+    else:
+        name="FishToxicology-"+fmt+"-"+job[:12]
+    return ("Sample-" if example else "")+name+suffix
+
+
 def metadata(snap,args):
     fmt=args.get("format")
     if fmt not in FORMATS or not isinstance(args.get("query"),dict) or args.get("scope") not in ("all","selection","page","filtered","files"):
         raise Fault("invalid_request")
     if (fmt in ("zip","documents","sqlite3","manifest") and args["scope"] not in ("all","files")):
         raise Fault("invalid_request")
+    output_name(fmt,args["query"],snap.example,"preview")
     tables=[]
     files=selected_files(snap,args)
     if fmt=="sqlite3":
@@ -93,7 +111,7 @@ def metadata(snap,args):
     if args["scope"] in ("filtered","page") and tables:
         snap.select(tables[0],args["query"])
     size=sum(member(snap.root,rel).stat().st_size for _,rel,_ in files)
-    return dict(token=snap.token,files=len(files),tables=len(tables),input_bytes=size,
+    return dict(extension=SUFFIX.get(fmt,fmt),token=snap.token,files=len(files),tables=len(tables),input_bytes=size,
                 free=shutil.disk_usage(snap.root).free,example=snap.example,output=str(export_root(snap)),
                 personal=any(c in ("personal","documents") or c.startswith("legacy-") for c,_,_ in files))
 
@@ -189,8 +207,8 @@ def record_line(t,pin,example,row):
     def first(*keys):
         return next((row[k] for k in keys if row.get(k) is not None),"")
     source=t["component"]+"/"+t["name"]+"@"+t["id"]
-    prefix=[source,first("record_id","source_id","taxon_id","gene_id","protein_id","pathway_id","cid","id"),
-            first("name","synonym","property_name","chemical_name","title","symbol"),first("value","value_text"),
+    prefix=[source,first("record_id","chemical_id","source_id","taxon_id","gene_id","protein_id","pathway_id","cid","id"),
+            first("name","preferred_name","synonym","property_name","chemical_name","title","symbol"),first("value","value_text"),
             first("unit"),first("species","scientific_name"),first("support_type"),pin.g["revision"],int(example)]
     data=dict(collection=source,version=pin.g["revision"],example=example,software=VERSION,
               source=t["paths"][0] if len(t["paths"])==1 else t["component"]+"/"+t["name"],record=row)
@@ -204,6 +222,10 @@ def iter_records(ctx,snap,tables,stats):
     cap=request_int(q.get("take",0),0,10**12)
     limit=request_int(q.get("limit",25),1,200) if scope=="page" else cap or None
     begin=request_int(q.get("offset",0),0,10**12) if scope=="page" else 0
+    if scope=="filtered" or (scope!="page" and len(tables)==1):
+        begin=request_int(q.get("start",1),1,10**12)-1
+        if begin and limit is None:
+            limit=10**15
     for t in tables:
         if cap and stats["rows"]>=cap:
             break
@@ -218,57 +240,141 @@ def iter_records(ctx,snap,tables,stats):
                 stats["digest"].update((line+"\n").encode())
                 stats["rows"]+=1
                 count+=1
-                yield prefix,line
+                yield prefix,line,t,row
                 if cap and stats["rows"]>=cap:
                     break
         stats["tables"]+=1
 
-def workbook(path,records):
-    """Stream worksheet XML straight into Zip64, including reversible long cells."""
+def source_columns(t):
+    # Keep the original names wherever possible. Added provenance columns have
+    # reserved names and the lossless JSON value remains independently readable.
+    reserved={"_collection","_revision","_example","part","record_json"}
+    out=[]
+    for key in t["columns"]:
+        name=key
+        while name.casefold() in reserved:
+            name="source_"+name
+        reserved.add(name.casefold())
+        out.append((name,key))
+    if "raw_zlib" in t["columns"] and "original_record" not in t["columns"]:
+        out.append(("original_record","original_record"))
+    return out
+
+
+def native_cells(row,columns):
+    for _,key in columns:
+        value=row.get(key)
+        yield pack(value) if isinstance(value,(dict,list)) else value
+
+
+def workbook(path,records,tables=()):
+    """Single pass, one or more sheets per table, no temporary uncompressed XML."""
+    from xml.sax.saxutils import quoteattr
     ns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     office="http://schemas.openxmlformats.org/officeDocument/2006/relationships"
     package="http://schemas.openxmlformats.org/package/2006/relationships"
     content="application/vnd.openxmlformats-officedocument.spreadsheetml."
+    layouts={t["id"]:source_columns(t) for t in tables}
+    headers={k:tuple(name for name,_ in cols)+("_collection","_revision","_example","part","record_json")
+             for k,cols in layouts.items()}
+    headers[""]=FIELDS
+    column_names=[]
+    for col in range(1,max(map(len,headers.values()))+1):
+        v=col
+        name=""
+        while v:
+            v,i=divmod(v-1,26)
+            name=chr(65+i)+name
+        column_names.append(name)
+    def cell(col,idx,value):
+        addr=column_names[col]+str(idx)
+        if idx!=1 and type(value) in (float,int) and (type(value) is float or abs(value)<10**15):
+            return f'<c r="{addr}"><v>{value}</v></c>'
+        if value is None:
+            return f'<c r="{addr}"/>'
+        text=str(value)
+        if len(text)>15000:
+            text=text[:14990]+"… [JSON]"
+        text=escape(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]"," ",text)).replace("\r","&#13;")
+        style=' s="1"' if idx==1 else ""
+        return f'<c r="{addr}"{style} t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>'
+    def cells(row,idx):
+        height=' ht="25" customHeight="1"' if idx==1 else ""
+        values="".join(cell(col,idx,x) for col,x in enumerate(row))
+        return f'<row r="{idx}"{height}>{values}</row>'.encode()
+    def chunks():
+        for pre,line,*extra in records:
+            if extra:
+                t,row=extra
+                key=t["id"]
+                values=[*native_cells(row,layouts[key]),pre[0],pre[7],pre[8]]
+            else:
+                key=""
+                values=pre
+            for start in range(0,len(line),15000):
+                # Do not duplicate readable values in continuation rows.
+                fields=values if not start else [None]*len(values)
+                yield key,[*fields,str(start//15000+1),line[start:start+15000]]
     with zipfile.ZipFile(path,"x",zipfile.ZIP_DEFLATED,compresslevel=3,allowZip64=True) as z:
         def write(name,doc):
             z.writestr(name,'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+doc)
-        def strings(row,idx):
-            cells=[]
-            for col,x in enumerate(row):
-                txt=escape(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]"," ",str(x)))
-                cells.append(f'<c r="{chr(65+col)}{idx}" t="inlineStr"><is><t xml:space="preserve">{txt}</t></is></c>')
-            return ('<row r="'+str(idx)+'">'+"".join(cells)+"</row>").encode()
-        def chunks():
-            for pre,line in records:
-                # At most 30000 UTF-16 code units per fragment even with surrogate pairs.
-                for start in range(0,len(line),15000):
-                    yield [x[:15000] for x in pre]+[str(start//15000+1),line[start:start+15000]]
         parts=iter(chunks())
         first=next(parts,None)
-        sheet=0
-        while first is not None or sheet==0:
-            sheet+=1
-            with z.open(f"xl/worksheets/sheet{sheet}.xml","w",force_zip64=True) as target:
-                target.write((f'<worksheet xmlns="{ns}"><sheetViews><sheetView workbookViewId="0">'
-                    '<pane ySplit="1" topLeftCell="A2" state="frozen"/></sheetView></sheetViews>'
-                    '<cols><col min="1" max="11" width="24" customWidth="1"/></cols><sheetData>').encode())
-                target.write(strings(FIELDS,1))
+        titles={t["id"]:t["title"] for t in tables}
+        pages=[]
+        def page(key):
+            nonlocal first
+            idx=len(pages)+1
+            name=re.sub(r"[\[\]:*?/\\\x00-\x1f]"," ",titles.get(key,"Records")).strip(" '") or "Records"
+            name=(str(idx)+" "+name).encode("utf-16-le")[:62].decode("utf-16-le","ignore").rstrip(" '")
+            pages.append(name)
+            head=headers[key]
+            last=column_names[len(head)-1]
+            with z.open(f"xl/worksheets/sheet{idx}.xml","w",force_zip64=True) as target:
+                cols="".join(f'<col min="{i}" max="{i}" width="{max(15,min(38,len(k)+5))}" customWidth="1"'+
+                             (' hidden="1"' if key and k in ("_revision","_collection","part","record_json") else "")+
+                             '/>' for i,k in enumerate(head,1))
+                target.write((f'<worksheet xmlns="{ns}"><sheetViews><sheetView workbookViewId="0" showGridLines="1">'
+                    '<pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>'
+                    '<sheetFormatPr defaultRowHeight="18"/><cols>'+cols+'</cols><sheetData>').encode())
+                target.write(cells(head,1))
                 i=1
-                while first is not None and i<=MAX_EXCEL:
+                while first is not None and first[0]==key and i<=MAX_EXCEL:
                     i+=1
-                    target.write(strings(first,i))
+                    target.write(cells(first[1],i))
                     first=next(parts,None)
-                target.write(f'</sheetData><autoFilter ref="A1:K{i}"/></worksheet>'.encode())
-        ids=range(1,sheet+1)
+                target.write(f'</sheetData><autoFilter ref="A1:{last}{i}"/></worksheet>'.encode())
+        if tables:
+            for t in tables:
+                page(t["id"])
+                while first and first[0]==t["id"]:
+                    page(t["id"])
+        else:
+            page("")
+            while first:
+                page("")
+        if first:
+            raise Fault("export","工作表顺序与读取顺序不一致。")
+        ids=range(1,len(pages)+1)
+        write("xl/styles.xml",f'<styleSheet xmlns="{ns}">'
+              '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>'
+              '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
+              '<fill><patternFill patternType="solid"><fgColor rgb="FF24546B"/></patternFill></fill></fills>'
+              '<borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+              '<cellXfs count="2"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+              '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyAlignment="1" applyFont="1" applyFill="1"><alignment vertical="center"/></xf></cellXfs>'
+              '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
         write("[Content_Types].xml",'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
               '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
               '<Default Extension="xml" ContentType="application/xml"/>'
-              f'<Override PartName="/xl/workbook.xml" ContentType="{content}sheet.main+xml"/>'+
+              f'<Override PartName="/xl/workbook.xml" ContentType="{content}sheet.main+xml"/>'
+              f'<Override PartName="/xl/styles.xml" ContentType="{content}styles+xml"/>'+
               "".join(f'<Override PartName="/xl/worksheets/sheet{i}.xml" ContentType="{content}worksheet+xml"/>' for i in ids)+'</Types>')
         write("_rels/.rels",f'<Relationships xmlns="{package}"><Relationship Id="rId1" Type="{office}/officeDocument" Target="xl/workbook.xml"/></Relationships>')
         write("xl/workbook.xml",f'<workbook xmlns="{ns}" xmlns:r="{office}"><sheets>'+
-              "".join(f'<sheet name="Records_{i}" sheetId="{i}" r:id="rId{i}"/>' for i in ids)+'</sheets></workbook>')
+              "".join(f'<sheet name={quoteattr(pages[i-1])} sheetId="{i}" r:id="rId{i}"/>' for i in ids)+'</sheets></workbook>')
         write("xl/_rels/workbook.xml.rels",f'<Relationships xmlns="{package}">'+
+              f'<Relationship Id="rStyle" Type="{office}/styles" Target="styles.xml"/>'+
               "".join(f'<Relationship Id="rId{i}" Type="{office}/worksheet" Target="worksheets/sheet{i}.xml"/>' for i in ids)+'</Relationships>')
 
 
@@ -279,7 +385,8 @@ def read_excel(path):
     try:
         for sheet in book:
             rows=sheet.iter_rows(values_only=True)
-            if tuple(next(rows))!=FIELDS:
+            header=tuple(next(rows))
+            if header[-2:]!=("part","record_json"):
                 raise Fault("export")
             for row in rows:
                 if row[-2]=="1" and parts:
@@ -314,10 +421,21 @@ def read_lines(path,fmt):
                 if not line.startswith(prefix) or not line.endswith("');\n"):
                     raise Fault("export")
                 # Decode the literal pair, never execute text read from an export.
-                values=re.fullmatch(r"'((?:[^']|'')*)','((?:[^']|'')*)'",line[len(prefix)-1:-3])
-                if not values:
+                pos=len(prefix)
+                while True:
+                    pos=line.find("'",pos)
+                    if pos<0:
+                        raise Fault("export")
+                    if line[pos+1:pos+2]!="'":
+                        break
+                    pos+=2
+                if line[pos:pos+3]!="','":
                     raise Fault("export")
-                yield values[2].replace("''","'")
+                text=line[pos+3:-4]
+                decoded=text.replace("''","'")
+                if decoded.replace("'","''")!=text:
+                    raise Fault("export")
+                yield decoded
             raise Fault("export")
     else:
         with path.open(encoding="utf-8-sig",newline="") as f:
@@ -331,19 +449,22 @@ def records_export(ctx,snap,fmt,path):
     records=iter_records(ctx,snap,tables,stats)
     with closing(records):
         if fmt=="xlsx":
-            workbook(path,records)
+            workbook(path,records,tables)
         elif fmt=="sql":
             with path.open("x",encoding="utf8",newline="\n") as f:
                 f.write(SQL_HEAD)
-                for pre,line in records:
+                for pre,line,t,row in records:
                     f.write("INSERT INTO catalog_records VALUES ('"+pre[0].replace("'","''")+"','"+line.replace("'","''")+"');\n")
                 f.write("COMMIT;\n")
         else:
             with path.open("x",encoding="utf-8-sig",newline="") as f:
                 w=csv.writer(f)
-                w.writerow(FIELDS)
-                for pre,line in records:
-                    w.writerow([clean(v) for v in pre]+[1,line])
+                columns=source_columns(tables[0]) if len(tables)==1 else None
+                w.writerow([clean(k) for k,_ in columns]+["_collection","_revision","_example","part","record_json"]
+                           if columns else FIELDS)
+                for pre,line,t,row in records:
+                    values=[*native_cells(row,columns),pre[0],pre[7],pre[8]] if columns else pre
+                    w.writerow([v if type(v) in (int,float) else clean(v) for v in values]+[1,line])
     digest=hashlib.sha256()
     count=0
     csv.field_size_limit(128*MIB)
@@ -365,8 +486,11 @@ def run(ctx):
     root=export_root(snap)
     root.mkdir(parents=True,exist_ok=True)
     check_room(root,meta["input_bytes"] if fmt in ("zip","sqlite3") else MIB,floor=128*MIB)
-    label=("Sample-" if snap.example else "")+"FishToxicology-"+fmt+"-"+ctx.job[:12]+"."+SUFFIX.get(fmt,fmt)
+    label=output_name(fmt,args["query"],snap.example,ctx.job)
     target=safe(root/label)
+    if target.exists():
+        label=target.stem+"-"+ctx.job[:12]+target.suffix
+        target=safe(root/label)
     details={}
     with tempfile.TemporaryDirectory(prefix="preparing-",dir=root) as scratch:
         path=safe(Path(scratch)/label)

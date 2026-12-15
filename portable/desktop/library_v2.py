@@ -517,6 +517,9 @@ class LibraryService:
             raise Fault("version_conflict")
         if kind in ("names_local","ecotox_local","personal_restore"):
             safe(args["path"],file=True)
+        if kind=="export_library" and isinstance(args["query"],dict):
+            from exports_v2 import output_name
+            output_name(args["format"],args["query"],False,"preview")
         if kind in ("export_library","restore_library"):
             from catalogue_v2 import stamp
             if args["token"]!=stamp(self,key)[0]:

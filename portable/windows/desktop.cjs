@@ -260,9 +260,12 @@ async function main(){
     await click("goto","queries");await click("goto","browse");
     await page.setViewportSize({width:320,height:840});await screenshot("sources-mobile");
     await page.setViewportSize({width:1440,height:960});
-    await click("ws-scope");await click("ws-filtered","csv");await click("ws-start-export");
+    await click("ws-scope");await click("ws-filtered","csv");
+    await page.fill("#export-filename","筛选明细");
+    await screenshot("export-range");await click("ws-start-export");
     await page.locator(".task").first().locator('[data-id="exports"]').waitFor();
     assert((await page.locator(".task").first().innerText()).includes("18 条"));
+    assert((await page.locator(".task").first().innerText()).includes("筛选明细.csv"));
     await click("goto","queries");await click("goto","browse");
     await page.selectOption("#browse-table",{label:"化合物"});
     await page.waitForFunction(()=>document.querySelectorAll(".browse-table tbody tr").length===7);

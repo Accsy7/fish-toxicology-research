@@ -91,7 +91,7 @@ async function exportPlan(args){
   const rows=["xlsx","sql","csv"].includes(args.format),t=currentTable(args.query.table);
   const selection=args.tables.map(id=>currentTable(id)?.title).join("、");
   const name=formatNames[args.format],scope=args.format==="documents"?"个人文档":args.format==="sqlite3"?args.query.path:scopeNames[args.scope];
-  const details=rows?"按当前版本逐条写入，保留原值及来源。大表可能耗时较长。":"zip"===args.format?"逐个核对文件摘要。完整归档包括原件和索引，不含软件和任务记录。":
+  const details=args.format==="xlsx"?"分表写入原字段，单表超限自动续表。隐藏列保留来源、版本和完整记录。":rows?"按当前版本逐条写入，保留原值及来源。大表可能耗时较长。":"zip"===args.format?"逐个核对文件摘要。完整归档包括原件和索引，不含软件和任务记录。":
     args.format==="schema"?"生成空表结构，不包含记录、触发器或视图。":"写完后校验导出结果。";
   work.export=args;
   show("导出"+name,`<div data-workspace-confirm><dl class="plan">
@@ -100,7 +100,9 @@ async function exportPlan(args){
     <dt>涉及资料</dt><dd>${data.tables?nfmt(data.tables)+" 张表　·　":""}${nfmt(data.files)} 个文件</dd>
     <dt>源文件大小</dt><dd>${bytes(data.input_bytes)}　·　可用 ${bytes(data.free)}</dd>
     <dt>保存位置</dt><dd>${esc(data.output)}</dd></dl>
-    ${rows&&args.scope!=="page"?'<label>最多导出条数（留空为全部）<input type="number" id="export-take" min="1" max="1000000000000" placeholder="全部" step="1"></label>':""}
+    <label class="export-name">文件名（可选）<span><input type="text" id="export-filename" maxlength="80" placeholder="自动命名" autocomplete="off"><span>.${esc(data.extension)}</span></span></label>
+    ${rows&&args.scope!=="page"?`<div class="range-fields">${data.tables===1?'<label>从第几条开始<input type="number" id="export-start" min="1" max="1000000000000" value="1" step="1"></label>':""}
+      <label>最多导出条数<input type="number" id="export-take" min="1" max="1000000000000" placeholder="全部" step="1"></label></div>`:""}
     <p>${esc(details)} 源文件大小不代表最终占用。可在任务记录里停止或查看结果。</p>
     ${data.personal?'<p class="notice amber">所选范围含个人资料，请妥善保管导出文件。</p>':""}</div>`,
     btn("close","取消")+btn("ws-start-export","开始导出","primary","","download"))
@@ -436,9 +438,11 @@ async function workspaceAction(a,id,b){
     return exportPlan({...exportArgs("sqlite3","all",{path:entry.path}),token:db.token});
   }
   if(a==="start-export"){
-    const args=work.export,cap=$("#export-take");
-    if(cap&&!cap.reportValidity())return;
-    if(cap?.value)args.query.take=Number(cap.value);
+    const args=work.export,cap=$("#export-take"),start=$("#export-start");
+    if(cap&&!cap.reportValidity()||start&&!start.reportValidity())return;
+    args.query.filename=$("#export-filename").value.trim();
+    args.query.take=Number(cap?.value||0);
+    args.query.start=Number(start?.value||1);
     return task("export_library",args)
   }
   if(a==="scope"){

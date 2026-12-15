@@ -137,6 +137,19 @@ class Workspace(unittest.TestCase):
             self.assertEqual(r["tables"],len(self.tables))
             if fmt=="xlsx":
                 values=list(read_excel(path))
+                from openpyxl import load_workbook
+                book=load_workbook(path,read_only=True)
+                try:
+                    self.assertEqual(len(book.sheetnames),len(self.tables))
+                    sheet=next(sh for sh in book if sh.title.endswith("实验与性质"))
+                    headers,first=tuple(sheet.iter_rows(max_row=2,values_only=True))
+                    self.assertIsInstance(first[headers.index("value")],float)
+                    self.assertEqual(first[headers.index("record_id")],"EX-001")
+                    syn=next(sh for sh in book if sh.title.endswith("同义词"))
+                    formula=[c for row in syn for c in row if c.value=="=demo"]
+                    self.assertEqual([c.data_type for c in formula],["s"])
+                finally:
+                    book.close()
             elif fmt=="sql":
                 with sqlite3.connect(":memory:") as db:
                     db.executescript(path.read_text("utf8"))
@@ -156,6 +169,23 @@ class Workspace(unittest.TestCase):
         self.assertEqual(self.export("csv","filtered",q)[1]["rows"],10)
         self.assertEqual(self.export("csv","page",q)[1]["rows"],3)
         self.assertEqual(self.export("csv","filtered",dict(q,take=4))[1]["rows"],4)
+
+    def test_native_columns_and_safe_range(self):
+        from exports_v2 import output_name
+        q=dict(table=self.tables["observations"],start=3,take=7,filename="摘录.csv",sort="value",desc=True)
+        path,r=self.export("csv","filtered",q)
+        self.assertEqual(r["file"],"Sample-摘录.csv")
+        with path.open(encoding="utf-8-sig",newline="") as src:
+            data=list(csv.DictReader(src))
+        self.assertEqual(len(data),7)
+        self.assertEqual(data[0]["value"],"35.25")
+        self.assertEqual(data[-1]["record_id"],"EX-030")
+        path2,_=self.export("csv","filtered",q)
+        self.assertNotEqual(path,path2)
+        self.assertEqual(path.read_bytes(),path2.read_bytes())
+        for bad in ("../file","CON","lpt1.xlsx","abc:xyz",r"bad\file","...","abc."):
+            with self.assertRaises(Fault):
+                output_name("xlsx",dict(filename=bad),False,"abc")
 
     def test_files(self):
         for fmt in ("dictionary","manifest","schema"):
