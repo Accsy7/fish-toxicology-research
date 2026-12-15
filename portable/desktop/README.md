@@ -1,6 +1,6 @@
 # FishToxicology Desktop 2
 
-**Windows x64 · 2.0.0-rc.5 · 候选版**　[使用说明](使用说明.txt) · [原版功能核对](原版功能核对.md) · [托管构建](../../.github/workflows/portable.yml) · [旧便携版](../README.md) · [构建与维护](../windows/README.md)
+**Windows x64 · 2.0.0-rc.6 · 候选版**　[使用说明](使用说明.txt) · [原版功能核对](原版功能核对.md) · [托管构建](../../.github/workflows/portable.yml) · [旧便携版](../README.md) · [构建与维护](../windows/README.md)
 
 桌面版可以独立安装。程序、管理记录、用户资料分开存放。安装时不下载研究数据库。程序本身不需要海外账户或本机 Python 环境。
 
@@ -15,7 +15,7 @@
 
 | 存放内容 | 位置 |
 | --- | --- |
-| 程序及卸载、恢复入口 | `%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.5` |
+| 程序及卸载、恢复入口 | `%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.6` |
 | 管理记录、设置、日志和示例 | `%LOCALAPPDATA%\FishToxicology\Desktop2` |
 | 个人资料库 | 用户指定文件夹下的 `FishToxicology-Library` |
 | 新下载、索引、跨盘提示和断点 | 资料库内的 `.fish-v2`，移动时务必保留 |

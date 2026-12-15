@@ -171,14 +171,14 @@ jobs:
         if: steps.archive.outputs.rebuild == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 61ac1e76eb99f9a3cc4807948292c3d1f36d68fc
-          path: history/rc4
+          ref: bd4c6d691c9065373aea43a7c63d5e0d08a000dd
+          path: history/rc5
           persist-credentials: false
       - name: Rebuild the actual prior candidate for upgrade QA
         if: steps.archive.outputs.rebuild == 'true'
         run: |
-          $env:GITHUB_SHA = "61ac1e76eb99f9a3cc4807948292c3d1f36d68fc"
-          python -I -B -X utf8 history/rc4/portable/windows/package_desktop.py "$env:RUNNER_TEMP\previous"
+          $env:GITHUB_SHA = "bd4c6d691c9065373aea43a7c63d5e0d08a000dd"
+          python -I -B -X utf8 history/rc5/portable/windows/package_desktop.py "$env:RUNNER_TEMP\previous"
       - name: Check the bundled interface syntax
         run: |
           Get-ChildItem portable/desktop/ui/*.js | ForEach-Object {

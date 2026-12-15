@@ -13,7 +13,7 @@ import uuid
 
 from diagnostics import Fault, classify
 
-VERSION = "2.0.0-rc.5"
+VERSION = "2.0.0-rc.6"
 SCHEMA = 2
 KINDS = {"catalog_zip","base_media","restore_library","adopt_legacy","personal_import","personal_index","personal_restore","personal_embed","export_library","audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
 STATES = ("queued","running","cancelling","cancelled","complete","interrupted","failed","blocked")

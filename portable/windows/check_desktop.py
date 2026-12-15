@@ -147,10 +147,10 @@ def uninstall(interactive=False):
         raise AssertionError("Stale uninstall registration")
 
 
-HISTORY="2.0.0-rc.4"
+HISTORY="2.0.0-rc.5"
 PRIOR=INSTALLED.parent/HISTORY
 OLDER=PRIOR/"FishToxicology.exe"
-PRIOR_HASH="d011884997d28874fd675fe7290e67a6df6763facbd66f97740df97bd271ae6e"
+PRIOR_HASH="e0548043314482b428a178153b5d76257ee430eb43cc3695ce091e26bb75f9aa"
 PREVIOUS=TEMP/"previous"
 PRIOR_SETUP=PREVIOUS/"dist"/("FishToxicology-Setup-"+HISTORY+"-x64.exe")
 
@@ -163,7 +163,7 @@ def install_prior():
     subprocess.run([PRIOR_SETUP,"/VERYSILENT","/SUPPRESSMSGBOXES","/SP-","/NORESTART"],timeout=120,check=True)
     subprocess.run([PRIOR/"Uninstall.exe","--check-registration"],timeout=20,check=True)
     manifest=json.loads((PRIOR/"distribution.json").read_bytes())
-    assert manifest["version"]==HISTORY and manifest["commit"]=="61ac1e76eb99f9a3cc4807948292c3d1f36d68fc"
+    assert manifest["version"]==HISTORY and manifest["commit"]=="bd4c6d691c9065373aea43a7c63d5e0d08a000dd"
     assert not manifest["private_materials"]
     for item in manifest["files"]:
         assert hashof(PRIOR/item["path"])==item["sha256"]
@@ -222,7 +222,7 @@ def verify_rollback(key):
     subprocess.run([PRIOR/"maintenance/unins000.exe","/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"],
                    timeout=100,check=True)
     assert not OLDER.exists() and all(hashof(p)==sha for p,sha in before.items())
-    print("PASS: rc.4 to current and back, historic generation and query, interactive setup, cancel and uninstall")
+    print("PASS: rc.5 to current and back, historic generation and query, interactive setup, cancel and uninstall")
 
 
 def main():
@@ -309,7 +309,7 @@ def main():
             print("\nSHA-256 `"+digest+"`\n",file=report)
             print("- 当前账户安装、同版修复、托盘启动、异常恢复、静默卸载及保留资料均通过。",file=report)
             prior="原安装包" if hashof(PRIOR_SETUP)==PRIOR_HASH else "固定提交重构建"
-            print("- 已验证 rc.4（"+prior+"）接续、回退、图形安装和卸载确认。使用合成资料。",file=report)
+            print("- 已验证 rc.5（"+prior+"）接续、回退、图形安装和卸载确认。使用合成资料。",file=report)
             print("- 未签名。尚需接收机验收、实际规模验证及独立发布复核。",file=report)
 
 

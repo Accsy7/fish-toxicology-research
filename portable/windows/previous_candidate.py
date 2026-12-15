@@ -1,4 +1,4 @@
-"""Obtain the exact rc.4 installer previously checked on hosted Windows, never a floating latest build."""
+"""Obtain the exact rc.5 installer previously checked on hosted Windows, never a floating latest build."""
 import hashlib
 from io import BytesIO
 import os
@@ -11,10 +11,10 @@ if (os.name!="nt" or os.environ.get("GITHUB_ACTIONS")!="true"
     raise SystemExit("Only for a hosted Windows runner")
 
 REPO="Accsy7/fish-toxicology-research"
-ARTIFACT="16849816294"
-ZIP_SHA="2d8d028d4a5ad87c0c37385b7919fb26127ddb329f0530b83a3eaced3517d232"
-FILE_SHA="d011884997d28874fd675fe7290e67a6df6763facbd66f97740df97bd271ae6e"
-NAME="FishToxicology-Setup-2.0.0-rc.4-x64.exe"
+ARTIFACT="16912346930"
+ZIP_SHA="d4eb3d38bb6013cb129cf8db6dfeed7dc8c3d11f80a8267334fa2b818024c823"
+FILE_SHA="e0548043314482b428a178153b5d76257ee430eb43cc3695ce091e26bb75f9aa"
+NAME="FishToxicology-Setup-2.0.0-rc.5-x64.exe"
 
 
 def obtain():
@@ -45,6 +45,6 @@ def obtain():
 
 if __name__=="__main__" and not obtain():
     # A retained Actions artifact expires. The immutable source checkout is used afterwards.
-    print("Original candidate unavailable, using pinned rc.4 source instead.")
+    print("Original candidate unavailable, using pinned rc.5 source instead.")
     with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf8") as output:
         print("rebuild=true",file=output)
