@@ -344,13 +344,13 @@ def example_graph(ctx,folder):
     """Make the same data-only adjacency format used by the original reader."""
     import struct
     # Every edge is derived from the synthetic rows below.
-    nodes=[(0,"D01","示例物质 A"),(0,"D02","示例物质 B"),
+    nodes=[(0,f"D0{i+1}","示例物质 "+chr(65+i)) for i in range(6)]+[
            (1,"1","Oryzias melastigma"),(1,"2","Oryzias latipes"),
            (2,"1","演示指标 1"),(2,"2","演示指标 2"),(2,"3","演示指标 3")]
     adj=[[] for _ in nodes]
     rows=[]
     for i in range(38):
-        cells=((i//2)%2,2+i%2,4+i%3,0xffffffff)
+        cells=((i//2)%6,6+i%2,8+i%3,0xffffffff)
         rows.append(cells)
         for n in cells[:-1]:
             adj[n].append(i)
@@ -413,7 +413,9 @@ def example(ctx):
                     CREATE TABLE genes(gene_id TEXT PRIMARY KEY,symbol TEXT,taxon_id INTEGER);
                     CREATE TABLE proteins(protein_id TEXT PRIMARY KEY,name TEXT,gene_id TEXT);
                     CREATE TABLE mechanism_evidence(mechanism_id TEXT PRIMARY KEY,subject TEXT,predicate TEXT,object TEXT);
-                    INSERT INTO chemicals VALUES ('D01','示例物质 A','Family A'),('D02','示例物质 B','Family B');
+                    INSERT INTO chemicals VALUES ('D01','示例物质 A','Family A'),('D02','示例物质 B','Family B'),
+                        ('D03','示例物质 C','Family A'),('D04','示例物质 D','Family C'),
+                        ('D05','示例物质 E','Family B'),('D06','示例物质 F','Family A'),('D07','示例物质 G','Family C');
                     INSERT INTO sources VALUES ('S01','示例记录集 A',2025),('S02','示例记录集 B',2026);
                     INSERT INTO pathways VALUES ('P01','演示通路');
                     INSERT INTO pathway_members VALUES ('P01','G01','PR01');
@@ -423,7 +425,7 @@ def example(ctx):
                 """)
                 con.executemany("INSERT INTO observations VALUES(?,?,?,?,?,?,?,?,?)",[
                     (f"EX-{i+1:03}",("toxicity","properties","environment","bioactivity")[i%4],1+i%2,
-                     "D0"+str(1+(i//2)%2),"演示指标 "+str(i%3+1),"S0"+str(1+(i//3)%2),
+                     "D0"+str(1+(i//2)%6),"演示指标 "+str(i%3+1),"S0"+str(1+(i//3)%2),
                      "pending_verification",i+.25,"示例单位") for i in range(38)])
                 con.commit()
             publish(path,db)

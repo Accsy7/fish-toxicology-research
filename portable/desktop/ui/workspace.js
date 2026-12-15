@@ -4,7 +4,7 @@ let work={};
 function syncWorkspace(){
   const stamp=JSON.stringify([state.library,state.online,state.versions.filter(v=>v.active).map(v=>v.id).sort()]);
   if(work.stamp===stamp)return;
-  work={stamp,scopes:{},trail:[],selection:new Set(),lookup:{},page:25};
+  work={stamp,scopes:{},trail:[],selection:new Set(),chosen:new Map(),lookup:{},page:25};
   if(modal.open&&modal.querySelector("[data-workspace-confirm]"))modal.close();
 }
 function options(values,value){
@@ -12,6 +12,10 @@ function options(values,value){
 }
 function fieldName(key){
   const names={...fieldTitles,record_id:"记录编号",chemical_id:"化合物",source_id:"资料来源",value:"原始值",
+    name_zh:"中文名",preferred_name:"首选名",qualifier:"限定符",assertion_kind:"断言类型",review_status:"复核状态",
+    reference:"参考资料",exposure_conditions:"暴露条件",medium:"介质",life_stage:"阶段",temperature_c:"温度 (°C)",
+    identifier:"标识值",namespace:"标识类型",source_url:"来源地址",asset_path:"原件位置",source_row:"原始行号",
+    category:"类别",accession:"登录号",external_member_id:"外部编号",name:"名称",inchi_key:"InChIKey",
     domain:"领域",property_name:"指标",support_type:"证据类型",unit:"单位",symbol:"符号",category_id:"家族",
     document_id:"文档编号",passage_id:"片段",location:"原文位置",text:"原文",gene_id:"基因",protein_id:"蛋白质",
     title:"标题",year:"年份",publication_year:"发表年份",format:"格式",passages:"片段数",bytes:"字节"};
@@ -192,22 +196,28 @@ async function runBrowse(q){
 }
 function drawRows(){
   const q=work.query,r=work.result,t=currentTable(q.table),dst=$("#browse-results");
+  work.visible=r.rows.map(row=>chemicalRow(t,row));
+  const hasChoices=work.visible.some(Boolean);
   const fields=t.columns,sort=q.sort;
   const header=fields.map(k=>`<th scope="col" aria-sort="${sort===k?q.desc?"descending":"ascending":"none"}">
     ${btn("ws-sort",fieldName(k),"link",k,sort===k?q.desc?"down":"up":"")}<small>${esc(k)}</small></th>`).join("");
-  const rows=r.rows.map((row,i)=>`<tr><td>${btn("ws-row","详情","link",i)}</td>${fields.map(k=>{
+  const rows=r.rows.map((row,i)=>`<tr><td><div class="record-control">${work.visible[i]?`<input type="checkbox" name="compare-row" value="${i}" aria-label="勾选物质 ${esc(work.visible[i].name)}">`:""}${btn("ws-row","详情","link",i)}</div></td>${fields.map(k=>{
     const value=valueText(row[k]);return `<td title="${esc(value.slice(0,400))}">${esc(value.length>100?value.slice(0,100)+"…":value)}</td>`
   }).join("")}</tr>`).join("");
   dst.innerHTML=`<div class="result-line"><h2>${esc(t.title)} <small>${r.rows.length?nfmt(q.offset+1)+" – "+nfmt(q.offset+r.rows.length)+" 条":"0 条"}　·　${r.elapsed_ms} ms</small></h2>
     ${actions(btn("ws-browse-graph","Network","link","","network"),btn("ws-scope","导出","secondary","","download"))}</div>
-    ${rows?`<div class="tablewrap browse-table"><table><thead><tr><th>记录</th>${header}</tr></thead><tbody>${rows}</tbody></table></div>`:
+    <div id="comparison-tools" hidden></div>
+    ${rows?`<div class="tablewrap browse-table"><table><thead><tr><th><div class="record-control">${hasChoices?'<input id="compare-page" type="checkbox" aria-label="选择本页全部物质">':""}记录</div></th>${header}</tr></thead><tbody>${rows}</tbody></table></div>`:
       empty("queries","没有匹配的记录","请检查关键词、字段及资料版本。",false)}
     <div class="result-foot"><label>每页<select id="row-limit">${options([5,10,25,50,100,200].map(n=>[n,n+" 条"]),q.limit)}</select></label>
       <small>版本 ${esc(r.version)}</small>${paginator(q.offset,q.limit,r.more,"ws-browse-page")}</div>`;
+  refreshSelection();
 }
 function showRow(i){
   const row=work.result.rows[i],t=currentTable(work.query.table);
-  show(t.title,`<p>${esc(labels[t.component])}　·　${esc(t.source)}　·　${esc(work.result.version)}</p>${rowDetails(row)}`,
+  work.selectedRow=row;
+  show(t.title,`<p data-workspace-confirm>${esc(labels[t.component])}　·　${esc(t.source)}　·　${esc(work.result.version)}</p>${rowDetails(row)}`,
+    relatedButtons(t,row)+
     (t.component==="personal"&&row.document_id?btn("ws-read","阅读原文","secondary",row.document_id,"book"):"")+
     btn("ws-record-graph","在关系图中定位","secondary",i,"network")+btn("close","关闭"),true)
 }
@@ -331,6 +341,7 @@ function collectionDialog(){
 }
 const checked=name=>[...modal.querySelectorAll('input[name="'+name+'"]:checked')].map(el=>el.value);
 async function workspaceAction(a,id,b){
+  if(a.startsWith("cmp-"))return compareAction(a.slice(4),id);
   if(a.startsWith("graph-")||a==="quick-graph"||a==="browse-graph"||a==="record-graph")return graphAction(a,id,b);
   if(a==="base-media"){
     show("基础分发库",`<p>选择本人获准取得的基础分发库清单和归档所在目录。兼容浏览器下载的整包、分片和原始附件。未下载时可先查看缺件。</p>

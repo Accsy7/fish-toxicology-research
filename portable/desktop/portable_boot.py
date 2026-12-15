@@ -29,6 +29,7 @@ STATIC={"/":("index.html","text/html; charset=utf-8"),
         "/workspace.js":("workspace.js","text/javascript; charset=utf-8"),
         "/atlas.js":("atlas.js","text/javascript; charset=utf-8"),
         "/papers.js":("papers.js","text/javascript; charset=utf-8"),
+        "/profiles.js":("profiles.js","text/javascript; charset=utf-8"),
         "/network.js":("network.js","text/javascript; charset=utf-8"),
         "/desktop.js":("desktop.js","text/javascript; charset=utf-8"),
         "/medaka-filled.png":("medaka-filled.png","image/png")}
@@ -142,7 +143,7 @@ def api(s,action,data):
         if job["library"]!=key:
             raise Fault("invalid_request")
         return dict(events=store.events(job["id"]))
-    if action in ("catalogue","browse","network","atlas","inventory","export-plan"):
+    if action in ("catalogue","browse","network","atlas","profile","attachment","inventory","export-plan"):
         from catalogue_v2 import Snapshot
         from network_v2 import network
         from exports_v2 import metadata
@@ -154,6 +155,9 @@ def api(s,action,data):
             return snap.info()
         if action=="browse":
             return snap.query(args)
+        if action in ("profile","attachment"):
+            from profiles_v2 import profile,attachment
+            return (profile if action=="profile" else attachment)(snap,args)
         if action=="atlas":
             from network_v2 import atlas
             return atlas(snap,args),"application/octet-stream","network.bin"

@@ -280,3 +280,70 @@ input[type=checkbox]{appearance:auto;width:16px;height:16px;min-height:16px;marg
 #modal-title,.d-body li{overflow-wrap:anywhere}
 .file-address,.file-hint,.data-alternate-action,.progressinfo,.paper-info{font-variant-numeric:tabular-nums}
 button[aria-busy=true]:not(.link){opacity:.85}
+
+/* Substance dossiers and a cross-page comparison sheet. */
+.record-control,#comparison-tools,.group-label,#comparison-status,.group-label label{display:flex;align-items:center;gap:12px}
+.record-control{white-space:nowrap}
+.record-control input,.group-picker input{accent-color:var(--accent);cursor:pointer;width:16px;height:16px;margin:0;min-height:0}
+.browse-table tr.chosen td,.browse-table tr.chosen:hover td{background:#f0f9fd}
+.browse-table tr.chosen td:first-child{box-shadow:inset 3px 0 #1589a9,1px 0 var(--border)}
+#comparison-tools,.group-label,#comparison-status{flex-wrap:wrap}
+#comparison-tools,.group-label{justify-content:space-between}
+#comparison-tools{padding:11px 15px;margin-bottom:12px;border:1px solid #c9e2ee;background:#f6fbfd;border-radius:6px}
+#comparison-tools strong,.group-label b,#comparison-status b{font-variant-numeric:tabular-nums;font-weight:600}
+#comparison-tools strong{font-size:17px;color:var(--accent)}
+#comparison-tools button,.group-label button,.group-label select{min-height:33px;padding-block:4px}
+dialog.compare{width:min(1220px,calc(100% - 32px));max-height:calc(100dvh - 40px);border-radius:8px}
+dialog.compare[open]{display:flex;flex-direction:column}
+.compare>.d-head,.compare>.d-foot{flex:none}
+.compare>.d-body{min-width:0;overflow:auto;overscroll-behavior:contain;padding-block:16px 20px}
+.compare .d-head h2{letter-spacing:-.3px}
+.compare .d-foot{padding-block:14px}
+.group-label{font-size:14px}
+.group-label select{height:34px;padding:4px 8px}
+.group-label label{gap:8px;font-weight:400;color:var(--quiet)}
+.group-picker{margin-top:8px}
+.group-picker summary,.profile-raw summary{color:var(--accent);font-size:13px;cursor:pointer;width:fit-content}
+.group-picker .table-picker{margin:8px 0}
+#comparison-status{padding:10px 0 14px;font-size:13px;color:var(--quiet);gap:6px 12px}
+#comparison-status small{margin-left:auto;font-size:12px}
+#comparison-status progress{width:88px;height:5px;accent-color:var(--accent)}
+#comparison-status .link{min-height:22px;padding:0}
+#comparison-grid{max-height:56dvh;border:1px solid var(--rule);border-radius:6px;overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#b2c6d4 transparent}
+#comparison-grid table{border-collapse:separate;border-spacing:0;min-width:100%;width:auto}
+#comparison-grid th,#comparison-grid td{padding:12px 16px;text-align:left;white-space:pre-line;vertical-align:top;line-height:1.6;overflow-wrap:anywhere}
+#comparison-grid th{background:var(--soft);position:sticky;z-index:1}
+#comparison-grid th:first-child{left:0;min-width:102px;white-space:nowrap}
+#comparison-grid thead th{top:0;background:#eff6fa;vertical-align:middle}
+#comparison-grid thead th:first-child{z-index:2}
+#comparison-grid thead th span{font-size:12px;font-weight:400;color:var(--quiet)}
+#comparison-grid thead strong{display:block;font-size:16px;color:var(--ink);margin-top:3px;font-weight:600}
+#comparison-grid tr:last-child td,#comparison-grid tbody tr:last-child th{border-bottom:0}
+#comparison-grid tr>*+*{min-width:218px;border-left:1px solid #e2ebf1}
+#comparison-grid .profile-raw{margin-top:5px}
+#comparison-grid .record-fields{display:block;padding:0;margin:4px 0}
+#comparison-grid .record-fields dt{padding:6px 0 0;font-size:12px;color:var(--quiet);font-weight:500;border:0}
+#comparison-grid .record-fields dt small{display:inline;margin-left:5px}
+#comparison-grid .record-fields dd{padding:2px 0 6px}
+#comparison-grid .link{font-size:12px;padding-block:5px}
+.obs+.obs{border-top:1px solid #e7edf2}
+.obs summary{padding:10px 0;cursor:pointer}
+.obs summary::marker,.profile-raw summary::marker,.group-picker summary::marker{color:#658ca2}
+.obs:first-child summary{padding-top:0}
+.obs summary:hover{color:var(--accent)}
+.obs summary b,.obs summary small{display:block;margin:2px 0 0 13px;line-height:1.6}
+.obs summary b{font-variant-numeric:tabular-nums;color:#124766;font-weight:600}
+.obs summary small,#comparison-grid small{color:var(--secondary);font-size:12px}
+@media(max-width:680px){
+  dialog.compare{width:calc(100% - 12px);max-height:calc(100dvh - 12px)}
+  .compare .d-body,.compare .d-head,.compare .d-foot{padding:12px}
+  .compare .d-head h2{font-size:16px}
+  .group-label,.group-label .actions,#comparison-tools .actions{gap:6px}
+  #comparison-status small{margin-left:0}
+  #comparison-grid th,#comparison-grid td{padding:9px}
+  #comparison-grid tr>*+*{min-width:176px}
+  #comparison-grid th:first-child{min-width:70px;font-size:12px;padding-inline:7px}
+  #comparison-grid thead strong{font-size:14px}
+  #comparison-tools{gap:6px;padding:9px 12px}
+  #comparison-tools button,.compare .d-foot button{font-size:13px}
+}

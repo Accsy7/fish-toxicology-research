@@ -32,7 +32,9 @@ TITLES={
     "activities":"活性记录","assays":"测定目录","revoked":"撤销清单","synonyms":"同义词",
     "molecules":"分子属性","endpoints":"效应指标","sequences":"序列","documents":"文档",
     "kegg_rows":"KEGG 原始行","passages":"文档片段","toxicity":"毒性","properties":"理化性质","environment":"环境行为",
-    "bioactivity":"生物活性","annotations":"注释","pathway_annotations":"通路注释"
+    "gene_annotations":"基因注释","protein_annotations":"蛋白质注释","molecular_records":"分子原始记录",
+    "pathway_source_members":"通路来源成员","pathway_graphs":"参考通路图","DSSToxCCDdump":"DSSTox 物质",
+    "molecule_locators":"结构定位索引","bioactivity":"生物活性","annotations":"注释","pathway_annotations":"通路注释"
 }
 DOMAIN=("toxicity","properties","environment","bioactivity")
 LABELS={"base":"基础库","names":"PubChem 同义词","documents":"原件","pathways":"Reactome / GOA",
@@ -85,7 +87,7 @@ def virtual_name(component,rel):
     if component=="names" and "/index/bucket=" in "/"+rel:
         return "synonyms"
     if component=="pubchem":
-        return "molecules"
+        return "molecule_locators" if "locators" in p.parts else "molecules"
     if component in ("bioassay","legacy-activity-source") and "activities" in p.parts:
         return "activities"
     if component in ("base","legacy-originals") and "sdf" in p.parts:
@@ -224,10 +226,11 @@ class Snapshot:
         return self.tables
 
     def info(self):
+        from profiles_v2 import comparison_key
         result=[]
         for t in self.discover().values():
             out={k:v for k,v in t.items() if k not in ("paths","sql")}
-            out.update(source=PurePosixPath(t["paths"][0]).name,parts=len(t["paths"]))
+            out.update(source=PurePosixPath(t["paths"][0]).name,parts=len(t["paths"]),compare=comparison_key(t))
             if t["component"]=="base" and t["name"]=="entities" and t["paths"][0].endswith("/network-data/graph.sqlite3"):
                 from network_v2 import ATLAS_FILES
                 parent=PurePosixPath(t["paths"][0]).parent

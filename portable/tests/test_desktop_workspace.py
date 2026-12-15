@@ -57,6 +57,26 @@ class Workspace(unittest.TestCase):
         self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(),receipt["sha256"])
         return path,receipt
 
+    def test_comparison(self):
+        from profiles_v2 import profile,attachment
+        t=self.tables["chemicals"]
+        self.assertEqual(next(x for x in self.info["tables"] if x["id"]==t)["compare"],"chemical_id")
+        first=profile(self.snap,dict(table=t,key="D01"))
+        self.assertEqual(first["record"]["name"],"示例物质 A")
+        self.assertEqual(first["families"],["Family A"])
+        self.assertTrue(first["more"])
+        last=profile(self.snap,dict(table=t,key="D01",offset=6))
+        self.assertEqual(len(last["observations"]),2)
+        self.assertFalse(last["more"])
+        self.assertTrue(all(r["chemical_id"]=="D01" for r in first["observations"]+last["observations"]))
+        self.assertFalse(profile(self.snap,dict(table=t,key="D07"))["observations"])
+        with self.assertRaises(Fault):
+            profile(self.snap,dict(table=t,key="D03' OR 1=1 --"))
+        with self.assertRaises(Fault):
+            profile(self.snap,dict(table=self.tables["taxa"],key="1"))
+        with self.assertRaises(Fault):
+            attachment(self.snap,dict(table=self.tables["proteins"],key="PR01"))
+
     def test_real_graph(self):
         self.assertIn("synonyms",self.tables)
         params=dict(table=self.tables["observations"],limit=2)
@@ -76,8 +96,8 @@ class Workspace(unittest.TestCase):
         t=next(t for t in self.info["tables"] if t.get("indexed"))
         self.assertTrue(t["complete"])
         data=atlas(self.snap,dict(table=t["id"]))
-        self.assertEqual(struct.unpack("<4sIII",data[:16]),(b"FTG1",7,38,114))
-        self.assertEqual(len(data),16+4*(8+114)+7+38)
+        self.assertEqual(struct.unpack("<4sIII",data[:16]),(b"FTG1",11,38,114))
+        self.assertEqual(len(data),16+4*(12+114)+11+38)
         matches=network(self.snap,dict(table=t["id"],term="melastigma"))
         first=matches["nodes"][0]
         self.assertEqual(first["kind"],"species")
