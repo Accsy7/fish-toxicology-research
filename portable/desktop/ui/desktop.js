@@ -129,7 +129,7 @@ const localOnly=k=>k==="base"||k==="documents";
 function libraryActions(k,v){
   if(!state.library)return btn("about-source","来源说明","link",k,"read");
   const use=k==="documents"?btn("docs","查看资料","link"):btn("look","查询","link",kindFor[k]);
-  if(sample())return use;
+  if(sample())return v?use:"";
   const task=k==="names"?"names_online":k;
   const running=state.jobs.items.find(j=>busy(j)&&(j.kind===task||(k==="names"&&j.kind==="names_local")||(k==="ecotox"&&j.kind==="ecotox_local")));
   return (v?use:"")+(k==="names"?btn("import","本地导入","link"):k==="ecotox"?btn("import-epa","本地导入","link"):"")+
@@ -188,8 +188,9 @@ function library(){
   const intro=s?"<p>可查询物种、同义词和实验记录，查看关系图并导出整库。</p><p>示例数据不能用于研究或验收。</p>":
     item?`<p class="location">${esc(item.location)}</p><p>已接入 ${count} 类组件　·　可用空间 ${bytes(state.space?.free)}</p>`:
     `<p>尚未接入资料库。换机时请选择原资料库目录。</p>`;
+  const sampleReady=!s||!!active("base")&&!!active("names");
   const buttons=!item?btn("attach","接入已有资料库","primary","","link")+btn("new","新建资料库","secondary","","plus"):
-    s?btn("look","查询示例","primary","species","queries")+btn("new","新建资料库","secondary","","plus"):
+    !sampleReady?btn("goto",activeJob?"正在准备示例资料":"查看准备记录","secondary","tasks","tasks"):s?btn("look","查询示例","primary","species","queries")+btn("new","新建资料库","secondary","","plus"):
       btn("audit","检查已有资料","primary","","shield")+btn("ws-collect","按需补齐","secondary","","download");
   const meta=item?(count?btn("ws-download","SQLite only","link","sqlite3")+btn("ws-download","导出当前库","link","zip"):btn("goto","收录范围","link","coverage"))+btn("open","打开目录","link","library"):
     btn("help","换机说明","link")+btn("example","打开示例库","link");

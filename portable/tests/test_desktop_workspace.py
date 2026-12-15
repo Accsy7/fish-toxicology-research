@@ -19,7 +19,7 @@ from catalogue_v2 import Snapshot
 from diagnostics import Fault
 from exports_v2 import workbook,read_excel
 from library_v2 import LibraryService
-from network_v2 import network
+from network_v2 import network,atlas
 from store_v2 import uid
 
 
@@ -70,6 +70,26 @@ class Workspace(unittest.TestCase):
         self.assertEqual(network(self.snap,dict(params,term="not a match"))["nodes"],[])
         names=network(self.snap,dict(table=self.tables["synonyms"],term="Norfloxacin"))
         self.assertEqual(len([n for n in names["nodes"] if n["kind"]=="cid"]),1)
+
+    def test_observation_index(self):
+        import struct
+        t=next(t for t in self.info["tables"] if t.get("indexed"))
+        self.assertTrue(t["complete"])
+        data=atlas(self.snap,dict(table=t["id"]))
+        self.assertEqual(struct.unpack("<4sIII",data[:16]),(b"FTG1",7,38,114))
+        self.assertEqual(len(data),16+4*(8+114)+7+38)
+        matches=network(self.snap,dict(table=t["id"],term="melastigma"))
+        first=matches["nodes"][0]
+        self.assertEqual(first["kind"],"species")
+        q=dict(table=t["id"],focus=first["focus"],limit=8)
+        graph=network(self.snap,q)
+        self.assertEqual(graph["next"],8)
+        self.assertEqual(len(graph["edges"]),24)
+        self.assertEqual(len(network(self.snap,dict(q,offset=16))["edges"]),9)
+        obs=network(self.snap,dict(table=t["id"],record=28))
+        self.assertEqual(next(n for n in obs["nodes"] if n["kind"]=="record")["row"]["value"],28.25)
+        with self.assertRaises(Fault):
+            atlas(self.snap,dict(table=self.tables["taxa"]))
 
     def test_filters_and_inventory(self):
         q=dict(table=self.tables["observations"],filters=[dict(field="value",op="ge",value="20")],

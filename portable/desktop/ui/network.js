@@ -1,10 +1,11 @@
 "use strict";
 // Only local, verified relationships are drawn. Space, degree and motion carry no scientific meaning.
-const graphColors={toxicity:"#137da3",properties:"#bd7030",environment:"#168579",bioactivity:"#8262ae",
-  record:"#266689",chemical:"#108679",species:"#7c59a8",source:"#a0682b",endpoint:"#b85664",other:"#5a71a7"};
+const graphColors={toxicity:"#137da3",properties:"#bd7030",environment:"#50925d",bioactivity:"#6157ac",
+  record:"#266689",chemical:"#0a8a90",species:"#9f588e",source:"#806036",endpoint:"#b85664",other:"#5a71a7"};
 const graphTypes={chemical:"物质",cid:"物质",cas:"CAS",aid:"测定",sid:"物质",species:"物种",taxon:"物种",taxid:"物种",
   endpoint:"指标",target:"靶点",record:"记录",source:"来源",protein:"蛋白",gene:"基因",pathway:"通路",document:"文档",term:"GO",name:"名称"};
 const domains={toxicity:"毒性",properties:"理化性质",environment:"环境与体内过程",bioactivity:"生物作用"};
+const supportNames={experimental:"实验记录",pending_verification:"待核验",inferred_annotation:"推断注释",model_prediction:"模型预测"};
 function graphType(n){return graphTypes[n.kind]||n.kind}
 function graphClass(n){
   if(n.kind==="record"&&domains[n.row?.domain])return n.row.domain;
@@ -29,10 +30,10 @@ function graphToolbar(indexed){
 async function showNetwork(panel){
   const q=work.graphQuery??={table:firstTable(true),term:"",offset:0,limit:5,token:work.cat.token};
   const index=work.cat.tables.find(t=>t.indexed);
-  panel.innerHTML=graphToolbar(index)+`<div id="graph-content" aria-live="polite"></div>`;
+  panel.innerHTML=graphToolbar(index?.complete)+`<div id="graph-content" aria-live="polite"></div>`;
   if(work.atlas&&index)return showAtlas(index);
   if(work.graph)return mountGraph();
-  if(!q.focus&&!q.term&&q.table===index?.id&&q.offset===0&&!q.record&&index.complete)return showAtlas(index);
+  if(!q.focus&&!q.term&&q.table===index?.id&&q.offset===0&&q.record==null&&index.complete)return showAtlas(index);
   return fetchGraph(q)
 }
 async function runGraphForm(){
@@ -94,7 +95,7 @@ function layoutGraph(data){
   const orbit=(i,total)=>2*Math.PI*(i+.5)/Math.max(1,total)-Math.PI/2;
   records.forEach((node,i)=>{
     const a=orbit(i,records.length),k=records.length===1?0:radius;
-    put(node,k*Math.cos(a)*146,k*Math.sin(a)*98)
+    put(node,k*Math.cos(a)*178,k*Math.sin(a)*98)
   });
   others.forEach((node,i)=>{
     const a=orbit(i,others.length);
@@ -105,7 +106,7 @@ function layoutGraph(data){
     const count=adjacent.get(node.id).size;
     const angle=count&&Math.abs(x)+Math.abs(y)>1?Math.atan2(y,x)+.32*Math.cos(i*2.4):a;
     const mult=(!records.length||others.length>40)?Math.sqrt((i+.75)/others.length):1;
-    put(node,320*radius*mult*Math.cos(angle),195*radius*mult*Math.sin(angle))
+    put(node,368*radius*mult*Math.cos(angle),190*radius*mult*Math.sin(angle))
   });
   const edges=data.edges.map(e=>({a:byId.get(e.source),b:byId.get(e.target),e})).filter(x=>x.a&&x.b);
   function settle(){
@@ -159,7 +160,7 @@ function graphSettings(){
 }
 function graphShell(data){
   const kinds=[...new Set(data.nodes.map(graphClass))];
-  const legend=kinds.map(k=>`<span><i class="swatch ${k}"></i>${esc(domains[k]||graphTypes[k]||"其他")}</span>`).join("");
+  const legend=Object.keys(graphColors).filter(k=>kinds.includes(k)).map(k=>`<span><i class="swatch ${k}"></i>${esc(domains[k]||graphTypes[k]||"其他")}</span>`).join("");
   return `<div class="graph-box" id="graph-box">
     <div class="graph-head"><div><h2>资料关系网络 ${data.example?badge("示例","amber"):""}</h2>
       <small>${nfmt(data.nodes.length)} 个节点　·　${nfmt(data.edges.length)} 条联系　·　${esc(currentTable(work.graphQuery.table).title)}</small></div>
@@ -187,9 +188,9 @@ function showNode(p,g){
   const summary=Object.keys(data).filter(k=>!["support_type","record_id"].includes(k)).slice(0,3);
   const scope=n.focus&&n.kind!=="record";
   $("#node-detail").innerHTML=`<h3><i class="swatch ${p.c}"></i>${esc(n.label)}</h3>
-    <p>${esc(graphType(n))}　·　${esc(labels[t?.component]||n.field||"来源")} ${n.revision?"　"+esc(n.revision):""}</p>
-    ${data.support_type?`<p class="original-value">${esc(data.support_type)}</p>`:""}
-    ${summary.length?`<dl>${summary.map(k=>`<dt>${esc(fieldName(k))}</dt><dd>${esc(valueText(data[k]).slice(0,128))}</dd>`).join("")}</dl>`:""}
+    <p>${esc(graphType(n))}　·　${esc(labels[t?.component]||n.field||"来源")} ${t?.title?"　·　"+esc(t.title):""}</p>
+    ${data.support_type?`<p class="support-mark" title="${esc(data.support_type)}">${badge(supportNames[data.support_type]||data.support_type,data.support_type==="pending_verification"?"amber":"blue")}</p>`:""}
+    ${summary.length?`<dl>${summary.map(k=>`<dt>${esc(fieldName(k))}</dt><dd>${esc(k==="domain"&&domains[data[k]]||valueText(data[k]).slice(0,128))}</dd>`).join("")}</dl>`:""}
     <div class="actions">${scope?btn("ws-graph-expand","展开关系","primary",n.id):""}${btn("ws-graph-details","资料详情","secondary",n.id)}
     ${scope?btn("ws-graph-focus","单独查看","link",n.id):""}${btn("ws-graph-fix",p.fixed?"解除固定":"固定位置","link",n.id)}</div>
     ${related.length?`<div class="related-title">已显示关联对象 <small>${related.length}</small></div>
@@ -514,7 +515,7 @@ async function graphAction(action,id,b){
     return
   }
   if(a==="atlas")return showAtlas(work.cat.tables.find(t=>t.indexed));
-  if(a==="return"){work.atlas=false;return mountGraph()}
+  if(a==="return"){work.atlas=false;return showNetwork($("#network-workspace"))}
   if(a==="back"){
     const old=work.trail.pop();
     if(!old)return;

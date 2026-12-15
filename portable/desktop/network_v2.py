@@ -147,6 +147,33 @@ def extra_ids(snap,folder,idx):
     return result
 
 
+# Version 1 transmits only the graph topology. Labels and observations are looked
+# up on selection. CSR avoids expanding millions of links into JSON objects.
+ATLAS_FILES=("entityKind.u8","domain.u8","adjOffsets.u32","adjRecords.u32")
+
+
+def atlas(snap,params):
+    t=snap.table(params.get("table"))
+    if t["component"]!="base" or t["name"]!="entities" or not t["paths"][0].endswith("/network-data/graph.sqlite3"):
+        raise Fault("invalid_request")
+    parent=str(PurePosixPath(t["paths"][0]).parent)
+    paths=[snap.path("base",parent+"/"+name) for name in ATLAS_FILES]
+    sizes=[p.stat().st_size for p in paths]
+    n,m,offsets,edges=sizes
+    if not n or not m or offsets!=4*(n+1) or edges%4 or sum(sizes)>160*1024**2:
+        raise Fault("bad_index","全量关系索引尺寸不匹配。")
+    with closing(rdonly(snap.path("base",t["paths"][0]))) as db:
+        if (db.execute("SELECT count(*) FROM entities").fetchone()[0]!=n or
+            db.execute("SELECT count(*) FROM records").fetchone()[0]!=m):
+            raise Fault("bad_index","图索引与记录数量不符。")
+    if words(paths[2],0)[0]!=0 or words(paths[2],n)[0]!=edges//4:
+        raise Fault("bad_index")
+    data=b"".join((struct.pack("<4sIII",b"FTG1",n,m,edges//4),paths[2].read_bytes(),
+                   paths[3].read_bytes(),paths[0].read_bytes(),paths[1].read_bytes()))
+    snap.ensure()
+    return data
+
+
 def indexed(graph,params,table,offset,limit):
     snap=graph.snap
     folder=str(PurePosixPath(table["paths"][0]).parent)
@@ -159,7 +186,12 @@ def indexed(graph,params,table,offset,limit):
             kind=GRAPH_KINDS[row["kind"]]
             return graph.node(kind,["indexed",row["node_id"]],row["label"],row=dict(row),
                         focus=dict(kind="indexed",value=row["node_id"]))
-        if focus:
+        if params.get("record") is not None:
+            idx=request_int(params["record"],0,2**32-1)
+            ids=[idx]
+        elif focus:
+            if focus.get("kind")!="indexed":
+                raise Fault("invalid_request")
             center=request_int(focus.get("value"),0,2**32-1)
             row=db.execute("SELECT * FROM entities WHERE node_id=?",(center,)).fetchone()
             if not row:
@@ -192,7 +224,8 @@ def indexed(graph,params,table,offset,limit):
             if obs:
                 with snap.stream(obs,dict(filters=[dict(field="record_id",value=record[0])]),1) as it:
                     row=next(it,row)
-            source=graph.node("record",["idx",idx],record[0],row=row,table=obs["id"] if obs else table["id"])
+            source=graph.node("record",["idx",idx],record[0],row=row,table=obs["id"] if obs else table["id"],
+                              component="base",revision=snap.pins["base"].g["revision"][:12])
             graph.count+=1
             links=[words(f,idx)[0] for f in arrays]+extra_ids(snap,folder,idx)
             for n in links:

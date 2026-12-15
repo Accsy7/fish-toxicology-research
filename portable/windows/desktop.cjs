@@ -127,6 +127,7 @@ async function main(){
     assert.equal(await page.locator(".data-alternate-action [data-act=export]").count(),0);
     assert.equal(await page.locator(".data-primary-format .location").count(),0);
     await screenshot("sample");
+    await screenshot("downloads-ready",false);
     for(const fmt of ["xlsx","sql","zip","sqlite3","dictionary","schema","manifest"]){
       await click("ws-download",fmt);
       if(fmt==="sqlite3")await click("ws-sqlite","0");
@@ -170,6 +171,14 @@ async function main(){
     await page.locator("dialog[open] .record-fields").waitFor();
     await click("close");
     await click("ws-graph-back");
+    await click("ws-graph-atlas");
+    await page.locator("#atlas-canvas").waitFor();
+    await page.selectOption("#atlas-mode","all");
+    await page.waitForFunction(()=>document.querySelector("#atlas-canvas").width>500);
+    await click("ws-graph-up");
+    await screenshot("network-atlas",false);
+    await click("ws-graph-return");
+    await page.locator("#network-canvas").waitFor();
     await page.setViewportSize({width:390,height:840});
     await screenshot("network-mobile");
     await page.setViewportSize({width:1440,height:960});

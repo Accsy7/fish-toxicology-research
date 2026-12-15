@@ -34,9 +34,9 @@ function tableName(t){
 }
 function firstTable(graph=false){
   const tables=work.cat.tables;
-  if(graph){
+  if(graph&&!sample()){
     const index=tables.find(t=>t.indexed);
-    if(index)return index.id;
+    if(index?.complete)return index.id;
   }
   return (tables.find(t=>t.name==="observations"&&!t.derived)||tables.find(t=>t.name==="taxa")||tables[0])?.id;
 }

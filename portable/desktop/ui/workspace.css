@@ -136,17 +136,20 @@ input[type=checkbox]{appearance:auto;width:16px;height:16px;min-height:16px;marg
 .swatch.record{background:#266689}
 .swatch.toxicity{background:#137da3}
 .swatch.properties{background:#bd7030}
-.swatch.environment{background:#168579}
-.swatch.bioactivity{background:#8262ae}
-.swatch.chemical{background:#108679}
-.swatch.species{background:white;border:2px solid #7c59a8}
-.swatch.source{background:#a0682b}
+.swatch.environment{background:#50925d}
+.swatch.bioactivity{background:#6157ac}
+.swatch.chemical{background:#0a8a90}
+.swatch.species{background:white;border:2px solid #9f588e}
+.swatch.source{background:#806036}
 .swatch.endpoint{background:#b85664;border-radius:1px;transform:rotate(45deg)}
 .graph-tools{right:13px;bottom:12px;gap:3px;background:white;border:1px solid var(--rule);border-radius:5px;box-shadow:0 2px 6px #2947630e;padding:2px}
 .graph-tools button{width:29px;min-height:28px;padding:3px}
 .graph-tools .i{width:16px;height:16px}
 .graph-tools output{font-variant-numeric:tabular-nums;min-width:42px;text-align:center}
 .graph-tools button:last-child{border-left:1px solid var(--border);border-radius:0;width:34px}
+.atlas-domains{margin:12px 0 18px}
+.atlas-domains li{padding:8px 0;border-bottom:1px solid var(--rule);font-size:13px}
+.atlas-domains .swatch{margin-right:8px}
 .canvas-caption{padding:7px 18px;border-top:1px solid var(--rule);min-height:46px;color:var(--secondary);font-size:12px}
 .canvas-caption button{min-height:30px}
 .canvas-caption .i{width:15px;height:15px}
@@ -159,7 +162,7 @@ input[type=checkbox]{appearance:auto;width:16px;height:16px;min-height:16px;marg
 .graph-inspector .actions button{min-height:32px}
 .graph-inspector dl{display:grid;grid-template-columns:minmax(65px,35%) minmax(0,1fr);align-items:start;gap:7px 9px;margin-top:15px;font-size:12px}
 .graph-inspector dt,.graph-inspector dd{padding:0;border:0;overflow-wrap:anywhere;font-size:12px}
-.original-value{font-family:Consolas,monospace}
+.support-mark{margin-top:9px}
 .related-title{margin-top:18px;padding-top:14px;border-top:1px solid var(--rule);font-size:13px;font-weight:600}
 .related-title small{margin-left:6px}
 .graph-inspector ul{margin-top:8px}

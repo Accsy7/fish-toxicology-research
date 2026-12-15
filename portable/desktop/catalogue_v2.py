@@ -195,7 +195,7 @@ class Snapshot:
                         types=[x["type"] for x in cols]
                         pk=[x["name"] for x in sorted(cols,key=lambda x:x["pk"]) if x["pk"]]
                         args=(component,[rel],name,"sqlite",fields,types,pk)
-                        self.add(*args,sql=db.execute("SELECT sql FROM sqlite_schema WHERE type='table' AND name=?",(name,)).fetchone()[0])
+                        self.add(*args,derived=rel.endswith("/network-data/graph.sqlite3"),sql=db.execute("SELECT sql FROM sqlite_schema WHERE type='table' AND name=?",(name,)).fetchone()[0])
                         if name=="observations" and "domain" in fields:
                             for domain in DOMAIN:
                                 self.add(*args,domain=domain,derived=True)
@@ -219,7 +219,10 @@ class Snapshot:
             out={k:v for k,v in t.items() if k not in ("paths","sql")}
             out.update(source=PurePosixPath(t["paths"][0]).name,parts=len(t["paths"]))
             if t["component"]=="base" and t["name"]=="entities" and t["paths"][0].endswith("/network-data/graph.sqlite3"):
-                out.update(indexed=True,title="Network · 原关系索引")
+                from network_v2 import ATLAS_FILES
+                parent=PurePosixPath(t["paths"][0]).parent
+                complete=all(str(parent/n) in self.pins["base"].data["files"] for n in ATLAS_FILES)
+                out.update(indexed=True,title="Network · 关系索引",complete=complete)
             result.append(out)
         self.ensure()
         return dict(token=self.token,example=self.example,tables=result,

@@ -129,7 +129,7 @@ def package(work,platform_only=False):
         return
     for name in ("portable_boot.py","store_v2.py","diagnostics.py","transport.py","library_v2.py",
                  "assets_v2.py","sources_v2.py","recovery_v2.py","queries_v2.py","catalogue_v2.py","network_v2.py","exports_v2.py",
-                 "ui/index.html","ui/medaka-filled.png","ui/workspace.js","ui/network.js","ui/workspace.css",
+                 "ui/index.html","ui/medaka-filled.png","ui/workspace.js","ui/network.js","ui/atlas.js","ui/workspace.css",
                  "ui/desktop.js","ui/desktop.css"):
         dst=app/name
         dst.parent.mkdir(parents=True,exist_ok=True)

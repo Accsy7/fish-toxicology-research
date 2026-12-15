@@ -340,6 +340,52 @@ def names(ctx,online):
     return build_names(ctx,src,sha,official=online)
 
 
+def example_graph(ctx,folder):
+    """Make the same data-only adjacency format used by the original reader."""
+    import struct
+    # Every edge is derived from the synthetic rows below.
+    nodes=[(0,"D01","示例物质 A"),(0,"D02","示例物质 B"),
+           (1,"1","Oryzias melastigma"),(1,"2","Oryzias latipes"),
+           (2,"1","演示指标 1"),(2,"2","演示指标 2"),(2,"3","演示指标 3")]
+    adj=[[] for _ in nodes]
+    rows=[]
+    for i in range(38):
+        cells=((i//2)%2,2+i%2,4+i%3,0xffffffff)
+        rows.append(cells)
+        for n in cells[:-1]:
+            adj[n].append(i)
+    buffers=dict(entityKind=bytes(k for k,_,_ in nodes),domain=bytes(i%4 for i in range(38)))
+    offsets=[0]
+    for links in adj:
+        offsets.append(offsets[-1]+len(links))
+    for label,values in dict(adjOffsets=offsets,adjRecords=sum(adj,[]),
+                            **dict(zip(("chemical","species","endpoint","target"),zip(*rows)))).items():
+        buffers[label]=struct.pack("<"+"I"*len(values),*values)
+    paths={}
+    folder=safe(folder/"network-data")
+    folder.mkdir(parents=True,exist_ok=True)
+    path=folder/"graph.sqlite3"
+    with tempfile.TemporaryDirectory(dir=folder) as td:
+        tmp=Path(td)/"index.sqlite3"
+        with contextlib.closing(sqlite3.connect(tmp)) as con:
+            con.executescript("""
+                CREATE TABLE entities(node_id INTEGER PRIMARY KEY,kind INTEGER,entity_key TEXT,label TEXT,degree INTEGER);
+                CREATE TABLE records(idx INTEGER PRIMARY KEY,record_id TEXT UNIQUE);
+            """)
+            con.executemany("INSERT INTO entities VALUES(?,?,?,?,?)",[(i,*node,len(adj[i])) for i,node in enumerate(nodes)])
+            con.executemany("INSERT INTO records VALUES(?,?)",[(i,f"EX-{i+1:03}") for i in range(38)])
+            con.commit()
+        if not path.exists():
+            publish(tmp,path)
+        paths[path]=verify(ctx,path,ctx.store.hash(tmp if tmp.exists() else path,ctx.cancel))
+    for name,raw in buffers.items():
+        data=folder/(name+(".u8" if name in ("entityKind","domain") else ".u32"))
+        if not data.exists():
+            atomic(data,raw)
+        paths[data]=verify(ctx,data,hashlib.sha256(raw).hexdigest())
+    return paths
+
+
 def example(ctx):
     if ctx.library["mode"]!="example":
         raise Fault("no_library")
@@ -383,7 +429,8 @@ def example(ctx):
             publish(path,db)
     if not src.exists():
         atomic(src,gzip.compress(b"4539\tNorfloxacin\n4539\tNORFLOXACIN\n1\t=demo\n",mtime=0))
-    first=generation(ctx,"base",{db:ctx.store.hash(db,ctx.cancel)},count=2,
+    files={db:ctx.store.hash(db,ctx.cancel),**example_graph(ctx,folder)}
+    first=generation(ctx,"base",files,count=2,
                      database=relative(ctx.root,db),label="示例物种 · 2 行",example=True)
     second=build_names(ctx,src,ctx.store.hash(src,ctx.cancel),example=True)
     return [first,second]
