@@ -8,7 +8,11 @@ from library_v2 import scoped
 from store_v2 import read_object,safe
 from transport import check_room,GIB
 
+HISTORIC="base-media-recovery.json"
+HISTORIC_RELEASE="a07b7e98272207ea5bd29675960c0c029cebb7db815ff0572dd71477bb984cb3"
+NOTES_SHA="c3f16ef41809ea44fb52bac8ef408d7295131349c18524a9bbf37b4b09628dea"
 PINS={
+    HISTORIC:"78825487fc7341446fe90f4d16d471ef9d90026a7e5660884dccafe7c4789dde",
     "public-base-recovery.json":"ddb7e25e50bf323777408bfc9a58f2350dbd48008fcb4e7b83d971c562e2b91f",
     "public-base-parts.json":"eee18c90042f5cbf80e8220d4855620caf6221ceecbf081c345794005590dc89",
     "dataverse-files.json":"d069e6fc866cf4e7ef5b033afee1eaf1fe253da5295dfb7d2d8996531ec7b45c",
@@ -28,7 +32,9 @@ def metadata(service,key,args,cancel):
         if not p.exists() and folder:
             p=member(safe(folder),"software/app/"+name)
         if not p.is_file():
-            raise Fault("missing","请选择带有原始基础分发库清单的 .21 软件目录。")
+            if name==HISTORIC:
+                continue
+            raise Fault("missing","请先导入 .21 清单，或选择带原始清单的 .21 软件目录。")
         if service.store.hash(p,cancel)!=sha:
             raise Fault("hash_mismatch",name)
         result[name]=p
@@ -39,18 +45,34 @@ def prepare(service,key,args,cancel=lambda:None):
     import public_current_base as current
     import full_recovery as engine
     root,paths=metadata(service,key,args,cancel)
-    listing=paths["public-base-recovery.json"]
-    doc,_=engine.manifest(listing)
-    parts=read_object(paths["public-base-parts.json"])
-    ids=read_object(paths["dataverse-files.json"])
-    if parts["manifest_sha256"]!=current.RELEASE_SHA:
-        raise Fault("hash_mismatch")
-    split={row["name"]:row["parts"] for row in parts["archives"]}
     src=safe(args["path"]) if args.get("path") else None
     if src and not src.is_dir():
         raise Fault("missing","请选择存放基础库下载文件的目录。")
-    media=current.BrowserMedia(src,doc["objects"],split)
-    target=member(root,"public-base-data")
+    release=member(src,current.RELEASE) if src else None
+    historical=bool(release and release.is_file() and release.stat().st_size<=4*1024**2
+                    and service.store.hash(release,cancel)==HISTORIC_RELEASE)
+    if historical and HISTORIC not in paths:
+        raise Fault("missing","这是个人历史版介质，请先重新导入 .21 清单。")
+    listing=paths[HISTORIC if historical else "public-base-recovery.json"]
+    doc,_=engine.manifest(listing)
+    if historical:
+        # This edition uses a distinct set of 98 full archives plus a manifest.
+        # Never mix in a Dataverse part or offer a public substitute.
+        split={}
+        media=current.BrowserMedia(None,doc["objects"],split)
+        media.has_manifest=True
+        for name,obj in doc["objects"].items():
+            p=member(src,name)
+            if p.is_file() and p.stat().st_size==obj["bytes"]:
+                media.files[name]=(p,None)
+    else:
+        parts=read_object(paths["public-base-parts.json"])
+        ids=read_object(paths["dataverse-files.json"])
+        if parts["manifest_sha256"]!=current.RELEASE_SHA:
+            raise Fault("hash_mismatch")
+        split={row["name"]:row["parts"] for row in parts["archives"]}
+        media=current.BrowserMedia(src,doc["objects"],split)
+    target=member(root,"base-data" if historical else "public-base-data")
     remaining={row["path"] for row in doc["files"]}
     if target.exists():
         state=engine.status(listing,target)
@@ -83,7 +105,7 @@ def prepare(service,key,args,cancel=lambda:None):
                     missing.append((part["name"],part["bytes"]))
     # Only fixed, publicly documented file IDs. The default browser handles permissions.
     batches=[]
-    for name,count in missing:
+    for name,count in ([] if historical else missing):
         ident=ids.get(name)
         if type(ident) is not int or ident<=0:
             raise Fault("source_invalid","基础库清单缺少附件编号。")
@@ -93,7 +115,7 @@ def prepare(service,key,args,cancel=lambda:None):
         batches[-1]["bytes"]+=count
     for group in batches:
         group["url"]="https://dataverse.harvard.edu/api/access/datafiles/"+",".join(map(str,group["ids"]))+"?format=original"
-    info=dict(total=len(doc["files"]),restored=len(doc["files"])-len(remaining),archives=len(needed),
+    info=dict(historical=historical,total=len(doc["files"]),restored=len(doc["files"])-len(remaining),archives=len(needed),
               ready=len(layouts),missing=[name for name,_ in missing],batches=batches,
               expanded=size,overhead=largest,budget=size+largest+16*GIB)
     return info,paths,root,target,doc,layouts
@@ -113,9 +135,9 @@ def recover(ctx):
         info,paths,root,target,doc,layouts=prepare(ctx.service,ctx.key,ctx.args,ctx.cancel)
         if info["missing"] or info["ready"]!=info["archives"]:
             raise Fault("missing","归档或分片尚不完整，请预览缺件并补齐。")
-        for name,sha in PINS.items():
-            copy_verified(ctx,paths[name],member(ctx.private,"catalog/"+name),sha)
-        listing=member(ctx.private,"catalog/public-base-recovery.json")
+        for name,p in paths.items():
+            copy_verified(ctx,p,member(ctx.private,"catalog/"+name),PINS[name])
+        listing=member(ctx.private,"catalog/"+(HISTORIC if info["historical"] else "public-base-recovery.json"))
         check_room(root,info["expanded"]+info["overhead"],floor=16*GIB)
         if not target.exists():
             engine.initialize(listing,target)
@@ -134,7 +156,8 @@ def recover(ctx):
         change=base(ctx)
         if change["receipt"]["count"]<info["total"]:
             raise Fault("bad_index","恢复资料和查询清单未能完整绑定。")
-        return dict(message=change["receipt"]["label"]+"。本地授权别名与其他来源另行核对。"),[change]
+        note="。已按个人历史版介质核对。" if info["historical"] else "。本地授权别名与其他来源另行核对。"
+        return dict(message=change["receipt"]["label"]+note),[change]
     except (ValueError,KeyError) as exc:
         raise Fault("source_invalid","恢复清单、分片或目标记录不符。请保留原件并核对同一版本的附件。") from exc
 
@@ -145,6 +168,29 @@ REFERENCES={
     "base-files.json":("f4d5d35ffaa597d3b34dca6b5ddbae6f2cc1d0b61ff3c5f683a5b2754429b762","application/json"),
     "fish-base-current-release.json":("acb930b5d6ea3fc7d3592fc13ac10b15a1839ff2202059f51cc460170571845b","application/json"),
 }
+
+
+def read_notes(source):
+    """A read-only historic reference, kept outside the active evidence tables."""
+    import json
+    if not isinstance(source,str) or not source.strip():
+        raise Fault("invalid_request","请选择 .21 换机 ZIP。")
+    entry="release-reference/project-research-notes.json"
+    body=catalog_members(source,{entry:NOTES_SHA})[entry]
+    fields=("id","kind","title","evidence_kind","conditions","note","source","locator",
+            "reviewed_access","subject","predicate","object","direction")
+    try:
+        doc=json.loads(body)
+        if doc["schema"]!="fish-project-notes-v1" or not doc["records"]:
+            raise ValueError()
+        items=[]
+        for row in doc["records"]:
+            if row["kind"] not in ("study","gap","mechanism") or not row["note"] or not row["source"]:
+                raise ValueError()
+            items.append({k:str(row[k]) for k in fields if row.get(k) is not None})
+        return dict(items=items,version=doc["source_version"],credits=doc["credits"],scope=doc["scope"])
+    except (ValueError,TypeError,KeyError,AttributeError) as exc:
+        raise Fault("archive_format","项目研究笔记与原版格式不符。") from exc
 
 
 def reference(source,name):

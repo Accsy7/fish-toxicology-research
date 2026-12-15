@@ -364,8 +364,22 @@ async function workspaceAction(a,id,b){
       ${pathField("release-zip","原换机包","选择原始 .21 ZIP","restore")}
       <label>参考文件<select id="release-name">${options(Object.values(releaseFiles).map(([name,label])=>[name,label+" · "+name]),releaseFiles[id][0])}</select></label>
       <p class="muted">按登记的 SHA-256 核对文件内容。不执行旧版程序，不上传换机包。</p>`,
-      btn("close","取消")+btn("ws-reference-file","核对并下载","primary","","download"));
+      btn("ws-release-notes","查看项目研究笔记","link")+btn("close","取消")+btn("ws-reference-file","核对并下载","primary","","download"));
     $("#release-zip").value=work.releasePath||"";return
+  }
+  if(a==="release-notes"){
+    const input=$("#release-zip");
+    if(input&&b.dataset.id==="open"&&!input.value.trim())throw new Error("请选择原版 .21 换机 ZIP。");
+    if(!input||!input.value.trim()){
+      show("原版 .21 · 项目研究笔记",pathField("release-zip","原换机包","选择原始 .21 ZIP","restore")+
+        "<p>只读查阅随包的历史笔记。不会把记录加入当前资料库或更改研究结论。</p>",
+        btn("close","取消")+btn("ws-release-notes","核对并打开","primary","open","book"));
+      $("#release-zip").value=work.releasePath||"";return
+    }
+    const path=input.value.trim().replace(/^"(.*)"$/,"$1");
+    const data=await api("release-notes",{path});
+    if(!input.isConnected||!modal.open)return;
+    work.releasePath=path;openHistoricNotes(data);return
   }
   if(a==="reference-file"){
     const src=$("#release-zip"),path=src.value.trim().replace(/^"(.*)"$/,"$1"),name=$("#release-name").value;
@@ -374,7 +388,7 @@ async function workspaceAction(a,id,b){
     work.releasePath=path;file(blob,name);return
   }
   if(a==="zip-list"){
-    show("从换机包导入清单",`<p>选择原版 .21 换机 ZIP，无需另行解压。将核对并保存 5 份清单，再检查此资料库中的现有文件。</p>
+    show("从换机包导入清单",`<p>选择原版 .21 换机 ZIP，无需另行解压。将核对并保存 6 份清单，再检查此资料库中的现有文件。</p>
       ${pathField("catalog-zip","原换机包","选择 .21 版本 ZIP","restore")}
       <p>只读取登记的清单，保留原 ZIP。数据库、程序和个人文献都不会从包中解压。缺失资料会分项列出。</p>`,
       btn("close","取消")+btn("ws-zip-start","核对并导入","primary"));return
@@ -384,7 +398,8 @@ async function workspaceAction(a,id,b){
     show("基础分发库",`<p>选择本人获准取得的基础分发库清单和归档所在目录。兼容浏览器下载的整包、分片和原始附件。未下载时可先查看缺件。</p>
       ${pathField("media-path","归档所在目录（可选）","下载文件所在目录")}
       ${pathField("media-owner",".21 软件目录（已有清单可留空）","已解压的 FishToxicology")}
-      <p>基础分发库含 399 项，另有一项身份别名资料需独立核对。预览和恢复只读本机原件，下载由浏览器和来源网站处理。</p>`,
+      <p>公开版含 399 项，另有一项本地授权别名。个人历史版请把 98 个归档和同版发行清单放在一起，软件会按摘要识别。</p>
+      ${actions(btn("ws-references","下载发行清单","link","release","download"),btn("ws-release-notes","查看项目研究笔记","link","","book"),btn("ws-zip-list","导入 .21 清单","link"))}`,
       btn("close","取消")+btn("ws-media-plan","检查归档","primary"));
     $("#media-owner").value=work.media?.owner||state.owner||"";
     $("#media-path").value=work.media?.path||"";return
@@ -394,11 +409,11 @@ async function workspaceAction(a,id,b){
     const data=await api("base-plan",{args});
     if(!$("#media-owner")||!modal.open||w!==work)return;
     w.media=args;
-    show("基础分发库 · 核对结果",`<dl class="plan"><dt>已恢复</dt><dd>${nfmt(data.restored)} / ${nfmt(data.total)} 个文件</dd>
+    show(data.historical?"个人历史版 · 核对结果":"基础分发库 · 核对结果",`<dl class="plan"><dt>已恢复</dt><dd>${nfmt(data.restored)} / ${nfmt(data.total)} 个文件</dd>
       <dt>就绪归档</dt><dd>${nfmt(data.ready)} / ${nfmt(data.archives)} 个</dd>
       <dt>新增原件</dt><dd>${bytes(data.expanded)}　·　临时空间 ${bytes(data.overhead)}</dd>
       <dt>空间预算</dt><dd>${bytes(data.budget)}（含 16 GiB 余量）　·　可用 ${bytes(state.space.free)}</dd></dl>
-      ${data.missing.length?`<p class="notice amber">缺少 ${nfmt(data.missing.length)} 个附件。请在有访问权限的浏览器中分批下载，保留原名，完成后重新检查。</p>
+      ${data.missing.length?`<p class="notice amber">缺少 ${nfmt(data.missing.length)} 个附件。${data.historical?"请补齐同版原始归档，勿混用公开版附件。":"请在有访问权限的浏览器中分批下载，保留原名，完成后重新检查。"}</p>
         <div class="actions">${data.batches.map((g,i)=>`<a class="publisher" href="${esc(g.url)}" rel="noreferrer noopener" target="_blank">Harvard Dataverse · 第 ${i+1} 批 (${bytes(g.bytes)})</a>`).join("")}</div>
         <details><summary>查看缺件</summary><ul>${data.missing.map(n=>`<li>${esc(n)}</li>`).join("")}</ul></details>`:
       "<p>已定位所需附件，开始后核对摘要并在资料目录恢复，保留原有数据。</p>"}

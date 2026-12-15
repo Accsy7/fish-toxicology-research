@@ -131,3 +131,29 @@ async function personalAction(a,id){
   }
   throw new Error("当前操作不可用，请刷新后再试。")
 }
+
+// Historic notes stay in this dialog, separate from the active catalogue.
+function openHistoricNotes(data){
+  const kinds={study:"研究记录",gap:"待补证据",mechanism:"机制记录"};
+  const fields={evidence_kind:"证据类型",conditions:"适用条件",source:"出处",locator:"原文位置",
+    reviewed_access:"查阅范围",subject:"主体",predicate:"关系",object:"对象",direction:"方向"};
+  show("项目研究笔记 · 历史资料",`<p>${esc(data.version)}　·　${nfmt(data.items.length)} 条　·　只读查阅，结论请以当前课题复核为准。</p>
+    <details class="notes-scope"><summary>收录范围与署名</summary><p>${esc(data.scope)}</p><p>${esc(data.credits)}</p></details>
+    <div class="notes-bar"><label>类别<select id="notes-kind">${options([["","全部类型"],...Object.entries(kinds)],"")}</select></label>
+    <label>检索<input id="notes-term" type="search" maxlength="400" placeholder="标题、条件、出处或正文" autocomplete="off"></label></div>
+    <div id="notes-results"></div>`,btn("close","关闭"),true);
+  const panel=$("#notes-results"),kind=$("#notes-kind"),term=$("#notes-term");
+  function draw(offset=0){
+    const query=term.value.trim().toLowerCase();
+    const found=data.items.filter(row=>(!kind.value||kind.value===row.kind)&&
+      (!query||Object.values(row).some(v=>String(v).toLowerCase().includes(query))));
+    panel.innerHTML=`<div class="notes-nav"><span>${found.length?nfmt(offset+1)+" – "+nfmt(Math.min(offset+20,found.length))+" / ":""}${nfmt(found.length)} 条</span>
+      <div class="actions">${offset?'<button type="button" class="link" id="notes-prev">上一页</button>':""}
+      ${offset+20<found.length?'<button type="button" class="link" id="notes-next">下一页</button>':""}</div></div>
+      ${found.slice(offset,offset+20).map(row=>`<details class="historic-note"><summary>${badge(kinds[row.kind])}　${esc(row.title||row.id)}</summary>
+        <p>${esc(row.note)}</p><dl class="record-fields">${Object.entries(fields).filter(([k])=>row[k]).map(([k,title])=>`<dt>${title}</dt><dd>${esc(row[k])}</dd>`).join("")}</dl></details>`).join("")}`;
+    if($("#notes-prev"))$("#notes-prev").onclick=()=>draw(offset-20);
+    if($("#notes-next"))$("#notes-next").onclick=()=>draw(offset+20)
+  }
+  term.oninput=kind.onchange=()=>draw();draw()
+}

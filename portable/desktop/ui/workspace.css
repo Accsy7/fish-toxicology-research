@@ -438,3 +438,11 @@ dialog.global-search[open]{display:flex;flex-direction:column}
   .scan-row ul{grid-row:2;grid-column:1/-1}
   #scan-summary small{display:block;margin-left:0}
 }
+.notes-scope,.historic-note{font-size:14px;margin-top:10px}
+.notes-scope summary,.historic-note summary{color:var(--accent);cursor:pointer}
+.historic-note{margin:0;padding:13px 0;border-top:1px solid var(--rule)}
+.historic-note p,.notes-scope p{line-height:1.85;white-space:pre-wrap;overflow-wrap:anywhere}
+.notes-bar,.notes-nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:18px}
+.notes-bar label:last-child{flex:1;min-width:min(100%,220px)}
+.notes-nav{justify-content:space-between;margin:14px 0;color:var(--quiet);font-size:13px}
+.notes-nav button{min-height:26px;padding-block:0}

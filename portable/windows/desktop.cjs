@@ -46,6 +46,19 @@ async function main(){
     assert.equal(await page.locator("#release-name").inputValue(),"data-dictionary.csv");
     await page.selectOption("#release-name","schema.sql");
     await screenshot("reference");
+    await page.route(base+"/api/release-notes",route=>route.fulfill({json:{version:"示例数据",scope:"仅供演示",credits:"合成记录",
+      items:Array.from({length:23},(_,i)=>({kind:i===21?"gap":"study",title:"示例笔记 "+i,source:"示例出处",conditions:"示例条件",note:"条目 "+i}))}}),{times:1});
+    await page.fill("#release-zip","synthetic.zip");
+    await click("ws-release-notes");
+    await page.locator("#notes-next").click();
+    assert.equal(await page.locator(".historic-note").count(),3);
+    await page.selectOption("#notes-kind","gap");
+    assert.equal(await page.locator(".historic-note").count(),1);
+    await page.locator(".historic-note summary").click();
+    await visible("示例出处");
+    await screenshot("historical-notes");
+    await page.fill("#notes-term","absent");
+    assert.equal(await page.locator(".historic-note").count(),0);
     await click("close");
     await click("about-source","ecotox");
     await page.locator("#modal[open]").getByText("EPA ECOTOX",{exact:true}).waitFor();

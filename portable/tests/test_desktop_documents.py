@@ -168,6 +168,22 @@ class Documents(unittest.TestCase):
         self.app.store.set_registration(self.key,g["id"],"enabled")
         self.assertEqual(snap.inventory(dict(generation=g["id"]))["total"],2)
 
+    def test_archived_notes_only_from_pinned_json(self):
+        import media_v2
+        item=self.folder/"example.zip"
+        payload=json.dumps(dict(schema="fish-project-notes-v1",source_version="fixture",
+            credits="example",scope="mock",records=[dict(id="1",kind="study",title="sample",source="test",
+             note="synthetic",extra="skip this field")])).encode()
+        with zipfile.ZipFile(item,"w") as z:
+            z.writestr("FishToxicology/software/app/release-reference/project-research-notes.json",payload)
+        with self.assertRaises(Fault):
+            media_v2.read_notes(str(item))
+        with patch.object(media_v2,"NOTES_SHA",hashlib.sha256(payload).hexdigest()):
+            doc=media_v2.read_notes(str(item))
+            self.assertEqual(doc["items"][0]["note"],"synthetic")
+            self.assertNotIn("extra",doc["items"][0])
+        self.assertFalse(Snapshot(self.app,self.key).pins)
+
     def test_reference_before_connecting(self):
         import media_v2
         item=self.folder/"release.zip"
@@ -260,6 +276,29 @@ class Documents(unittest.TestCase):
             self.job("base_media",**params)
             self.assertEqual(media_v2.inspect_media(self.app,self.key,params)["restored"],1)
             self.assertEqual((source/"part.bin").read_bytes(),data)
+            # A different manifest selects the historical edition. The public
+            # download IDs must not even be offered for a missing private part.
+            other=self.folder/"historical"
+            other.mkdir()
+            (other/browser.RELEASE).write_bytes(b"old")
+            (owner/media_v2.HISTORIC).write_bytes((owner/"public-base-recovery.json").read_bytes())
+            pins[media_v2.HISTORIC]=pins["public-base-recovery.json"]
+            params["path"]=str(other)
+            def previous(ctx):
+                from assets_v2 import generation
+                path=ctx.root/"base-data/data/example.txt"
+                self.assertEqual(path.read_bytes(),data)
+                return generation(ctx,"base",{path:raw["sha256"]},count=1,label="Old data")
+            with patch.object(media_v2,"HISTORIC_RELEASE",hashlib.sha256(b"old").hexdigest()),\
+                 patch.object(media_v2,"base",previous):
+                info=media_v2.inspect_media(self.app,self.key,params)
+                self.assertTrue(info["historical"])
+                self.assertEqual(info["missing"],["part.bin"])
+                self.assertEqual(info["batches"],[])
+                (other/"part.bin").write_bytes(data)
+                self.job("base_media",**params)
+                self.assertEqual(media_v2.inspect_media(self.app,self.key,params)["restored"],1)
+                self.assertEqual((other/browser.RELEASE).read_bytes(),b"old")
 
     def test_extraction(self):
         from openpyxl import Workbook
