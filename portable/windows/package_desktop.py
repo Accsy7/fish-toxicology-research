@@ -107,7 +107,10 @@ def build_catalog(work,app):
         for attempt in range(3):
             try:
                 with urllib.request.urlopen(item["url"],timeout=60) as stream:
-                    data=stream.read(16*1024**2)
+                    maximum=(64 if name=="vis-network" else 16)*1024**2
+                    data=stream.read(maximum+1)
+                    if len(data)>maximum:
+                        raise ValueError("Browser package exceeds its download limit: "+name)
                 break
             except (OSError,urllib.error.URLError):
                 if attempt==2:
