@@ -146,8 +146,10 @@ class Workspace(unittest.TestCase):
                     self.assertIsInstance(first[headers.index("value")],float)
                     self.assertEqual(first[headers.index("record_id")],"EX-001")
                     syn=next(sh for sh in book if sh.title.endswith("同义词"))
-                    formula=[c for row in syn for c in row if c.value=="=demo"]
-                    self.assertEqual([c.data_type for c in formula],["s"])
+                    records=iter(syn.rows)
+                    fields=[c.value for c in next(records)]
+                    formula={fields[i]:c.data_type for row in records for i,c in enumerate(row) if c.value=="=demo"}
+                    self.assertEqual(formula,{"synonym":"s","lookup_key":"s"})
                 finally:
                     book.close()
             elif fmt=="sql":
@@ -186,6 +188,80 @@ class Workspace(unittest.TestCase):
         for bad in ("../file","CON","lpt1.xlsx","abc:xyz",r"bad\file","...","abc."):
             with self.assertRaises(Fault):
                 output_name("xlsx",dict(filename=bad),False,"abc")
+
+    def test_partition_paging(self):
+        snap=Snapshot(self.app,self.key)
+        original=snap.table(self.tables["synonyms"])
+        first=original["paths"][0]
+        t=dict(original,paths=[first]*70)
+        with snap.stream(original,{},None) as rows:
+            known=list(rows)
+        with patch.object(snap,"verified_parts",wraps=snap.verified_parts) as verify:
+            with snap.stream(t,{},1) as rows:
+                self.assertEqual(list(rows),known[:1])
+            self.assertEqual(verify.call_count,1)
+            self.assertEqual(len(verify.call_args.args[1]),1)
+        with snap.stream(t,{},4,len(known)*63+1) as rows:
+            self.assertEqual(list(rows),(known*70)[len(known)*63+1:len(known)*63+5])
+        with snap.stream(t,dict(sort="cid",desc=True),5,2) as rows:
+            self.assertEqual([r["cid"] for r in rows],[max(r["cid"] for r in known)]*5)
+        with snap.stream(t,dict(filters=[dict(field="cid",op="eq",value="9000")]),5) as rows:
+            self.assertEqual(list(rows),[])
+        snap.ensure()
+
+    def test_original_split_databases_and_assets(self):
+        import zlib
+        from contextlib import closing
+        from profiles_v2 import profile,attachment
+        # The original release has separate SQLite databases for substances
+        # and observations. A bare identifier can be reused across namespaces.
+        with tempfile.TemporaryDirectory(dir=self.folder) as td:
+            root=Path(td)
+            with closing(sqlite3.connect(root/"source.sqlite3")) as db,db:
+                db.executescript("""
+                    CREATE TABLE chemicals(chemical_id TEXT PRIMARY KEY,preferred_name TEXT);
+                    INSERT INTO chemicals VALUES('test-key','demo');
+                    CREATE TABLE chemical_identifiers(chemical_id TEXT,namespace TEXT,identifier TEXT);
+                    INSERT INTO chemical_identifiers VALUES('test-key','CAS','X'),('test-key','DTXSID','Z');
+                    CREATE TABLE proteins(protein_id TEXT PRIMARY KEY);
+                    INSERT INTO proteins VALUES('UniProt:EX');
+                    CREATE TABLE bulk_headers(provider TEXT PRIMARY KEY,columns_json TEXT);
+                    INSERT INTO bulk_headers VALUES ('fixture','["Sequence","Length","Organism"]');
+                    CREATE TABLE molecular_records(entity_type TEXT,entity_id TEXT,external_id TEXT,row_zlib BLOB,provider TEXT);
+                    CREATE TABLE pathways(pathway_id TEXT PRIMARY KEY);
+                    INSERT INTO pathways VALUES('ex');
+                    CREATE TABLE pathway_annotations(pathway_id TEXT,provider TEXT,reference_id TEXT);
+                    INSERT INTO pathway_annotations VALUES('ex','KEGG','ex00001');
+                    CREATE TABLE pathway_graphs(reference_id TEXT,xml TEXT);
+                    INSERT INTO pathway_graphs VALUES('ko00001','<pathway/>');
+                """)
+                db.execute("INSERT INTO molecular_records VALUES ('protein','UniProt:EX','EX',?,'fixture')",
+                           (zlib.compress(b"XXXXX\t5\tFixture"),))
+            with closing(sqlite3.connect(root/"obs.sqlite3")) as db,db:
+                db.executescript("""
+                    CREATE TABLE observations(record_id TEXT PRIMARY KEY,domain TEXT);
+                    CREATE TABLE identifiers(record_id TEXT,namespace TEXT,identifier TEXT);
+                    INSERT INTO observations VALUES('R1','toxicity'),('R2','environment');
+                    INSERT INTO identifiers VALUES('R1','CAS','X'),('R1','DTXSID','Z'),('R2','other','X');
+                """)
+            snap=Snapshot(self.app,self.key)
+            snap._catalogued=True
+            with patch.object(snap,"path",side_effect=lambda component,rel:root/rel):
+                for filename in ("source.sqlite3","obs.sqlite3"):
+                    with closing(sqlite3.connect(root/filename)) as db:
+                        for (name,) in db.execute("SELECT name FROM sqlite_schema WHERE type='table'"):
+                            fields=db.execute("PRAGMA table_info("+name+")").fetchall()
+                            snap.add("base",[filename],name,"sqlite",[f[1] for f in fields],
+                                     [f[2] for f in fields],[f[1] for f in fields if f[5]])
+                ids={t["name"]:t["id"] for t in snap.tables.values()}
+                p=profile(snap,dict(table=ids["chemicals"],key="test-key"))
+                self.assertEqual([r["record_id"] for r in p["observations"]],["R1"])
+                g=network(snap,dict(table=ids["chemicals"]))
+                x=next(n for n in g["nodes"] if n["label"]=="CAS X")
+                more=network(snap,dict(table=ids["chemicals"],focus=x["focus"]))
+                self.assertFalse(any(n.get("row",{}).get("record_id")=="R2" for n in more["nodes"]))
+                self.assertEqual(attachment(snap,dict(table=ids["proteins"],key="UniProt:EX"))[0],b">EX Fixture\nXXXXX\n")
+                self.assertEqual(attachment(snap,dict(table=ids["pathways"],key="ex"))[0],b"<pathway/>")
 
     def test_files(self):
         for fmt in ("dictionary","manifest","schema"):

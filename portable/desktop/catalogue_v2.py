@@ -141,10 +141,14 @@ class Snapshot:
 
     def ensure(self):
         self.cancel()
+        # The stamp covers every active component in a single transaction.
+        for pin in self.pins.values():
+            for path,expected in pin.seen.items():
+                self.cancel()
+                if identity(path)!=expected:
+                    raise Fault("source_changed",path.name)
         if stamp(self.service,self.key)[0]!=self.token:
             raise Fault("version_conflict")
-        for pin in self.pins.values():
-            pin.ensure()
 
     def path(self,component,rel):
         self.cancel()
@@ -154,7 +158,7 @@ class Snapshot:
             if identity(path)!=pin.seen[path]:
                 raise Fault("source_changed",path.name)
             return path
-        return pin.file(path)
+        return pin.file(path,self.cancel)
 
     def files(self,selected=None):
         seen=set()
@@ -301,10 +305,73 @@ class Snapshot:
         if sort and sort not in columns:
             raise Fault("invalid_request")
         order=[ident(sort)+(" DESC" if params.get("desc") is True else " ASC")] if sort else []
-        if order or not summary:
+        if order or not summary or params.get("filters") or params.get("term"):
             order.extend(ident(k) for k in t["primary"] if k!=sort)
         clause=" WHERE "+" AND ".join(sql) if sql else ""
         return clause,values,(" ORDER BY "+",".join(order)) if order else ""
+
+    def verified_parts(self,t,parts):
+        """Open the verification cache once for a batch, never trust it by name."""
+        pin=self.pins[t["component"]]
+        result=[]
+        with self.service.store.connection() as db:
+            for rel in parts:
+                self.cancel()
+                path=member(self.root,rel)
+                stamp_now=identity(path)
+                if path in pin.seen:
+                    if pin.seen[path]!=stamp_now:
+                        raise Fault("source_changed",path.name)
+                else:
+                    digest=pin.data["files"].get(rel)
+                    cached=db.execute("SELECT sha FROM verified WHERE path=? AND identity=?",
+                                      (str(path),stamp_now)).fetchone()
+                    actual=cached[0] if cached else pin.store.hash(path,self.cancel)
+                    if not digest or digest!=actual:
+                        raise Fault("hash_mismatch",path.name)
+                    if not cached and identity(path)!=stamp_now:
+                        raise Fault("source_changed",path.name)
+                    pin.seen[path]=stamp_now
+                result.append(str(path))
+        return result
+
+    def partition_rows(self,db,t,clause,values,order,limit,offset,sorted_query):
+        # A projection-only page should not open every file in a multi-TB
+        # collection. A global sort, by contrast, must consider every part.
+        parts=t["paths"]
+        pos=0
+        remaining=limit
+        width=len(parts) if sorted_query else (1 if limit is not None else 64)
+        source=" FROM read_parquet(?,union_by_name=true,hive_partitioning=false)"
+        while pos<len(parts):
+            paths=self.verified_parts(t,parts[pos:pos+width])
+            pos+=len(paths)
+            width=min(64,width*4)
+            args=[paths,*values]
+            if offset and not sorted_query and pos<len(parts):
+                count=db.execute("SELECT count(*)"+source+clause,args).fetchone()[0]
+                self.cancel()
+                if count<=offset:
+                    offset-=count
+                    continue
+            sql="SELECT *"+source+clause+order
+            if remaining is not None:
+                sql+=" LIMIT ? OFFSET ?"
+                args.extend((remaining,offset))
+            cursor=db.execute(sql,args)
+            offset=0
+            fields=[d[0] for d in cursor.description]
+            while True:
+                self.cancel()
+                batch=cursor.fetchmany(256)
+                if not batch:
+                    break
+                for row in batch:
+                    yield unpack_record(fields,row)
+                    if remaining is not None:
+                        remaining-=1
+                        if not remaining:
+                            return
 
     @contextmanager
     def stream(self,t,params,limit=None,offset=0):
@@ -317,10 +384,9 @@ class Snapshot:
                 source="(SELECT domain,property_name,count(*) AS records FROM observations GROUP BY domain,property_name)"
             handle=closing(rdonly(self.path(t["component"],part[0])))
         else:
-            paths=[str(self.path(t["component"],r)) for r in part]
-            source="read_parquet(?,union_by_name=true,hive_partitioning=false)"
-            values=[paths]+values
-            handle=parquet()
+            with parquet() as db:
+                yield self.partition_rows(db,t,clause,values,order,limit,offset,bool(params.get("sort")))
+            return
         query="SELECT * FROM "+source+clause+order
         if limit is not None:
             query+=" LIMIT ? OFFSET ?"

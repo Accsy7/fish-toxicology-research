@@ -82,12 +82,12 @@ class Pin:
             raise Fault("damaged_state")
         self.seen={}
 
-    def file(self,path):
+    def file(self,path,cancel=lambda:None):
         path=safe(path,file=True)
         rel=relative(self.root,path)
         sha=self.data["files"].get(rel)
         stamp=identity(path)
-        if not sha or self.store.hash(path)!=sha or stamp!=identity(path):
+        if not sha or self.store.hash(path,cancel)!=sha or stamp!=identity(path):
             raise Fault("hash_mismatch",path.name)
         self.seen[path]=stamp
         return path
