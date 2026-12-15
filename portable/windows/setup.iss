@@ -2,6 +2,10 @@
   #error BuildVersion required
 #endif
 [Setup]
+#ifdef SignWindows
+SignTool=FishRelease
+SignedUninstaller=yes
+#endif
 AppId=FishToxicology.Desktop.{#BuildVersion}
 AppName=FishToxicology
 AppVersion={#BuildVersion}

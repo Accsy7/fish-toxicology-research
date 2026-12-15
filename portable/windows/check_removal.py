@@ -29,7 +29,13 @@ def check():
         raise SystemExit("Only for a hosted Windows runner")
     runner=Path(os.environ["RUNNER_TEMP"])
     public=runner/"Uninstall.exe"
-    compile_tool(public)
+    if os.environ.get("WINDOWS_SIGNED")=="true":
+        signed=runner/"signed/legacy/Uninstall.exe"
+        if not signed.is_file() or public.exists():
+            raise RuntimeError("Expected only this run's signed legacy tool")
+        shutil.copy2(signed,public)
+    else:
+        compile_tool(public)
     with tempfile.TemporaryDirectory(dir=runner) as d:
         work=Path(d)
         root=work/"资料 空格"/"FishToxicology"

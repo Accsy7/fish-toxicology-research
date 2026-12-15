@@ -50,6 +50,8 @@ def read_key():
 
 
 def inspect_files():
+    if os.environ.get("WINDOWS_SIGNED")=="true":
+        subprocess.run(["pwsh","-NoProfile","-File",str(HERE/"sign_windows.ps1"),"-Mode","Installed"],check=True)
     assert hashof(INSTALLED/"distribution.json")==hashof(WORK/"product/distribution.json")
     assert not MANIFEST["private_materials"]
     for item in MANIFEST["files"]:
@@ -312,7 +314,8 @@ def main():
             print("- 当前账户安装、同版修复、托盘启动、异常恢复、静默卸载及保留资料均通过。",file=report)
             prior="原安装包" if hashof(PRIOR_SETUP)==PRIOR_HASH else "固定提交重构建"
             print("- 已验证 rc.5（"+prior+"）接续、回退、图形安装和卸载确认。使用合成资料。",file=report)
-            print("- 未签名。尚需接收机验收、实际规模验证及独立发布复核。",file=report)
+            trust="已复核 Windows 发布者签名和时间戳" if os.environ.get("WINDOWS_SIGNED")=="true" else "无 Windows 发布者签名"
+            print("- "+trust+"。接收机实库和发布决定另行确认。",file=report)
 
 
 if __name__=="__main__":

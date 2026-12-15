@@ -233,7 +233,7 @@ def compile_windows(work,dest):
     run(compiler+["/out:"+str(dest/"software/app/Picker.exe"),HERE/"Picker.cs",info])
 
 
-def package(work,platform_only=False):
+def package(work,platform_only=False,*,stage_signing=False):
     work.mkdir(parents=True,exist_ok=False)
     dest=work/"product"
     app=dest/"software"/"app"
@@ -266,6 +266,8 @@ def package(work,platform_only=False):
            for p in sorted(dest.rglob("*")) if p.is_file()]
     (dest/"distribution.json").write_text(json.dumps(dict(version=VERSION,private_materials=False,
         commit=os.environ.get("GITHUB_SHA"),files=files),ensure_ascii=False,indent=1),"utf8")
+    if stage_signing:
+        return
     output=work/"dist"
     output.mkdir()
     recipe=work/"setup.iss"
@@ -280,6 +282,23 @@ def package(work,platform_only=False):
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("build",type=Path)
-    parser.add_argument("--platform-only",action="store_true")
+    mode=parser.add_mutually_exclusive_group()
+    mode.add_argument("--platform-only",action="store_true")
+    mode.add_argument("--stage-signing",action="store_true")
     args=parser.parse_args()
-    package(args.build,args.platform_only)
+    if args.stage_signing:
+        if not (os.name=="nt" and os.getenv("GITHUB_ACTIONS")=="true" and
+                os.getenv("RUNNER_ENVIRONMENT")=="github-hosted" and
+                args.build==Path(os.environ["RUNNER_TEMP"])/"sign-build"):
+            raise SystemExit("Signing inputs require a hosted staging directory")
+        package(args.build,stage_signing=True)
+        sys.path.insert(0,str(HERE))
+        from check_removal import compile_tool
+        stage=args.build.parent/"unsigned"
+        stage.mkdir()
+        for name in ("product","setup-mark.bmp","setup-side.bmp"):
+            (args.build/name).rename(stage/name)
+        (stage/"legacy").mkdir()
+        compile_tool(stage/"legacy/Uninstall.exe")
+    else:
+        package(args.build,args.platform_only)

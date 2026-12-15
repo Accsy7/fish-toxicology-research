@@ -12,6 +12,16 @@ on:
         type: choice
         default: none
         options: [none, pilot, full]
+      windows_signing:
+        description: Request Windows publisher signing (requires protected main and full qualification)
+        type: boolean
+        default: false
+        required: false
+      publisher_digests:
+        description: Stream up to 6 GiB of public files into checksums only
+        type: boolean
+        default: false
+        required: false
       public_metadata:
         description: Check public directories and file headers only
         required: false
@@ -25,13 +35,118 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  signing-inputs:
+    name: Stage Windows inputs and rehearse signing without trust
+    if: >-
+      github.repository == 'Accsy7/fish-toxicology-research' &&
+      ((github.event_name == 'push' && (github.ref == 'refs/heads/fix/portable-v2' || github.ref == 'refs/heads/main') &&
+      (contains(github.event.head_commit.message, '[desktop-pilot]') || contains(github.event.head_commit.message, '[desktop-scale]'))) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.windows_signing || inputs.qualification == 'pilot' || inputs.qualification == 'full')))
+    runs-on: windows-2025
+    timeout-minutes: 18
+    env:
+      PYTHONUTF8: '1'
+      FISH_ISOLATED_LIBRARY_QA: '1'
+    steps:
+      - name: Fail closed on an unconfigured or unqualified signing request
+        if: inputs.windows_signing
+        env:
+          WITH_TRUST: ${{ github.ref == 'refs/heads/main' && github.ref_protected && inputs.qualification == 'full' && vars.FISH_ENABLE_SIGNING == 'true' && vars.FISH_PUBLISHER != '' }}
+        run: |
+          if ($env:WITH_TRUST -ne 'true') { throw 'Signing requires protected main, full qualification and configured publisher' }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Build only from pinned inputs in a job without identity permissions
+        run: python -I -B -X utf8 portable/windows/package_desktop.py "$env:RUNNER_TEMP/sign-build" --stage-signing
+      - name: Exercise all seven signature positions in isolation
+        if: ${{ !inputs.windows_signing }}
+        run: ./portable/windows/sign_windows.ps1 -Mode Rehearse
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !inputs.windows_signing }}
+        with:
+          name: qualification-signing
+          path: ${{ runner.temp }}/signing.json
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.windows_signing
+        with:
+          name: unsigned-input
+          path: ${{ runner.temp }}/unsigned
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  trusted-signing:
+    name: Sign a protected main build via Microsoft Artifact Signing
+    needs: [signing-inputs, toolkit, browser]
+    if: >-
+      github.repository == 'Accsy7/fish-toxicology-research' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      inputs.windows_signing && inputs.qualification == 'full' && vars.FISH_ENABLE_SIGNING == 'true'
+    runs-on: windows-2025
+    environment: windows-signing
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            portable/windows/sign_windows.ps1
+            portable/windows/setup.iss
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-input
+          path: ${{ runner.temp }}/unsigned
+      - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Check staged hashes, sign, timestamp and validate the exact publisher
+        env:
+          FISH_ENDPOINT: ${{ vars.FISH_ENDPOINT }}
+          FISH_PROFILE: ${{ vars.FISH_PROFILE }}
+          FISH_ACCOUNT: ${{ vars.FISH_ACCOUNT }}
+          FISH_PUBLISHER: ${{ vars.FISH_PUBLISHER }}
+          AZURE_CORE_OUTPUT: none
+        run: ./portable/windows/sign_windows.ps1 -Mode Sign
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-for-checks
+          path: ${{ runner.temp }}/signed
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qualification-signing
+          path: ${{ runner.temp }}/signing.json
+          if-no-files-found: error
+          retention-days: 30
+
   windows:
+    permissions:
+      contents: read
+      actions: read
     name: Windows recovery and launcher
+    needs: [trusted-signing]
+    if: ${{ !cancelled() && (!inputs.windows_signing || needs.trusted-signing.result == 'success') }}
     outputs:
       removal: ${{ steps.legacy.outputs.digest }}
     runs-on: windows-2025
     timeout-minutes: 18
     env:
+      WINDOWS_SIGNED: ${{ inputs.windows_signing && 'true' || 'false' }}
+      FISH_PUBLISHER: ${{ vars.FISH_PUBLISHER }}
       PYTHONUTF8: '1'
       FISH_ISOLATED_LIBRARY_QA: '1'
     steps:
@@ -48,6 +163,14 @@ jobs:
           & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 /reference:System.Web.Extensions.dll "/out:$env:RUNNER_TEMP\FishToxicology.exe" Launcher.cs StartupWindow.cs
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Get-FileHash "$env:RUNNER_TEMP\FishToxicology.exe" | Format-List
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.windows_signing
+        with:
+          name: signed-for-checks
+          path: ${{ runner.temp }}/signed
+      - name: Recheck publisher signatures before execution on a separate host
+        if: inputs.windows_signing
+        run: ./portable/windows/sign_windows.ps1 -Mode Artifacts
       - name: Compile and exercise the standalone removal tool
         id: legacy
         run: |
@@ -158,6 +281,8 @@ jobs:
           retention-days: 5
   desktop:
     name: Windows desktop installer
+    needs: [trusted-signing]
+    if: ${{ !cancelled() && (!inputs.windows_signing || needs.trusted-signing.result == 'success') }}
     outputs:
       setup: ${{ steps.installed.outputs.setup }}
     permissions:
@@ -166,6 +291,8 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 20
     env:
+      WINDOWS_SIGNED: ${{ inputs.windows_signing && 'true' || 'false' }}
+      FISH_PUBLISHER: ${{ vars.FISH_PUBLISHER }}
       PYTHONUTF8: '1'
       FISH_ISOLATED_LIBRARY_QA: '1'
     steps:
@@ -200,7 +327,19 @@ jobs:
             node --check $_.FullName
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           }
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: inputs.windows_signing
+        with:
+          name: signed-for-checks
+          path: ${{ runner.temp }}/signed
+      - name: Recheck publisher signatures before execution on a separate host
+        if: inputs.windows_signing
+        run: ./portable/windows/sign_windows.ps1 -Mode Artifacts
+      - name: Use only the signed installer and signed manifest for this run
+        if: inputs.windows_signing
+        run: Copy-Item -LiteralPath "$env:RUNNER_TEMP/signed" -Destination "$env:RUNNER_TEMP/desktop" -Recurse
       - name: Compile the per-user installer from public source
+        if: ${{ !inputs.windows_signing }}
         run: python -I -B -X utf8 portable/windows/package_desktop.py "$env:RUNNER_TEMP\desktop"
       - name: Exercise the installed application in Chrome and uninstall it
         id: installed
@@ -223,26 +362,61 @@ jobs:
           path: ${{ runner.temp }}/desktop/dist/*.exe
           if-no-files-found: error
           retention-days: 30
-      - name: Read selected public metadata and header samples
-        if: (github.event_name == 'workflow_dispatch' && inputs.public_metadata) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[check-sources]'))
-        timeout-minutes: 7
-        env:
-          FISH_CHECK_PUBLIC_METADATA: '1'
-        run: |
-          & "$env:RUNNER_TEMP\desktop\product\software\app\software\runtime\python\python.exe" -I -B -X utf8 portable/windows/check_publishers.py
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: (github.event_name == 'workflow_dispatch' && inputs.public_metadata) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[check-sources]'))
+
+  publishers:
+    name: Verify public source metadata and requested file digests
+    needs: [desktop]
+    if: >-
+      !cancelled() && needs.desktop.result == 'success' &&
+      github.repository == 'Accsy7/fish-toxicology-research' &&
+      (github.ref == 'refs/heads/fix/portable-v2' || github.ref == 'refs/heads/main') &&
+      ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[check-sources]') ||
+      contains(github.event.head_commit.message, '[source-streams]'))) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.public_metadata || inputs.publisher_digests)))
+    runs-on: windows-2025
+    timeout-minutes: 54
+    env:
+      PYTHONUTF8: '1'
+      FISH_ISOLATED_LIBRARY_QA: '1'
+      FISH_CHECK_PUBLIC_METADATA: '1'
+      VERIFIED_EXE: ${{ needs.desktop.outputs.setup }}
+      BULK: ${{ (inputs.publisher_digests || contains(github.event.head_commit.message, '[source-streams]')) && 'yes' || 'no' }}
+    outputs:
+      bulk: ${{ env.BULK }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          name: public-source-check
-          path: ${{ runner.temp }}/public-source-check.json
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-installer
+          path: ${{ runner.temp }}/candidate
+      - name: Require the same tested installer
+        run: ./portable/windows/isolated_install.ps1
+      - name: Read selected public metadata and header samples
+        timeout-minutes: 7
+        run: '& $env:READER -I -B -X utf8 portable/windows/check_publishers.py'
+      - name: Verify sequential public file streams, no database retention
+        if: env.BULK == 'yes'
+        timeout-minutes: 42
+        env:
+          FISH_PUBLISHER_DIGESTS: '1'
+        run: '& $env:READER -I -B -X utf8 portable/windows/verify_publisher_streams.py'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qualification-sources
+          path: |
+            ${{ runner.temp }}/public-source-check.json
+            ${{ runner.temp }}/publishers.json
           if-no-files-found: error
           retention-days: 30
 
   sender:
     name: Generate and read back the full synthetic transfer
-    needs: [desktop]
+    needs: [desktop, signing-inputs]
     if: >-
+      !cancelled() && needs.desktop.result == 'success' && needs.signing-inputs.result == 'success' &&
       github.repository == 'Accsy7/fish-toxicology-research' &&
       (github.ref == 'refs/heads/fix/portable-v2' || github.ref == 'refs/heads/main') &&
       ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[desktop-pilot]') ||
@@ -296,6 +470,7 @@ jobs:
   receiver:
     name: Interrupt HTTPS transfer and restore on another Windows host
     needs: [desktop, sender]
+    if: ${{ !cancelled() && needs.desktop.result == 'success' && needs.sender.result == 'success' }}
     runs-on: windows-2025
     timeout-minutes: 60
     permissions:
@@ -345,8 +520,12 @@ jobs:
 
   provenance:
     name: Attest and verify the exact Windows candidate
-    needs: [windows, toolkit, browser, desktop, sender, receiver]
+    needs: [windows, toolkit, browser, desktop, sender, receiver, publishers]
     if: >-
+      !cancelled() && needs.desktop.result == 'success' && needs.windows.result == 'success' &&
+      needs.toolkit.result == 'success' && needs.browser.result == 'success' &&
+      needs.sender.result == 'success' && needs.receiver.result == 'success' &&
+      (needs.publishers.result == 'skipped' || needs.publishers.result == 'success') &&
       needs.sender.outputs.tier == 'full' &&
       github.repository == 'Accsy7/fish-toxicology-research' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
@@ -375,6 +554,9 @@ jobs:
           merge-multiple: true
       - name: Bind the two tested hashes to this run and its cross-host records
         env:
+          SOURCES: ${{ needs.publishers.result }}
+          BULK: ${{ needs.publishers.outputs.bulk }}
+          TRUST: ${{ inputs.windows_signing && 'true' || 'false' }}
           SETUP: ${{ needs.desktop.outputs.setup }}
           TOOL: ${{ needs.windows.outputs.removal }}
           LIBRARY: ${{ needs.sender.outputs.library }}
@@ -397,7 +579,19 @@ jobs:
           names = {'sender','interruption','transfer','restored','restart','verification'}
           require(all(p.is_file() and p.suffix == '.json' and p.stat().st_size < 65536 for p in records.iterdir()))
           data = {p.stem:json.loads(p.read_bytes()) for p in records.iterdir()}
-          require(names <= data.keys())
+          required = names | {'signing'}
+          if env['SOURCES']=='success':
+              required.add('public-source-check')
+              headers = data['public-source-check']
+              require(headers['run']==env['GITHUB_RUN_ID'] and headers['commit']==env['GITHUB_SHA'])
+              require(len(headers['checks'])==5 and all(c['ok'] for c in headers['checks'].values()))
+              if env['BULK']=='yes':
+                  required.add('publishers')
+                  live = data['publishers']
+                  require(live['commit']==env['GITHUB_SHA'] and live['run']==env['GITHUB_RUN_ID'])
+                  require(live['setup_sha256']==env['SETUP'] and live['ok'] and not live['raw_bytes_retained'])
+                  require(live['publisher_checksums']==5 and 2**31 < live['verified_bytes'] <= 6*2**30)
+          require(required==data.keys())
           sent, received, transfer = data['sender'],data['restart'],data['transfer']
           version = sent['version']
           require(re.fullmatch(r'[0-9]+[.][0-9]+[.][0-9]+(?:-rc[.][0-9]+)?', version))
@@ -417,9 +611,19 @@ jobs:
           require(transfer['intact_extra_refetches']==transfer['completed_reopen_http_requests']==0)
           binaries = {f'FishToxicology-Setup-{version}-x64.exe':env['SETUP'].lower(), 'Uninstall.exe':env['TOOL'].lower()}
           require({p.name:digest(p) for p in folder.iterdir()}==binaries)
+          trust = env['TRUST']=='true'
+          sign = data['signing']
+          require(sign['trusted'] is trust and sign['rehearsal'] is not trust)
+          require(sign['commit']==env['GITHUB_SHA'] and sign['version']==version and sign['run']==env['GITHUB_RUN_ID'])
+          if trust:
+              require(sign['timestamp_required'] and sign['setup']==env['SETUP'].lower() and sign['legacy']==env['TOOL'].lower())
+          else:
+              require(sign['tampering_detected'] and sign['untrusted_rejected'] and sign['installed_uninstaller_checked'])
+              require(sign['setup']!=env['SETUP'].lower() and sign['legacy']!=env['TOOL'].lower())
           manifest = dict(schema=1,version=version,repository=env['GITHUB_REPOSITORY'],source=env['GITHUB_SHA'],
                           ref=env['GITHUB_REF'],run=env['GITHUB_RUN_ID'],attempt=env['GITHUB_RUN_ATTEMPT'],
-                          workflow=env['GITHUB_WORKFLOW_REF'],sha256=binaries,windows_authenticode=False,
+                          workflow=env['GITHUB_WORKFLOW_REF'],sha256=binaries,windows_authenticode=trust,
+                          publisher_streams_checked=env['BULK']=='yes',
                           qualification='hosted-synthetic',private_library_accepted=False,public_release=False,
                           records={p.name:digest(p) for p in sorted(records.iterdir())})
           (folder/'candidate.json').write_text(json.dumps(manifest,indent=2,sort_keys=True)+chr(10))

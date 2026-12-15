@@ -15,8 +15,8 @@ if (os.name!="nt" or os.environ.get("GITHUB_ACTIONS")!="true"
     raise SystemExit("Requires a disposable hosted runner and explicit metadata opt-in")
 
 TEMP=Path(os.environ["RUNNER_TEMP"])
-APP=TEMP/"desktop/product/software/app"
-if Path(sys.executable)!=APP/"software/runtime/python/python.exe":
+APP=Path(sys.executable).resolve().parents[3]
+if APP.name!="app" or not APP.is_relative_to(Path(os.environ["LOCALAPPDATA"])/"Programs"/"FishToxicology"):
     raise SystemExit("Expected the built embedded runtime")
 sys.path.insert(0,str(APP))
 from components import current_pubchem_sdf as sdf, current_bioassay as bio
@@ -88,7 +88,7 @@ def ecotox():
                 http=header(r["url"],r["estimated_bytes"],r["validator"],b"P"))
 
 
-report=dict(commit=os.environ["GITHUB_SHA"],utc=datetime.datetime.now(datetime.UTC).isoformat(),
+report=dict(commit=os.environ["GITHUB_SHA"],run=os.environ["GITHUB_RUN_ID"],utc=datetime.datetime.now(datetime.UTC).isoformat(),
             scope="public metadata and small header samples only",full_library_accepted=False,checks={})
 web=Web()
 for name,probe in (("names",names),("pubchem",compounds),("bioassay",activities),
@@ -116,7 +116,7 @@ for name,probe in (("names",names),("pubchem",compounds),("bioassay",activities)
 
 (TEMP/"public-source-check.json").write_text(json.dumps(report,indent=2)+"\n","utf8")
 with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf8") as stream:
-    print("\n### 公开来源兼容性抽查\n\n仅检查公开目录、版本、清单和文件头。没有下载整库或测试实际吞吐。\n",file=stream)
+    print("\n### 公开来源兼容性抽查\n\n本表只记录公开目录、版本、清单和文件头。公开文件流的完整性和耗时另记。\n",file=stream)
     print("| 组件 | 结果 | HTTP | 耗时 ms |\n| --- | --- | --- | ---: |",file=stream)
     for name,item in report["checks"].items():
         print("|",name,"|",("通过" if item["ok"] else item["code"]),"|",item.get("http","—"),

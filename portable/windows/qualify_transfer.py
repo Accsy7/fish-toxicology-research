@@ -50,8 +50,9 @@ def locate():
                 or p.username or p.password or p.fragment or p.port not in (443,None)):
             raise RuntimeError("Unexpected artifact provider")
         # This opt-in fixture is a separate process, never part of the application.
-        # Scope the exception to one data host. The product policy stays unchanged.
-        transport.HOSTS=frozenset((p.hostname,))
+        # A renewal may use a different node. Keep the previously validated
+        # addresses usable by in-flight requests in this isolated process only.
+        transport.HOSTS=transport.HOSTS | frozenset((p.hostname,))
         transport.allowed(url)
         return url
     finally:
