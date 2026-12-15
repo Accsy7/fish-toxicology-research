@@ -153,10 +153,10 @@ def base(ctx):
                       database=relative(root,d/main),example=False)
 
 
-def documents(ctx):
+def documents(ctx,*,registered_only=False):
     manifest=catalog(ctx,"sources/material_catalog.json",DOC_LIST)
     if not manifest:
-        raise Fault("missing","需要选择本人 .21 软件目录，以读取对应的文献清单。")
+        raise Fault("missing","请先从 .21 换机 ZIP 导入清单，或选择本人已解压的 .21 软件目录。")
     rows=[r for r in read_object(manifest,32*1024**2)["objects"]
           if r["kind"] in ("pdf","html","xml") and not r.get("blocked_reason")
           and not r.get("optional") and r.get("required",True)]
@@ -170,6 +170,8 @@ def documents(ctx):
         sha=row["sha256"]
         dest=member(ctx.private/"documents",name)
         if not dest.exists():
+            if registered_only:
+                continue
             options=[member(ctx.root/"prepared-materials",p) for p in row["paths"]]
             options.append(member(ctx.root/"materials",name))
             if ctx.owner:

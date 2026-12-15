@@ -214,7 +214,7 @@ function library(){
   ${pending?`<div class="notice amber">${icon("warn")}<span>${esc(jobs[pending.kind])}　${esc(pending.error?.title||pending.stage)}</span>${btn("goto","查看处理方法","link","tasks")}</div>`:""}
   ${supporting()}
   <section class="data-support-section"><h2>Data components <span>数据组件</span></h2>${componentList()}</section>
-  ${item&&!s?`<div class="inset">${section("旧版资料","可按 .21 原清单选择基础分发库、全文、ToxRef、KEGG 和其他旧版来源。",actions(btn("ws-zip-list","导入 .21 清单","secondary","","list"),btn("ws-old-data","接入旧版资料","secondary","","link"),btn("ws-restore-library","恢复整库 ZIP","secondary","","db")))}</div>`:""}
+  ${item&&!s?`<div class="inset">${section("旧版资料",state.checklists?"已找到本库清单。接入时会核对资料版本和文件摘要。":"可按 .21 原清单选择基础分发库、全文、ToxRef、KEGG 和其他旧版来源。",actions(btn("ws-zip-list",state.checklists?"重新核对 .21 清单":"导入 .21 清单","secondary","","list"),btn("ws-old-data","接入旧版资料","secondary","","link"),btn("ws-restore-library","恢复整库 ZIP","secondary","","db")))}</div>`:""}
   ${item&&!s?`<div class="inset">${section("按摘要保存归档","按 SHA-256 核验主来源和备用来源。归档文件不会自动解压或接入。",btn("archive","添加下载","secondary","","plus"))}</div>`:""}
   <div class="footnote">本版按组件接入资料，部分来源另需原件或授权。${btn("goto","查看收录范围","link","coverage")}</div>`;
 }
@@ -236,7 +236,7 @@ function taskRow(j){
   const issues=ok&&["audit","adopt_legacy","catalog_zip"].includes(j.kind)&&(r.issues||r.checked?.some(c=>c.error||c.partial||c.pending));
   const actionFor=c=>{
     if(c.error?.code!=="missing"||c.error.detail)return c.error?.action;
-    const help={names:"可从资料库页导入原件或获取公开版。",documents:"请确认旧版软件目录中的资料清单。",ecotox:"可从资料库页获取，或导入获准的日期归档。"};
+    const help={names:"可从资料库页导入原件或获取公开版。",documents:"请在整库下载中导入 .21 清单，确认原件位置后点「接入文献」。",ecotox:"可从资料库页获取，或导入获准的日期归档。"};
     return help[c.component]||"已有文件请确认资料盘和版本目录，也可以按需获取。";
   };
   const checks=r.checked?.map(c=>`<li><b>${esc(labels[c.component])}</b><span>${esc(c.label||c.error?.title)}${c.error?` · ${esc(c.error.detail||actionFor(c))}`:""}</span></li>`).join("");
@@ -483,7 +483,7 @@ async function task(kind,args={}){
   modal.close();offset=0;go("tasks");
 }
 function consent(kind){
-  const copy={base:"核对现有基础库文件。只有匹配已知清单的资料才接入。",documents:"将核对 .21 目录中的个人资料。需要复制的文件只会保存到当前资料库，不会联网。",
+  const copy={base:"核对现有基础库文件。只有匹配已知清单的资料才接入。",documents:"将按 .21 清单核对资料库或旧版目录中的个人资料。需要复制的文件只会保存到当前资料库，不会联网。",
     ecotox:"连接 EPA，获取当前 ECOTOX 日期归档，建立鱼类结果索引。",names_online:"连接 NCBI，下载官方同义词文件并建立分桶索引。此操作需要较大磁盘空间。",
     pathways:"连接 Reactome 和 EMBL-EBI，取得通路目录、层级及 GO 注释。",pubchem:"从 NCBI 获取完整 SDF 快照。文件和索引很大，下载可能需要数天。",
     bioassay:"连接 NCBI，下载官方测定目录、活动表和撤销清单，并在本机建立索引。"};
@@ -491,7 +491,7 @@ function consent(kind){
   show(jobs[kind],`<p>${copy[kind]}</p><p class="path">${esc(current().location)}</p>
     ${online?`<p>当前可用 <span id="space-free">${bytes(state.space?.free)}</span>。下载保留 15 GiB 运行空间。请在具备使用权限时继续。</p>
       <div id="estimate" aria-live="polite"><p class="muted">估算时只联网读取官方目录、版本或文件头，不启动下载任务。</p></div>`:""}
-    ${!online&&!state.owner?`<div class="notice amber">未选择旧版软件目录。可通过「接入已有资料库」补充配套清单。</div>`:""}`,
+    ${!online&&!state.owner&&!state.checklists?`<div class="notice amber">如需配套清单，可在「旧版资料」导入 .21 原始 ZIP，或在接入已有资料库时选择旧版软件目录。</div>`:""}`,
     btn("close","取消")+(online?btn("estimate","联网估算空间","secondary",kind):"")+btn("confirm-task",online?"开始获取":"开始核对","primary",kind))
 }
 async function action(b){

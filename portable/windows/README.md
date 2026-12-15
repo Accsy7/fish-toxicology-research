@@ -12,6 +12,8 @@
 | 突然退出，资料盘换盘符或同路径换盘 | [管理库](../tests/test_v2_store.py)和[服务](../tests/test_v2_service.py) | 重新打开后中断任务变成完成，选错资料库，损坏的备份或数据版本被接入 |
 | 慢网、断线、来源换版、重试 | [传输](../tests/test_v2_transfer.py) | 确认过的块被错误替换，损坏块未重读，摘要错误仍登记成功，超出并发限制 |
 | 索引过期、回读错行、旧版接续 | [组件](check_components.py)和浏览器导出 | 原件与索引不符，旧版本不可切回，未通过回读却显示可用 |
+| 资料表、比较和关系图 | [工作区检查](../tests/test_desktop_workspace.py)和[浏览器操作](desktop.cjs) | 跨版本误用旧结果、跨来源错误合并同名标识、筛选后分页漏行、布局串用或图上记录无法追溯 |
+| 导出和整库恢复 | [导出回读](../tests/test_desktop_workspace.py)、[归档与个人资料](../tests/test_desktop_documents.py)、[已安装的各来源读取器](check_components.py) | 备份在另一个资料库不能恢复，恢复后的文件仍指向旧位置，整库与当前页混用或读回摘要不符 |
 | 旧便携程序移除 | [原生工具](LegacyRemoval.cs)和[合成目录](check_removal.py) | 未登记的清单、被修改或被链接的文件、资料清单或个人材料被移除 |
 
 Windows 作业的 `LOOPBACK_METRICS` 记录固定延迟下的用时和连接峰值。`BLOCK_METRICS` 使用正式分块大小，记录 HTTP 请求次数及重复获取的额外请求数。`NAMES_METRICS` 在生成的 25 万行记录上比较建库、首次查询及缓存命中用时。`SHARD_METRICS` 记录两版数据中实际获取的分片数。先比较字节、次数、峰值和回读，再在相同负载下比较多次耗时。云端设备负载有差异。一次结果不能换算成真实网站的下载速度。
@@ -23,6 +25,14 @@ Windows 作业的 `LOOPBACK_METRICS` 记录固定延迟下的用时和连接峰�
 3. 对安装包本身做安装、打开、重装、恢复和卸载检查。不同版本以独立的 [AppId](https://jrsoftware.org/inno-setup/documentation/topic_setup_appid.htm) 和目录登记，共用 [AppMutex](https://jrsoftware.org/inno-setup/documentation/topic_setup_appmutex.htm)。卸载日志位于 [maintenance 子目录](https://jrsoftware.org/inno-setup/documentation/topic_setup_uninstallfilesdir.htm)。同结构的模拟旧版仅用于并存及回退检查，不随包发布。
 4. 检查同一提交的四个作业，特别查看跳过的旧研究工具测试。当前 `desktop-installer` 和 `portable-removal-tool` 只保留 30 天。桌面安装程序的文件摘要应与 `APPROVED_TESTED_BYTES` 一致。旧版卸载工具对照 `Uninstall.exe SHA256`。下载产物 ZIP 的摘要只能核对外层归档。
 5. 独立记录公开来源抽查、授权范围、接收机和真实规模结果。没有完成这些验证时按候选标明限制。签名会改变文件，签名后仍须核对最终分发文件并复查安装和卸载。请勿把合成测试结果写成整库验收。
+
+## 关系图和安装版证据
+
+- 构建脚本只取指定的 RDKit.js 包与许可文件，分别检查 SHA-512 和 SHA-256。绘图脚本和 WebAssembly 随安装程序分发。安装版浏览器检查实际等待绘图成功，同时检查是否发生非回环请求。
+- `ATLAS_SYNTHETIC_RENDER_MS` 使用 47,476 个对象、1,011,197 条观测和 4,356,543 条关联构造确定性合成图。900 × 470 视口分别记录布局、概览、全量及前台计时器次数。核验所有节点和连线参与全量渲染，另做边界像素检查。时间仅便于比较同类构建，图形和用时均不代表真实资料库。
+- `RESTORE_READBACK` 在 Windows 安装版中跨两个资料目录核对原件摘要、表目录与查询。涉及基础库和文献、ECOTOX、BioAssay、Reactome 与 GOA、同义词、SDF 原件及跨版本复用的分片。原发行清单和来源内容由合成材料替代。
+- 从 `desktop-fixture-screens` 查看安装版 Chrome 实图。比较前后使用同一窗口宽度、资料状态和来源。检查新建、缺件、查询、局部图、总览、比较加载、分组、筛选、导出、文档和窄屏。保留故障截图用于查因。
+- 真实接收机另行核对基础库清单、原件许可、具体资料、索引、关系、文献及重开后的结果。真实外部吞吐、历史库版本组合和安装信誉无法从托管合成检查推断。
 
 ## 公开来源抽查
 

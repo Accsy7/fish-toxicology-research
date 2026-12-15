@@ -257,8 +257,11 @@ class Context:
                     return assets.names_receipt(self,d/"query"/assets.BINDING)
                 examine(component,legacy_names)
             elif component=="documents":
-                if check_documents and safe(self.private/"catalog/sources/material_catalog.json").is_file() and not self.owner:
-                    examine(component,lambda:assets.documents(self))
+                # A checklist alone is not consent to scan and bind personal
+                # materials during a later batch of public downloads.
+                if (check_documents and not self.owner and safe(self.private/"documents").is_dir()
+                        and safe(self.private/"catalog/sources/material_catalog.json").is_file()):
+                    examine(component,lambda:assets.documents(self,registered_only=True))
                 else:
                     notes.append(dict(component=component,label="个人资料需单独确认导入",pending=True))
             else:
@@ -622,6 +625,8 @@ class LibraryService:
                 root=scoped(self,item)
                 disk=shutil.disk_usage(root)
                 result.update(online=True,space=dict(free=disk.free,total=disk.total))
+                result["checklists"]=all(assets.member(root,".fish-v2/catalog/"+name).is_file()
+                    for name in ("reader-files.json.gz","sources/material_catalog.json"))
                 personal=self.store.current(key,"personal")
                 if personal:
                     result["semantic"]=personal["receipt"].get("semantic")

@@ -365,6 +365,14 @@ class Adapters(unittest.TestCase):
         (kit/"reader-files.json.gz").write_bytes(manifest)
         with patch.multiple(assets,BASE_SIZE=db.stat().st_size,BASE_SHA=sha(db.read_bytes()),
                             BASE_LIST=sha(manifest),DOC_LIST=sha(cat)):
+            stored=self.root/".fish-v2/catalog/sources"
+            stored.mkdir(parents=True,exist_ok=True)
+            (stored/"material_catalog.json").write_bytes(cat)
+            materials=self.root/"materials"
+            materials.mkdir()
+            (materials/"test-0").write_bytes((kit/"recipient-materials/test-0").read_bytes())
+            self.wait(self.app.enqueue(self.key,"audit",{},uid()))
+            self.assertIsNone(self.app.store.current(self.key,"documents"),"a checklist is not approval")
             result=self.app.connect("attach",str(self.root),str(owner))
             self.wait(result["job"])
             self.assertEqual(self.app.store.current(self.key,"base")["receipt"]["count"],400)
