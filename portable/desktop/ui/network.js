@@ -97,7 +97,7 @@ function mountCatalog(panel){
     }
   }
   const dispose=CatalogWorkbench.mount(panel.firstElementChild,{
-    context,catalogVersion:c.token,onTables:navigate("table"),onObservations:navigate("observations"),onCurrentScope:navigate("query"),
+    context,catalogVersion:c.token,onTables:navigate("scoped"),onObservations:navigate("observations"),onCurrentScope:navigate("query"),
     async transport(args,signal){
       const owner={};
       const cancel=()=>stopReading(owner);
@@ -115,14 +115,43 @@ function mountCatalog(panel){
   });
   w.disposeCatalog=()=>{delete w.disposeCatalog;dispose()}
 }
+function mountScoped(panel){
+  const w=work,cat=w.cat;
+  w.scopedQuery??={table:firstTable(false),term:"",offset:0,token:cat.token};
+  panel.innerHTML=`<div class="network-back">${btn("ws-graph-catalog","← 返回全库资料关系","link")}
+    ${btn("ws-graph-advanced","逐层展开与布局","link")}</div>
+    <div class="native-network-shell scoped-host"></div>`;
+  const dispose=CatalogWorkbench.scoped($(".scoped-host",panel),{
+    initialQuery:w.scopedQuery,tables:cat.tables,example:sample(),
+    onQuery:q=>{w.scopedQuery=q},
+    onAdvanced:()=>graphAction("graph-advanced").catch(failure),
+    retry:()=>showNetwork(panel).catch(failure),
+    onOpen(node){show("来源记录",rowDetails(node.record),btn("close","关闭"),true)},
+    async read(params,signal){
+      if(signal.aborted||w!==work)throw new DOMException("Closed","AbortError");
+      const owner={},cancel=()=>stopReading(owner);
+      signal.addEventListener("abort",cancel,{once:true});
+      try{
+        const data=await readData(owner,"network",params);
+        if(signal.aborted||work!==w)throw new DOMException("Closed","AbortError");
+        return data
+      }catch(e){
+        if(e?.title)throw new Error([e.title,e.detail,e.action].filter(Boolean).join(" "));
+        throw e
+      }finally{signal.removeEventListener("abort",cancel)}
+    }
+  });
+  w.disposeCatalog=()=>{delete w.disposeCatalog;dispose()}
+}
 async function showNetwork(panel){
   work.disposeCatalog?.();
   work.destroyAtlas?.();
   if(!work.graphPane||work.graphPane==="catalog")return mountCatalog(panel);
+  if(work.graphPane==="scoped")return mountScoped(panel);
   if(work.graphPane==="observations")return fullObservationNetwork(panel);
   const q=work.graphQuery??={table:firstTable(false),term:"",offset:0,limit:5,token:work.cat.token};
   const index=work.cat.tables.find(t=>t.indexed);
-  panel.innerHTML=`<div class="network-back">${btn("ws-graph-catalog","← 返回全库资料关系","link")}</div>
+  panel.innerHTML=`<div class="network-back">${btn("ws-graph-catalog","← 返回全库资料关系","link")}${btn("ws-graph-scoped","分组画布","link")}</div>
     <div class="network-secondary">${graphToolbar(index?.complete)}<div id="graph-content" aria-live="polite"></div></div>`;
   if(work.atlas&&index)return showAtlas(index);
   if(work.graph)return mountGraph();
@@ -167,8 +196,8 @@ async function fetchGraph(q,mode="fresh"){
   }
 }
 function graphHref(q){
-  work.graphPane="table";
-  work.graphQuery={token:work.cat.token,offset:0,limit:5,...q};
+  work.graphPane="scoped";
+  work.scopedQuery={token:work.cat.token,offset:0,...q,single:q.limit===1&&!q.focus};
   work.atlas=false;work.graph=null;work.trail=[];
   go("network")
 }
@@ -588,7 +617,7 @@ async function graphAction(action,id,b){
       const r=work.result.rows[Number(id||0)];
       if(r?.node_id!=null)return graphHref({table,focus:{kind:"indexed",value:r.node_id}});
     }
-    return graphHref({table,filters,term,sort,desc,offset:offset+(id?Number(id):0),limit:action==="record-graph"?1:5})
+    return graphHref({table,filters,term,sort,desc,offset:action==="record-graph"?offset+Number(id||0):0,limit:action==="record-graph"?1:5})
   }
   if(action==="quick-graph"){
     const q=queryResult;
@@ -607,6 +636,13 @@ async function graphAction(action,id,b){
     return graphHref({table:t.id,filters,limit:1})
   }
   const a=action.slice(6),d=work.graph,q=work.graphQuery;
+  if(a==="advanced"){
+    work.graphPane="table";work.atlas=false;work.graph=null;work.trail=[];
+    const {single,...params}=work.scopedQuery;
+    work.graphQuery={...params,limit:single?1:5};
+    return showNetwork($("#network-workspace"))
+  }
+  if(a==="scoped"){work.graphPane="scoped";return showNetwork($("#network-workspace"))}
   if(a==="compatible"){work.graphPane="atlas";work.atlas=true;return showNetwork($("#network-workspace"))}
   if(a==="catalog"){work.graphPane="catalog";work.atlas=false;return showNetwork($("#network-workspace"))}
   if(a==="fullscreen"){

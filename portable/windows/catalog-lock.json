@@ -22,5 +22,11 @@
     "version": "0.27.4",
     "url": "https://registry.npmjs.org/@esbuild/win32-x64/-/win32-x64-0.27.4.tgz",
     "integrity": "sha512-+knoa0BDoeXgkNvvV1vvbZX4+hizelrkwmGJBdT17t8FNPwG2lKemmuMZlmaNQ3ws3DKKCxpb4zRZEIp3UxFCg=="
+  },
+  {
+    "name": "vis-network",
+    "version": "10.1.2",
+    "url": "https://registry.npmjs.org/vis-network/-/vis-network-10.1.2.tgz",
+    "integrity": "sha512-1Kj7GD7XNjygliqRWXv/VPT1X/2eKz2e09PvwDtETHwuvKJ0emid7/PmWoFqCMypun8rLbjgmalSfPkiVZ8ZMg=="
   }
 ]

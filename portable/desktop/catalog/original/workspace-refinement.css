@@ -1,0 +1,53 @@
+/* Requested catalog layout: fixed heading, table-only scrolling, compact controls. */
+.workspace.workspace-search-frame .ws-catalog-body.is-catalog-list{display:flex;flex-direction:column;overflow:hidden;min-height:0;padding:0;scrollbar-gutter:auto}
+.workspace.workspace-search-frame .ws-catalog-body.is-catalog-list>.ws-section-title{flex:0 0 auto;display:flex;align-items:center;flex-wrap:wrap;gap:8px 18px;margin:0 0 12px;padding-right:42px;min-height:32px}
+.workspace.workspace-search-frame .ws-catalog-body.is-catalog-list>.ws-section-title h2{margin:0;font-size:20px}
+.workspace .catalog-kind-choices{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px;border:0;padding:0;margin:0 0 0 auto;min-width:0}
+.workspace .catalog-kind-choices .ws-check{display:flex;align-items:center;gap:6px;white-space:nowrap;font-size:13px;color:var(--secondary)}
+.workspace .catalog-kind-choices input{accent-color:var(--accent);width:14px;height:14px;margin:0}
+.workspace .catalog-visually-hidden{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0}
+.workspace .catalog-result-list{min-height:0;flex:1 1 0;overflow:auto;overscroll-behavior:contain;padding-top:1px;scrollbar-width:thin;scrollbar-color:#8faeb780 transparent}
+.workspace .catalog-result-list.is-single{display:flex;flex-direction:column;overflow:visible}
+.workspace .catalog-result-list.is-single>.catalog-result-section{display:flex;flex-direction:column;min-height:0;flex:1 1 0;margin:0}
+.workspace .catalog-result-list.is-single>.catalog-result-section>.live-table-block{display:flex;flex-direction:column;min-height:0;flex:1 1 0}
+.workspace .catalog-result-list.is-single>.catalog-result-section>.live-table-block>.dashboard-component{display:flex;flex-direction:column;min-height:0;flex:1 1 0;height:auto}
+.workspace .catalog-result-list.is-single .live-table-scroll{flex:1 1 0;min-height:0;max-height:none}
+.workspace .catalog-result-list.is-single .result-pagination{flex:0 0 auto}
+.workspace .catalog-result-section{position:relative}
+.workspace .catalog-result-section>.live-table-block>.dashboard-component{position:relative;padding-top:0}
+.workspace .catalog-result-section>.live-table-block>.dashboard-component>.component-header{position:absolute;right:0;top:-38px;min-height:24px;height:24px;margin:0;padding:0;z-index:4}
+.workspace .catalog-result-list:not(.is-single)>.catalog-result-section{padding-top:6px;margin-top:6px}
+.workspace .catalog-result-list:not(.is-single)>.catalog-result-section>h3{padding-right:40px;margin:4px 0 8px}
+.workspace .catalog-result-list:not(.is-single)>.catalog-result-section>.live-table-block>.dashboard-component>.component-header{top:-33px}
+.workspace .catalog-result-section .live-table-scroll table{margin-top:0}
+.workspace .catalog-result-section .live-table-scroll thead th{background:var(--background,#fff);position:sticky;top:0;z-index:1}
+.workspace .search-hit{background:#ffffdd;color:#172a38;box-shadow:0 0 0 1px #f5eebd66;border-radius:2px;padding:0 1px;box-decoration-break:clone;-webkit-box-decoration-break:clone}
+.workspace .ws-search-filters{margin-bottom:0}
+.workspace .ws-scope-actions>span{font-size:12px}
+.workspace .ws-button:disabled{opacity:.45;cursor:default}
+.workspace .compare-loading-header{display:flex;align-items:flex-start;justify-content:space-between;gap:20px}
+.workspace .compare-loading-header h2{margin:0 0 8px;font-size:22px}
+.workspace .compare-loading-header p{font-size:14px;color:var(--secondary);margin:0}
+.workspace .compare-loading-status{padding:24px 0 8px;font-size:14px}
+.workspace .sn-compare-dialog{min-height:180px}
+/* Transparent controls, restrained highlights, and readable table surfaces. */
+.workspace .picker-panel{background:linear-gradient(145deg,#ffffffd9,#f3faffc7);backdrop-filter:blur(20px) saturate(1.55);-webkit-backdrop-filter:blur(20px) saturate(1.55);border:1px solid #ffffffdf;box-shadow:inset 0 1px 0 #ffffff,0 0 0 1px #a9bfce66,0 16px 36px #143c5426}
+.workspace .picker-option:hover{background:#d4eff455}
+.workspace .picker-option:has(input:checked){background:#e0f1f780}
+.workspace .sn-workbench{background:radial-gradient(ellipse at 84% 24%,#d3edf366,transparent 53%),radial-gradient(ellipse at 25% 95%,#dfdfef55,transparent 50%),#f6f9fb}
+.workspace .sn-workbench .sn-drawer{background:linear-gradient(145deg,#ffffffe0,#f3fbff7d);backdrop-filter:blur(22px) saturate(1.6);-webkit-backdrop-filter:blur(22px) saturate(1.6);border:1px solid #ffffffdc;box-shadow:inset 0 1px 0 #fff,inset 1px 0 0 #ffffffbf,0 14px 40px #20485e1f,0 0 0 1px #b5ccd538}
+.workspace .sn-workbench .sn-canvas-toolbar,.workspace .sn-workbench .sn-camera-controls{background:linear-gradient(145deg,#ffffffe0,#eefaff8f);backdrop-filter:blur(16px) saturate(1.55);border:1px solid #ffffffd9;box-shadow:inset 0 1px 0 #fff,0 8px 24px #22485d1c}
+.workspace .sn-drawer-tabs{background:#dceef54f;border:1px solid #ffffff9c;box-shadow:inset 0 1px 3px #4367770a}
+@media(max-width:900px){.workspace .catalog-kind-choices{margin-left:0}
+.workspace .catalog-result-section>.live-table-block>.dashboard-component>.component-header{top:-34px}
+.workspace .ws-section-title h2 small{display:inline}}
+@media(prefers-reduced-transparency:reduce){.workspace .picker-panel,.workspace .sn-workbench .sn-drawer,.workspace .sn-workbench .sn-canvas-toolbar{background:#f7fbfd;backdrop-filter:none}}
+
+/* All workspace tables keep their header in the table's own scroll viewport.
+   Live tables already own both axes; the shared DataTable wrapper must not
+   intercept sticky positioning or create another vertical scrolling region. */
+.workspace .table-wrap{max-height:clamp(200px,44dvh,520px);overflow:auto;overscroll-behavior:contain;isolation:isolate}
+.workspace .live-table-scroll>.table-wrap{max-height:none;overflow:visible;overscroll-behavior:auto;isolation:auto;mask-image:none;-webkit-mask-image:none}
+.workspace :is(.live-table-scroll,.table-wrap,.catalog-window,.bulk-table-scroll) thead th{position:sticky;top:0;z-index:2;background:var(--background,#fff);box-shadow:inset 0 -1px 0 var(--border,#d8e3ec);background-clip:padding-box}
+@media(max-width:700px){.workspace .table-wrap{max-height:clamp(180px,42dvh,420px)}
+.workspace .live-table-scroll>.table-wrap{max-height:none}}

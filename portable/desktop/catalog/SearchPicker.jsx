@@ -18,7 +18,7 @@ export function SearchPicker({label,options=[],selected=[],onChange,multiple=tru
  useEffect(()=>{if(disabled)setOpen(false);},[disabled]);
  useEffect(()=>{
   if(!open)return;
-  const outside=e=>{if(!root.current?.contains(e.target))close(false);};
+  const outside=e=>{if(!e.composedPath().includes(root.current))close(false);};
   document.addEventListener('pointerdown',outside);
   return()=>document.removeEventListener('pointerdown',outside);
  },[open]);
@@ -41,7 +41,7 @@ export function SearchPicker({label,options=[],selected=[],onChange,multiple=tru
   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();close();return;}
   if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key))return;
   if(['Home','End'].includes(e.key)&&e.target.type==='search')return;
-  const items=[...(panel.current?.querySelectorAll('[data-picker-choice]:not(:disabled)')||[])],at=items.indexOf(document.activeElement);
+  const items=[...(panel.current?.querySelectorAll('[data-picker-choice]:not(:disabled)')||[])],at=items.indexOf(root.current.getRootNode().activeElement);
   if(!items.length)return;e.preventDefault();
   const next=e.key==='Home'?0:e.key==='End'?items.length-1:e.key==='ArrowDown'?Math.min(items.length-1,at+1):Math.max(0,at-1);
   items[next].focus({preventScroll:true});items[next].scrollIntoView({block:'nearest'});

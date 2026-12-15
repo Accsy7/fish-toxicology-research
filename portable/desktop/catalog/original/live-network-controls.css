@@ -1,0 +1,50 @@
+.sn-live-network .sn-read-actions{display:flex;gap:10px;flex-shrink:0}
+.sn-live-network .sn-read-error{font-size:12px;color:#a33a32;margin:8px 0}
+.sn-live-network .sn-canvas-summary{flex-wrap:wrap;line-height:1.6}
+.sn-live-network .sn-display-settings{margin-top:16px;font-size:12px;color:#486675}
+.sn-live-network .sn-display-settings summary{cursor:pointer;margin-bottom:13px}
+.sn-live-network .sn-display-settings input[type=number]{font:inherit;border:1px solid #cddce68c;border-radius:12px;background:rgba(255,255,255,.84);color:#324f63;min-height:41px;padding:10px 12px;box-shadow:inset 0 1px 0 #fff;box-sizing:border-box;width:100%}
+.sn-live-network .sn-display-settings p{font-size:11px;line-height:1.65;margin:8px 0;color:#6b8390}
+.sn-live-network .sn-tool-section>.ws-check{display:flex;flex-direction:row;align-items:center;gap:10px;padding:9px 10px;margin:3px 0;min-height:38px;border-radius:10px;font-size:12px;cursor:pointer}
+.sn-live-network .sn-item-list .ws-check{display:flex;flex-direction:row;align-items:flex-start;gap:8px;padding:10px 0;border-bottom:1px solid #e3ebef;font-size:12px}
+.sn-live-network .sn-item-list .ws-check input{flex:0 0 auto;margin-top:3px}
+.sn-live-network .sn-item-list span{min-width:0;overflow-wrap:anywhere}
+.sn-live-network .sn-item-list small{display:block;margin-top:4px;font-size:10px;color:#83939e}
+.sn-live-network .sn-item-list>.ws-link{display:block;width:100%;padding:10px 0;text-align:left;border-bottom:1px solid #e3ebef;overflow-wrap:anywhere}
+.sn-live-network .sn-item-pages{display:flex;align-items:center;justify-content:space-between;gap:9px;padding:14px 0;font-size:11px;color:#687f8d}
+.sn-live-network .sn-item-pages .ws-link:disabled{opacity:.4;cursor:default}
+.sn-live-network .sn-exports>button span{font-size:10px}
+.sn-live-network .sn-tool-section .sn-field{margin-top:12px}
+
+/* Keep the reviewed glass controls consistent when the base network stylesheet
+   is imported later. These rules target only this authored network pane. */
+.workspace .sn-live-network .sn-drawer-content{padding:0 17px 16px;scrollbar-gutter:stable}
+.workspace .sn-live-network .sn-drawer-content .picker-toggle,
+.workspace .sn-live-network .sn-drawer-content input[type=search]{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;min-width:0;min-height:41px;border:1px solid #cddce68c;border-radius:12px;background:rgba(255,255,255,.84);color:#324f63;font:inherit;font-size:13px;line-height:1.5;padding:10px 12px;box-shadow:inset 0 1px 0 #fff}
+.workspace .sn-live-network .sn-drawer-content .picker-toggle:hover{border-color:#afc7d3;background:#ffffffed}
+.workspace .sn-live-network .sn-drawer-content .search-picker.is-open>.picker-toggle{border-color:#70a5b8;background:#f7fcfe;box-shadow:0 0 0 3px #3d9eb30d}
+.workspace .sn-live-network .sn-drawer-content .picker-label{font-size:12px;color:#617b8a;margin-bottom:7px}
+.workspace .sn-live-network .sn-drawer-content .search-picker.is-inline .picker-panel{position:static;inset:auto;width:100%;min-width:0;max-width:100%;display:flex;flex-direction:column;border:1px solid #d3e1eab3;border-radius:17px;padding:8px;margin:7px 0 0;background:var(--glass-solid,#fdfefe);box-shadow:0 8px 25px #294d6512,inset 0 1px 0 #fff;overflow:hidden;box-sizing:border-box}
+.workspace .sn-live-network .sn-drawer-content .picker-panel input[type=search]{flex:0 0 auto;min-height:36px;font-size:12px;padding:8px 10px;border-radius:10px;background:#f2f6f8;box-shadow:none;margin:0 0 5px}
+.workspace .sn-live-network .sn-drawer-content .picker-options{flex:1 1 auto;min-height:0;max-height:250px;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;scrollbar-width:thin;border:0}
+.workspace .sn-live-network .sn-drawer-content .picker-option{display:flex;flex-direction:row;align-items:center;gap:10px;width:100%;min-height:38px;margin:1px 0;padding:9px 10px;border:0;border-radius:10px;background:transparent;color:#344f62;font-size:13px;line-height:1.5}
+.workspace .sn-live-network .sn-drawer-content .picker-option:hover,
+.workspace .sn-live-network .sn-drawer-content .picker-option:focus-within,
+.workspace .sn-live-network .sn-tool-section>.ws-check:hover{background:#edf5f8}
+.workspace .sn-live-network .sn-drawer-content .picker-option[aria-selected=true]{background:#e6f2f6;color:#1c7188}
+.workspace .sn-live-network .sn-drawer-content .picker-option strong{font-size:13px;font-weight:400;color:inherit}
+.workspace .sn-live-network .sn-drawer-content .picker-option input[type=checkbox]{appearance:none;display:grid;place-content:center;width:17px;height:17px;min-width:17px;min-height:17px;padding:0;margin:0;border:1px solid #b4c9d5;border-radius:5px;background:#fff;flex:0 0 auto}
+.workspace .sn-live-network .sn-drawer-content .picker-option input[type=checkbox]:checked{background:#398a9f;border-color:#398a9f}
+.workspace .sn-live-network .sn-drawer-content .picker-actions{flex:0 0 auto;gap:4px;padding:4px 0 7px;margin:4px 0;border-bottom:1px solid #e9eff3}
+.workspace .sn-live-network .sn-drawer-content .picker-actions button,
+.workspace .sn-live-network .sn-drawer-content .picker-panel footer button{border:0;border-radius:9px;background:#edf4f7;color:#36768c;padding:6px 8px;font:inherit;font-size:11px}
+.workspace .sn-live-network .sn-drawer-content .picker-panel footer{flex:0 0 auto;margin:0;padding:8px 3px 1px;font-size:11px}
+.workspace .sn-live-network .sn-drawer-content .sn-display-settings{margin-top:15px}
+.workspace .sn-live-network .sn-drawer-content .sn-display-settings summary{font-size:12px;color:#617b8a;padding:2px 0}
+.workspace .sn-live-network .sn-drawer-content .sn-display-settings input[type=number]{margin:0;padding:10px 12px;border:1px solid #cddce68c;border-radius:12px;background:rgba(255,255,255,.84);font-size:13px;color:#324f63}
+.workspace .sn-live-network .sn-tool-section>.ws-check input[type=checkbox]{appearance:none;display:grid;place-content:center;width:17px;height:17px;min-width:17px;min-height:17px;margin:0;border:1px solid #b4c9d5;border-radius:5px;background:#fff;flex-shrink:0}
+.workspace .sn-live-network .sn-tool-section>.ws-check input[type=checkbox]:checked{background:#398a9f;border-color:#398a9f}
+.workspace .sn-live-network .sn-tool-section>.ws-check input[type=checkbox]:checked:after{content:'✓';color:#fff;font-size:12px;line-height:1}
+.workspace .sn-live-network .sn-drawer-content .picker-toggle:focus-visible,
+.workspace .sn-live-network .sn-drawer-content .sn-display-settings input:focus-visible{outline:2px solid #43879b;outline-offset:2px}
+.workspace .search-picker.is-disabled>.picker-toggle{opacity:.5;cursor:default}

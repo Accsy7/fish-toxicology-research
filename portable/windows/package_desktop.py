@@ -121,6 +121,14 @@ def build_catalog(work,app):
             if name=="@esbuild/win32-x64":
                 (staging/"esbuild.exe").write_bytes(pkg.extractfile("package/esbuild.exe").read())
                 continue
+            if name=="vis-network":
+                # Identical standalone release to the original local graph. No npm scripts.
+                js=pkg.extractfile("package/standalone/esm/vis-network.js").read()
+                if hashlib.sha256(js).hexdigest()!="7f85483daeb84751a59924965831966221205f7c948d9a245f8d3cc43d74716d":
+                    raise ValueError("Unexpected graph runtime")
+                (staging/"vis-network.js").write_bytes(js)
+                (app/"licenses/vis-network-10.1.2.txt").write_bytes(pkg.extractfile("package/LICENSE-MIT").read())
+                continue
             if name not in ("react","react-dom","scheduler"):
                 raise ValueError(name)
             for member in pkg:
@@ -142,7 +150,8 @@ def build_catalog(work,app):
     # No postinstall hooks. Resolve modules only in the temporary builder.
     shutil.copytree(source,staging/"src")
     for entry,target in (("entry.jsx","catalog.js"),("layout-worker.js","catalog-worker.js"),
-                         ("observation/layout-worker.js","observation-worker.js")):
+                         ("observation/layout-worker.js","observation-worker.js"),
+                         ("readers.css","readers.css")):
         run([staging/"esbuild.exe",staging/"src"/entry,"--bundle","--minify","--target=chrome100",
              "--loader:.svg=file","--asset-names=catalog-assets/[name]",
              "--outfile="+str(ui/target),"--legal-comments=inline"],cwd=staging,env={**os.environ,"NODE_PATH":""})

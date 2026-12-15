@@ -1,0 +1,56 @@
+@import "./original/workspace.css";
+@import "./original/network-canvas.css";
+@import "./original/scoped-network.css";
+@import "./original/live-network-controls.css";
+@import "./original/live-workspace.css";
+@import "./original/live-table.css";
+@import "./original/restored-workspace.css";
+@import "./original/pagination.css";
+@import "./original/liquid-glass.css";
+@import "./original/glass-release.css";
+@import "./original/glass-refinement.css";
+@import "./original/glass-detail.css";
+@import "./original/chemical-profile.css";
+@import "./original/research-interface.css";
+@import "./original/experimental-record.css";
+@import "./original/workspace-refinement.css";
+/* Isolate the released reader styles from the desktop manager's table and button rules. */
+:host{
+ display:block;height:100%;min-width:0;min-height:0;
+ --font-sans:"Segoe UI","Microsoft YaHei UI","Microsoft YaHei",Arial,sans-serif;
+ --background:#f6f8fa;--surface:#fff;--surface-muted:#f4f8fa;--text:#263d4d;--text-primary:#253d4c;
+ --text-muted:#697f8c;--muted:#6b808d;--muted-foreground:#627b89;--border:#dce6ea;--border-strong:#afc7d0;
+ --secondary:#eef5f8;--accent:#167b91;--control:#fff;--control-hover:#eef7fa;
+ color:var(--text);font:14px/1.5 var(--font-sans);background:var(--background)
+}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none!important}
+button,select,input,textarea{font:inherit;color:inherit;background:none;border:0;padding:0;margin:0}
+select,input:not([type=checkbox]):not([type=radio]),textarea{min-width:0}
+button,select,summary,a[href]{cursor:pointer}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid #287f9a;outline-offset:2px}
+p,h1,h2,h3,h4,ul,ol,figure{margin:0}
+button{line-height:1.45}
+a{text-decoration:none;color:#167790}
+input{accent-color:#27889c}
+input[type=checkbox]{width:15px;height:15px;flex:none}
+table{border-collapse:collapse;border-spacing:0;text-align:left}
+.reader-root{height:100%;min-width:0;min-height:0;contain:layout style}
+.reader-root .workspace-network-frame{height:100%;padding:0;min-width:0;min-height:0}
+.reader-root .graph-canvas{overflow:hidden;position:relative}
+.graph-canvas canvas{cursor:grab}
+.graph-canvas canvas:active{cursor:grabbing}
+.graph-canvas .vis-tooltip{position:absolute;background:#fff;color:#2f4a59;border:1px solid #d8e3e8;padding:10px 12px;border-radius:6px;box-shadow:0 5px 22px #1f435421;max-width:360px;font:12px/1.65 Arial,sans-serif;overflow-wrap:anywhere;pointer-events:none;z-index:7}
+.reader-root .sn-display-options .picker-panel{position:static}
+.reader-root .sn-drawer-content{scrollbar-width:thin;scrollbar-color:#b3cbd6aa transparent}
+.reader-root .sn-drawer-content h3{font-size:13px}
+.reader-root .sn-record{padding-top:8px;overflow-wrap:anywhere}
+.reader-root .sn-record dt{font-size:11px;color:var(--muted)}
+.reader-root .sn-record dd{font-size:13px;margin:3px 0 8px;white-space:pre-wrap}
+.reader-root .sn-live-network .sn-source-frame{height:100%;min-height:0}
+.reader-root .sn-live-network .graph-workspace:fullscreen{width:100vw;height:100dvh;background:#f6f9fb;--drawer-width:0px;--drawer-gap:0px}
+.reader-root .sn-tool-section :is(button.ws-link,.ws-link){padding:3px 0}
+.reader-root .sn-tool-section .ws-check{display:flex;align-items:center;gap:8px}
+.reader-root .sn-tool-section .ws-check span{min-width:0;overflow-wrap:anywhere}
+.reader-root .sn-read-actions{flex-wrap:wrap}

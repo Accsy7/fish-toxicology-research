@@ -1,0 +1,21 @@
+.workspace .live-sortable-table{width:100%;min-width:760px;border-collapse:separate;border-spacing:0;font-size:14px;line-height:1.5;color:var(--secondary)}
+.workspace .live-sortable-table th,.workspace .live-sortable-table td{padding:10px 12px;border-bottom:1px solid var(--border);vertical-align:top;text-align:left;overflow-wrap:anywhere}
+.workspace .live-sortable-table th{font-size:12px;font-weight:400;color:var(--secondary);white-space:nowrap}
+.workspace .live-sortable-table th:first-child,.workspace .live-sortable-table td:first-child{padding-left:0}
+.workspace .live-sortable-table th[data-field=name]{width:38%}
+.workspace .live-sortable-table th[data-field=chemical_name]{width:26%}
+.workspace .live-sortable-table th[data-field=__select]{width:42px}
+.workspace .live-sortable-table [data-numeric=true]{text-align:right;font-variant-numeric:tabular-nums}
+.workspace .live-sortable-table td[data-field=value],.workspace .live-sortable-table td[data-field=molecular_weight]{white-space:nowrap}
+.workspace .live-sortable-table td[data-field=support_type]{white-space:nowrap}
+.workspace .live-sortable-table td .ws-name{font:inherit;text-align:left}
+.workspace .live-sortable-table tbody tr:hover{background:color-mix(in srgb,var(--accent) 3%,transparent)}
+.workspace .live-sortable-table .file-sort-button{display:inline-flex;align-items:center;justify-content:inherit;gap:5px;border:0;padding:0;min-height:24px;background:transparent;box-shadow:none;font:inherit;color:inherit;cursor:pointer;text-align:inherit;white-space:nowrap}
+.workspace .live-sortable-table .file-sort-button:hover{color:var(--accent)}
+.workspace .live-sortable-table .file-sort-button:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.workspace .live-sortable-table .file-sort-mark{font-size:12px;opacity:.5}
+.workspace .live-sortable-table [aria-sort=ascending] .file-sort-mark,.workspace .live-sortable-table [aria-sort=descending] .file-sort-mark{opacity:1;color:var(--accent)}
+.workspace .live-sortable-table .file-table-empty{padding:18px 0}
+/* Previous rows while the next query loads: uniformly dimmed and not clickable or selectable. */
+.workspace .live-table-block.is-stale .live-table-scroll{opacity:.5;pointer-events:none;user-select:none}
+@media(max-width:760px){.workspace .live-sortable-table th,.workspace .live-sortable-table td{padding:9px}}

@@ -183,7 +183,7 @@ class Graph:
         self.describe()
         self.snap.ensure()
         answer=dict(nodes=list(self.nodes.values()),edges=list(self.edges.values()),offset=begin,
-                    next=begin+self.count if self.more else None,token=self.snap.token,table=table,
+                    next=begin+self.count if self.more else None,count=self.count,token=self.snap.token,table=table,
                     example=self.snap.example)
         if len(pack(answer).encode())>12*1024**2:
             raise Fault("invalid_request","当前记录内容过长，请减少关系图中的记录数。")
@@ -340,7 +340,8 @@ def network(snap,params):
     t=snap.table(key) if key else next((v for k in PREFERRED for v in tables.values()
                                        if v["name"]==k and not v.get("derived")),next(iter(tables.values())))
     begin=request_int(params.get("offset",0),0,10**10)
-    limit=request_int(params.get("limit",5),1,40)
+    scoped=params.get("scoped") is True
+    limit=request_int(params.get("limit",5),1,200 if scoped and not t.get("indexed") else 40)
     graph=Graph(snap)
     focus=params.get("focus")
     if focus and not isinstance(focus,dict):
@@ -352,7 +353,7 @@ def network(snap,params):
     else:
         with snap.stream(t,params,limit+1,begin) as rows:
             for i,row in enumerate(rows):
-                if i>=limit or len(graph.nodes)>90:
+                if i>=limit or len(graph.nodes)>(1500 if scoped else 90):
                     graph.more=True
                     break
                 graph.data(t,row,i+begin)

@@ -1,0 +1,36 @@
+.graph-workspace{position:relative;min-width:0;border:1px solid #dce5eb;border-radius:10px;background:#fbfcfd;overflow:hidden;color:#2b4554}
+.graph-toolbar{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap;padding:13px 15px;background:#f7fafb;border-bottom:1px solid #e1e8ec}
+.graph-caption{font-size:14px;font-weight:600;display:flex;align-items:center;gap:8px}
+.graph-caption small{display:inline;font-size:11px;font-weight:400;color:#738995;margin:0 0 0 4px}
+.graph-dot{width:7px;height:7px;border-radius:50%;background:#478695}
+.graph-tools{display:flex;gap:5px;flex-wrap:wrap}
+.graph-tools button,.graph-zoom button{background:#fff;border:1px solid #dde7eb;border-radius:4px;padding:6px 9px;font:inherit;font-size:11px;color:#3e6070;cursor:pointer}
+.graph-tools button:hover,.graph-zoom button:hover{background:#e9f1f5}
+.graph-tools button[aria-pressed=true]{background:#eaf2f5;border-color:#a8c0cb}
+.graph-canvas{height:clamp(430px,65vh,720px);width:100%;position:relative;background-image:radial-gradient(#d7e1e6 .6px,transparent .6px);background-size:20px 20px;outline:none}
+.graph-canvas:focus-visible{outline:2px solid #83adb9;outline-offset:-3px}
+.graph-canvas canvas{outline:none;cursor:grab}
+.graph-canvas canvas:active{cursor:grabbing}
+.graph-bottom{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;padding:10px 13px;background:#f7fafb;border-top:1px solid #e1e8ec}
+.graph-zoom{display:flex;gap:4px;align-items:center}
+.graph-zoom span{font-size:11px;color:#6d8490;min-width:36px;text-align:center}
+.graph-hint{font-size:11px;color:#78909b}
+.graph-status{position:absolute;bottom:66px;left:14px;font-size:10px;color:#7b909b;pointer-events:none;background:#fbfcfdcc;padding:4px 6px;border-radius:3px}
+.graph-workspace:fullscreen{border:0;border-radius:0;background:#fbfcfd;display:flex;flex-direction:column}
+.graph-workspace:fullscreen .graph-canvas{height:auto;flex:1;min-height:0}
+.graph-canvas div.vis-tooltip{position:absolute;background:#fff;color:#2f4a59;border:1px solid #d8e3e8;padding:10px 12px;border-radius:6px;box-shadow:0 5px 22px #1f435421;max-width:360px;font:12px/1.65 Arial,'Microsoft YaHei',sans-serif;overflow-wrap:anywhere;pointer-events:none;z-index:30}
+.workspace .net-body{grid-template-columns:minmax(0,1fr) 264px;gap:22px}
+.workspace .net-detail{max-height:760px;overflow:auto;padding-right:6px}
+.workspace .net-detail h2{font-size:22px}
+.workspace .net-detail p{font-size:13px;line-height:1.8}
+.workspace .net-legend{font-size:11px}
+.workspace .net-options{padding-top:4px}
+.workspace .net-canvas-shell{min-width:0}@media(max-width:1000px){.workspace .net-body{grid-template-columns:1fr}
+.workspace .net-detail{max-height:360px;border-top:1px solid #dce5eb;padding-top:18px}
+.graph-canvas{height:500px}
+.graph-caption small{display:none}}@media(max-width:600px){.graph-toolbar{padding:11px}
+.graph-caption{font-size:13px}
+.graph-tools button{padding:6px}
+.graph-canvas{height:460px}
+.graph-hint{display:none}}
+.graph-workspace iframe.graph-canvas{display:block;border:0;width:100%;background-color:transparent}
