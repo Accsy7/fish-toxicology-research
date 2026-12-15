@@ -71,12 +71,14 @@ def selected_files(snap,args):
 
 def metadata(snap,args):
     fmt=args.get("format")
-    if fmt not in FORMATS or not isinstance(args.get("query"),dict):
+    if fmt not in FORMATS or not isinstance(args.get("query"),dict) or args.get("scope") not in ("all","selection","page","filtered","files"):
+        raise Fault("invalid_request")
+    if (fmt in ("zip","documents","sqlite3","manifest") and args["scope"] not in ("all","files")):
         raise Fault("invalid_request")
     tables=[]
     files=selected_files(snap,args)
     if fmt=="sqlite3":
-        path=args["query"].get("path")
+        path=request_text(args["query"].get("path"),2048)
         files=[f for f in files if f[1]==path and path.lower().endswith((".sqlite3",".sqlite",".db"))]
         if len(files)!=1:
             raise Fault("missing","请先选择已登记的数据库文件。")
@@ -93,7 +95,7 @@ def metadata(snap,args):
     size=sum(member(snap.root,rel).stat().st_size for _,rel,_ in files)
     return dict(token=snap.token,files=len(files),tables=len(tables),input_bytes=size,
                 free=shutil.disk_usage(snap.root).free,example=snap.example,output=str(export_root(snap)),
-                personal=any(c in ("personal","documents") for c,_,_ in files))
+                personal=any(c in ("personal","documents") or c.startswith("legacy-") for c,_,_ in files))
 
 
 def source_files(snap,args):
@@ -121,6 +123,10 @@ def copy_verified(src,dst,sha,cancel):
 def save_archive(ctx,snap,path):
     doc=manifest(snap,ctx.args)
     files=doc["files"]
+    if doc["scope"]=="all":
+        # Include only digest-bound, relative data bindings, never management
+        # history, download credentials, in-progress or retained version files.
+        doc["receipts"]={k:p.data for k,p in snap.pins.items()}
     with zipfile.ZipFile(path,"x",compression=zipfile.ZIP_STORED,allowZip64=True) as out:
         for i,f in enumerate(files):
             ctx.report("保存当前库原件",done=i,total=len(files),unit="files",label=f["component"])

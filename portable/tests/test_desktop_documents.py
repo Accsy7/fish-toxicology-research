@@ -76,6 +76,39 @@ class Documents(unittest.TestCase):
         self.job("rollback",generation=current["id"],expected=latest["id"])
         self.assertEqual(self.app.store.current(self.key,"personal")["receipt"]["count"],2)
 
+    def test_whole_archive_relocation_and_boundaries(self):
+        import gzip
+        from restore_v2 import plan,data_path
+        from queries_v2 import match_names,Pin
+        src=self.folder/"project.txt"
+        src.write_bytes(b"synthetic content")
+        self.job("personal_import",paths=[str(src)])
+        synonyms=self.folder/"synonyms.gz"
+        synonyms.write_bytes(gzip.compress(b"682\tLocal Name\n"))
+        self.job("names_local",path=str(synonyms))
+        snap=Snapshot(self.app,self.key)
+        saved=self.job("export_library",format="zip",scope="all",query={},tables=[],token=snap.token)
+        archive=snap.root/".fish-v2"/"exports"/saved["file"]
+        other=self.folder/"relocated"
+        other.mkdir()
+        self.key=self.app.connect("new",str(other))["library"]
+        preview=plan(self.app,self.key,dict(path=str(archive)))
+        self.assertEqual(len(preview["sources"]),2)
+        self.job("restore_library",path=str(archive),sha256=saved["sha256"],token=preview["token"])
+        restored=Snapshot(self.app,self.key)
+        self.assertEqual(set(restored.pins),{"personal","names"})
+        self.assertEqual(int(match_names(restored.pins["names"],"Local Name",5,0)[0][0]["cid"]),682)
+        personal=restored.pins["personal"]
+        query=dict(generation=personal.g["id"],id=personal.data["items"][0]["id"])
+        self.assertEqual(read(self.app,self.key,query,original=True)[0],src.read_bytes())
+        for test in ("../file","C:/data","dir/nul","dir/a.exe","a//b","file:metadata","a. "):
+            with self.assertRaises(Fault):
+                data_path(test)
+        selected=self.job("export_library",format="zip",scope="files",query=dict(files=[next(restored.files())[1]]),
+                          tables=[],token=restored.token)
+        with self.assertRaises(Fault):
+            plan(self.app,self.key,dict(path=str(restored.root/".fish-v2"/"exports"/selected["file"])))
+
     def test_legacy_projection_and_integrity(self):
         raw=b"public mock"
         sha=hashlib.sha256(raw).hexdigest()

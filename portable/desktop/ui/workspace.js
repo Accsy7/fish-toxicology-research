@@ -332,6 +332,30 @@ function collectionDialog(){
 const checked=name=>[...modal.querySelectorAll('input[name="'+name+'"]:checked')].map(el=>el.value);
 async function workspaceAction(a,id,b){
   if(a.startsWith("graph-")||a==="quick-graph"||a==="browse-graph"||a==="record-graph")return graphAction(a,id,b);
+  if(a==="digest"){
+    const digest=state.jobs.items.find(j=>j.id===id)?.receipt?.sha256;
+    if(digest){try{await navigator.clipboard.writeText(digest);message("已复制 SHA-256。")}catch{show("SHA-256",`<input readonly id="copy-digest" value="${esc(digest)}">`,btn("close","关闭"));$("#copy-digest").select()}}
+    return
+  }
+  if(a==="restore-library"){
+    show("恢复整库 ZIP",`<p>选择从个人资料库导出的完整归档。请从导出时的任务记录取得 SHA-256。文件选集和示例包不能恢复成个人资料库。</p>
+      ${pathField("restore-path","资料库归档","选择完整 ZIP","restore")}
+      <label>导出时的 SHA-256<input id="restore-sha" maxlength="64" placeholder="64 位十六进制摘要" autocomplete="off"></label>
+      <p>请只使用本人可信备份。先核对归档和每份原件，再切换相应版本。原件和旧版仍会保留。</p>`,
+      btn("close","取消")+btn("ws-restore-plan","查看范围","primary"));return
+  }
+  if(a==="restore-plan"){
+    const path=$("#restore-path").value.trim().replace(/^"(.*)"$/,"$1"),sha256=$("#restore-sha").value.trim().toLowerCase(),w=work;
+    if(!/^[a-f0-9]{64}$/.test(sha256))throw new Error("请输入导出时记录的完整 SHA-256。");
+    const plan=await api("restore-plan",{args:{path}});
+    if(!$("#restore-path")||!modal.open||w!==work)return;
+    w.restore={path,sha256,token:plan.token};
+    show("核对恢复范围",`<div data-workspace-confirm><p>${nfmt(plan.files)} 个文件　·　原件 ${bytes(plan.total)}　·　可用 ${bytes(state.space.free)}</p>
+      <ul class="picker">${plan.sources.map(c=>`<li><span>${esc(labels[c.component])}　·　${nfmt(c.count)} 份</span>${badge(c.active?"切换并保留旧版":"新增版本",c.active?"amber":"green")}</li>`).join("")}</ul>
+      <p class="path">将另存于 ${esc(current().location)}。预览只读取清单，正式恢复会核对归档摘要。</p></div>`,
+      btn("close","取消")+btn("ws-restore-start","核对并恢复","primary"));return
+  }
+  if(a==="restore-start")return task("restore_library",work.restore);
   if(a==="old-data")return legacyDialog();
   if(a==="legacy-plan")return planLegacy();
   if(a==="legacy-start")return task("adopt_legacy",{...work.legacy.args,groups:checked("legacy"),max_copy:legacyBudget()});

@@ -161,7 +161,7 @@ class Context:
         return dict(message=f"{text}，核对 {n:,} 项。"),[change]
 
     def save_hint(self,component):
-        if self.library["mode"]=="example" or component.startswith("legacy-") or component in ("base","documents","personal"):
+        if self.kind=="restore_library" or self.library["mode"]=="example" or component.startswith("legacy-") or component in ("base","documents","personal"):
             return
         current=self.store.current(self.key,component)
         if not current:
@@ -305,6 +305,9 @@ class Context:
             return dict(message="示例库可用，仅供熟悉操作。"),assets.example(self)
         if self.library["mode"]=="example":
             raise Fault("no_library","请先创建或选择正式资料库。")
+        if self.kind=="restore_library":
+            from restore_v2 import restore
+            return restore(self)
         if self.kind=="adopt_legacy":
             from legacy_v2 import adopt
             return adopt(self)
@@ -490,7 +493,8 @@ class LibraryService:
         if (kind=="example" and record["mode"]!="example") or (
                 record["mode"]=="example" and kind not in ("example","verify","rollback","audit","export_library")):
             raise Fault("invalid_request","示例与个人资料必须分开管理。")
-        fields={"adopt_legacy":{"path","owner","groups","max_copy"},
+        fields={"restore_library":{"path","token","sha256"},
+                "adopt_legacy":{"path","owner","groups","max_copy"},
                 "export_library":{"token","scope","format","query","tables"},
                 "personal_import":{"paths"},"personal_restore":{"path"},"personal_index":{"generation"},
                 "personal_embed":{"generation","port","model","local_consent"},
@@ -510,7 +514,7 @@ class LibraryService:
             raise Fault("version_conflict")
         if kind in ("names_local","ecotox_local","personal_restore"):
             safe(args["path"],file=True)
-        if kind=="export_library":
+        if kind in ("export_library","restore_library"):
             from catalogue_v2 import stamp
             if args["token"]!=stamp(self,key)[0]:
                 raise Fault("version_conflict")
