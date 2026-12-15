@@ -3,7 +3,7 @@
 // networks. Rasterise along the longer axis, clipping before stepping so the
 // work per edge is bounded by the viewport even at 120x zoom. Pixel counts are
 // separate from the immutable index used for selection and source inspection.
-function atlasDensity(ctx,data,bw,bh,ox,oy,dpi){
+function atlasDensity(ctx,data,bw,bh,ox,oy,dpi,weight=1){
   const {n,N,off,rel,x,y,restricted,relevant}=data;
   const w=ctx.canvas.width,h=ctx.canvas.height;
   const density=new Uint32Array(w*h),xs=new Int32Array(N),ys=new Int32Array(N);
@@ -46,7 +46,7 @@ function atlasDensity(ctx,data,bw,bh,ox,oy,dpi){
   }
   const img=ctx.createImageData(w,h),rgb=img.data;
   for(let i=0;i<density.length;i++){
-    const ink=Math.min(.64,Math.log1p(density[i])*.057);
+    const ink=Math.min(.67,Math.log1p(density[i])*.035*weight);
     rgb[4*i]=249-130*ink;rgb[4*i+1]=252-100*ink;rgb[4*i+2]=253-81*ink;rgb[4*i+3]=255
   }
   ctx.putImageData(img,0,0);
@@ -56,7 +56,7 @@ function atlasDensity(ctx,data,bw,bh,ox,oy,dpi){
 // Shared drawing code for the UI fallback and the isolated full graph worker.
 function paintAtlas(ctx,data,view){
   const {n,e,off,rel,kind,N,areas,degree,x,y,colors,focus,relevant,restricted,visibleCount}=data;
-  const {width,height,dx,dy,k,all}=view;
+  const {width,height,dx,dy,k,all,nodeSize=1,edgeWeight=1}=view;
   const dpi=ctx.canvas.width/width;
   ctx.setTransform(dpi,0,0,dpi,0,0);
   ctx.fillStyle="#f9fcfd";ctx.fillRect(0,0,width,height);
@@ -68,10 +68,10 @@ function paintAtlas(ctx,data,view){
   const stride=all||restricted?1:Math.max(1,Math.floor(e/(16000*Math.sqrt(k))));
   let lines=0;
   const density=stride===1&&e>100000&&(!restricted||visibleCount>50000);
-  if(density)lines=atlasDensity(ctx,data,bw,bh,ox,oy,dpi);
+  if(density)lines=atlasDensity(ctx,data,bw,bh,ox,oy,dpi,edgeWeight);
   else{
-    ctx.lineWidth=N>2000?.55:1;
-    ctx.strokeStyle=N>2000?"#7798ac0d":"#7798ac52";
+    ctx.lineWidth=(N>2000?.55:1)*edgeWeight;
+    ctx.strokeStyle=N>2000?"#7798ac0d":"#7798ac64";
     ctx.beginPath();
     for(let i=0;i<n;i++){
       if(restricted&&!relevant[i])continue;
@@ -86,19 +86,33 @@ function paintAtlas(ctx,data,view){
     ctx.stroke();
   }
   let nodes=0;
-  const step=all?1:Math.max(1,Math.floor(visibleCount/(35000*Math.sqrt(k))));
+  const step=all||restricted?1:Math.max(1,Math.floor(visibleCount/(35000*Math.sqrt(k))));
+  const crowd=restricted?1:Math.min(1,Math.sqrt(width*height/(n*180))*Math.pow(k,.8));
+  const dot=nodeSize*Math.min(3.8,N>2000?Math.sqrt(k)*.72:3.4);
+  const opacity=N>2000?Math.min(1,(all?.23:.46)*Math.sqrt(k)):1;
+  ctx.globalAlpha=opacity;
   for(let i=N-1;i>=0;i-=(i<=n||restricted?1:Math.min(step,i-n))){
+    if(i===n-1)ctx.globalAlpha=.58+.42*crowd;
     if((restricted&&!relevant[i])||!inFrame(i))continue;
     nodes++;
-    const px=xx(i),py=yy(i),c=colors[areas[i]],r=i<n?Math.min(N>2000?4:11,1.5+Math.log2(1+degree[i])*.9):Math.min(3.8,N>2000?Math.sqrt(k)*.65:3.8);
+    const px=xx(i),py=yy(i),c=colors[areas[i]];
+    const r=i<n?nodeSize*Math.max(.76,crowd*Math.min(N>2000?5:11,2+Math.log2(1+degree[i])*1.14)):dot;
     ctx.fillStyle=c;
-    if(i>=n&&r<=1.3)ctx.fillRect(px,py,r,r);
+    if(r<=1.32)ctx.fillRect(px-r*.5,py-r*.5,r,r);
     else{
-      ctx.beginPath();ctx.arc(px,py,r,0,Math.PI*2);
-      if(i<n&&kind[i]===1){ctx.lineWidth=1.6;ctx.strokeStyle=c;ctx.fillStyle="#fff";ctx.fill();ctx.stroke()}
-      else ctx.fill();
+      ctx.beginPath();
+      if(i<n&&kind[i]===2){
+        ctx.moveTo(px,py-r*1.2);ctx.lineTo(px+r*1.2,py);ctx.lineTo(px,py+r*1.2);ctx.lineTo(px-r*1.2,py);ctx.closePath()
+      }else ctx.arc(px,py,r,0,Math.PI*2);
+      if(i<n&&kind[i]===1){
+        ctx.lineWidth=Math.min(2,r*.49);ctx.strokeStyle=c;ctx.fillStyle="#f9fcfd";ctx.fill();ctx.stroke()
+      }else{
+        ctx.fill();
+        if(r>=2.65){ctx.lineWidth=.9;ctx.strokeStyle="#ffffffc0";ctx.stroke()}
+      }
     }
   }
+  ctx.globalAlpha=1;
   if(restricted){
     ctx.beginPath();ctx.arc(xx(focus),yy(focus),13,0,Math.PI*2);ctx.strokeStyle="#10354d";ctx.lineWidth=2;ctx.stroke()
   }

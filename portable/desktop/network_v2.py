@@ -225,10 +225,31 @@ def extra_ids(snap,folder,idx):
 ATLAS_FILES=("entityKind.u8","domain.u8","adjOffsets.u32","adjRecords.u32")
 
 
-def atlas(snap,params):
+def atlas_table(snap,params):
     t=snap.table(params.get("table"))
     if t["component"]!="base" or t["name"]!="entities" or not t["paths"][0].endswith("/network-data/graph.sqlite3"):
         raise Fault("invalid_request")
+    return t
+
+
+def atlas_labels(snap,params):
+    """Fetch only visible entity names, even in a six-figure viewport."""
+    t=atlas_table(snap,params)
+    ids=params.get("indices")
+    if (not isinstance(ids,list) or not 1<=len(ids)<=96 or any(type(v) is not int or
+            not 0<=v<=2**32-1 for v in ids) or len(set(ids))!=len(ids)):
+        raise Fault("invalid_request")
+    query="SELECT node_id,substr(label,1,100) FROM entities WHERE node_id IN ("+",".join("?" for _ in ids)+")"
+    with closing(rdonly(snap.path("base",t["paths"][0]))) as db:
+        labels={str(row[0]):row[1] for row in db.execute(query,ids)}
+    snap.ensure()
+    if len(labels)!=len(ids):
+        raise Fault("bad_index","画布与对象目录不匹配。")
+    return dict(labels=labels)
+
+
+def atlas(snap,params):
+    t=atlas_table(snap,params)
     parent=str(PurePosixPath(t["paths"][0]).parent)
     paths=[snap.path("base",parent+"/"+name) for name in ATLAS_FILES]
     sizes=[p.stat().st_size for p in paths]
@@ -344,11 +365,20 @@ def layout(snap,args):
     import re
     import math
     t=snap.table(args.get("table"))
-    ids=args.get("nodes")
-    if (not isinstance(ids,list) or not 1<=len(ids)<=1800 or
-            any(not isinstance(k,str) or not re.fullmatch("[a-f0-9]{20}",k) for k in ids) or len(set(ids))!=len(ids)):
-        raise Fault("invalid_request")
-    key="network-layout:"+signature([snap.token,t["id"],sorted(ids)])
+    overview=args.get("atlas") is True
+    if overview:
+        atlas_table(snap,args)
+        focus=args.get("focus")
+        if focus is not None:
+            request_int(focus,0,2**32-1)
+            atlas_labels(snap,dict(table=t["id"],indices=[focus]))
+        key="atlas-layout:"+signature([snap.token,t["id"],focus])
+    else:
+        ids=args.get("nodes")
+        if (not isinstance(ids,list) or not 1<=len(ids)<=1800 or
+                any(not isinstance(k,str) or not re.fullmatch("[a-f0-9]{20}",k) for k in ids) or len(set(ids))!=len(ids)):
+            raise Fault("invalid_request")
+        key="network-layout:"+signature([snap.token,t["id"],sorted(ids)])
     payload=args.get("layout")
     if payload is None:
         with snap.service.store.connection() as db:
@@ -360,25 +390,36 @@ def layout(snap,args):
         return type(x) in (int,float) and abs(x)<1e7 and math.isfinite(x)
     def invalid():
         raise Fault("invalid_request","布局与当前版本或已显示节点不匹配。")
-    if (not isinstance(payload,dict) or payload.get("schema")!=1 or
-            payload.get("token")!=snap.token or payload.get("table")!=t["id"] or
-            payload.get("selected") not in ids):
-        invalid()
-    points=payload.get("points")
-    camera=payload.get("camera")
-    options=payload.get("options")
-    if (not isinstance(points,dict) or set(points)!=set(ids) or
-            any(not isinstance(p,list) or len(p)!=3 or not number(p[0]) or not number(p[1])
-                or type(p[2]) is not bool for p in points.values())):
-        invalid()
-    if (not isinstance(camera,dict) or set(camera)!={"x","y","k"} or
-            not all(number(v) for v in camera.values()) or not 0<camera["k"]<=100):
-        invalid()
-    if (not isinstance(options,dict) or set(options)!={"showLabels","nodeSize","edgeWeight","spring"}
-            or type(options["showLabels"]) is not bool or
-            any(not number(options[k]) or not .1<=options[k]<=2 for k in ("nodeSize","edgeWeight","spring"))):
-        invalid()
-    clean=dict(schema=1,token=snap.token,table=t["id"],points=points,camera=camera,selected=payload["selected"],options=options)
+    if overview:
+        if (not isinstance(payload,dict) or payload.get("schema")!="atlas-1" or
+                payload.get("token")!=snap.token or payload.get("table")!=t["id"] or
+                payload.get("focus")!=focus or any(type(payload.get(k)) is not bool for k in ("all","showLabels")) or
+                any(not number(payload.get(k)) or not .1<=payload[k]<=2 for k in ("edgeWeight","nodeSize")) or
+                any(not number(payload.get(k)) or abs(payload[k])>200 for k in ("x","y")) or
+                not number(payload.get("k")) or not .6<=payload["k"]<=120):
+            invalid()
+        clean={k:payload[k] for k in ("schema","token","table","k","x","y","all","nodeSize","edgeWeight","showLabels")}
+        clean["focus"]=focus
+    else:
+        if (not isinstance(payload,dict) or payload.get("schema")!=1 or
+                payload.get("token")!=snap.token or payload.get("table")!=t["id"] or
+                payload.get("selected") not in ids):
+            invalid()
+        points=payload.get("points")
+        camera=payload.get("camera")
+        options=payload.get("options")
+        if (not isinstance(points,dict) or set(points)!=set(ids) or
+                any(not isinstance(p,list) or len(p)!=3 or not number(p[0]) or not number(p[1])
+                    or type(p[2]) is not bool for p in points.values())):
+            invalid()
+        if (not isinstance(camera,dict) or set(camera)!={"x","y","k"} or
+                not all(number(v) for v in camera.values()) or not 0<camera["k"]<=100):
+            invalid()
+        if (not isinstance(options,dict) or set(options)!={"showLabels","nodeSize","edgeWeight","spring"}
+                or type(options["showLabels"]) is not bool or
+                any(not number(options[k]) or not .1<=options[k]<=2 for k in ("nodeSize","edgeWeight","spring"))):
+            invalid()
+        clean=dict(schema=1,token=snap.token,table=t["id"],points=points,camera=camera,selected=payload["selected"],options=options)
     snap.ensure()
     if args.get("layout") is None:
         return dict(layout=clean)

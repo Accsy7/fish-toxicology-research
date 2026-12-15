@@ -147,7 +147,10 @@ input[type=checkbox]{appearance:auto;width:16px;height:16px;min-height:16px;marg
 .graph-tools .i{width:16px;height:16px}
 .graph-tools output{font-variant-numeric:tabular-nums;min-width:42px;text-align:center}
 .graph-tools button:last-child{border-left:1px solid var(--border);border-radius:0;width:34px}
-.atlas-domains{margin:12px 0 18px}
+.atlas-domains{margin:8px 0 12px}
+.atlas-key{display:flex;flex-wrap:wrap;gap:4px 10px;font-size:12px;color:var(--secondary)}
+#atlas-info{margin:14px 0 5px;color:var(--ink);font-variant-numeric:tabular-nums}
+#atlas-canvas:active{cursor:grabbing}
 .atlas-domains li{padding:8px 0;border-bottom:1px solid var(--rule);font-size:13px}
 .atlas-domains .swatch{margin-right:8px}
 .canvas-caption{padding:7px 18px;border-top:1px solid var(--rule);min-height:46px;color:var(--secondary);font-size:12px}

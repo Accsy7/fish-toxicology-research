@@ -188,7 +188,7 @@ def api(s,action,data,cancel=lambda:None):
         if job["library"]!=key:
             raise Fault("invalid_request")
         return dict(events=store.events(job["id"]))
-    if action in ("catalogue","browse","network","atlas","layout","profile","attachment","inventory","export-plan"):
+    if action in ("catalogue","browse","network","atlas","atlas-labels","layout","profile","attachment","inventory","export-plan"):
         from catalogue_v2 import Snapshot
         from network_v2 import network
         from exports_v2 import metadata
@@ -206,6 +206,9 @@ def api(s,action,data,cancel=lambda:None):
         if action in ("profile","attachment"):
             from profiles_v2 import profile,attachment
             return (profile if action=="profile" else attachment)(snap,args)
+        if action=="atlas-labels":
+            from network_v2 import atlas_labels
+            return atlas_labels(snap,args)
         if action=="atlas":
             from network_v2 import atlas
             return atlas(snap,args),"application/octet-stream","network.bin"

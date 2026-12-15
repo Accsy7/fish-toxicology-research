@@ -108,6 +108,20 @@ class Workspace(unittest.TestCase):
         import struct
         t=next(t for t in self.info["tables"] if t.get("indexed"))
         self.assertTrue(t["complete"])
+        from network_v2 import atlas_labels,layout
+        self.assertEqual(atlas_labels(self.snap,dict(table=t["id"],indices=[0,6]))["labels"],
+                         {"0":"示例物质 A","6":"Oryzias melastigma"})
+        for indices in ([0,0],[1000],[-1],None):
+            with self.assertRaises(Fault):
+                atlas_labels(self.snap,dict(table=t["id"],indices=indices))
+        key=dict(table=t["id"],token=self.snap.token,atlas=True,focus=None)
+        camera=dict(key,schema="atlas-1",k=1.25,x=.1,y=-.2,all=True,nodeSize=.8,edgeWeight=1.2,showLabels=True)
+        self.assertTrue(layout(self.snap,dict(key,layout=camera))["saved"])
+        self.assertAlmostEqual(layout(self.snap,key)["layout"]["k"],1.25)
+        self.assertIsNone(layout(self.snap,dict(key,focus=0))["layout"])
+        for invalid in (dict(camera,k=0),dict(camera,token="old"),dict(camera,x=1e10),dict(camera,all="yes")):
+            with self.assertRaises(Fault):
+                layout(self.snap,dict(key,layout=invalid))
         data=atlas(self.snap,dict(table=t["id"]))
         self.assertEqual(struct.unpack("<4sIII",data[:16]),(b"FTG1",11,38,114))
         self.assertEqual(len(data),16+4*(12+114)+11+38)
