@@ -42,6 +42,13 @@ jobs:
           Get-FileHash "$env:RUNNER_TEMP\FishToxicology.exe" | Format-List
       - name: Compile and exercise the standalone removal tool
         run: python -I -B -X utf8 portable/windows/check_removal.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: legacy-removal-screens
+          path: ${{ runner.temp }}/legacy-screens/*.png
+          if-no-files-found: ignore
+          retention-days: 5
       - name: Detect the hosted installer compiler
         run: |
           Get-Command ISCC.exe -ErrorAction SilentlyContinue | Format-List Path
@@ -127,6 +134,9 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/node_modules" node "$GITHUB_WORKSPACE/portable/tests/browser.cjs"
   desktop:
     name: Windows desktop installer
+    permissions:
+      contents: read
+      actions: read
     runs-on: windows-2025
     timeout-minutes: 20
     env:
@@ -139,6 +149,25 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - name: Retrieve the prior desktop candidate for upgrade QA
+        id: archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python -I -B -X utf8 portable/windows/previous_candidate.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+      - name: Check out the exact previous source after artifact expiry
+        if: steps.archive.outputs.rebuild == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: 61ac1e76eb99f9a3cc4807948292c3d1f36d68fc
+          path: history/rc4
+          persist-credentials: false
+      - name: Rebuild the actual prior candidate for upgrade QA
+        if: steps.archive.outputs.rebuild == 'true'
+        run: |
+          $env:GITHUB_SHA = "61ac1e76eb99f9a3cc4807948292c3d1f36d68fc"
+          python -I -B -X utf8 history/rc4/portable/windows/package_desktop.py "$env:RUNNER_TEMP\previous"
       - name: Check the bundled interface syntax
         run: |
           Get-ChildItem portable/desktop/ui/*.js | ForEach-Object {

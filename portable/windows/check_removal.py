@@ -5,11 +5,14 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import zipfile
 
 
 HERE=Path(__file__).resolve().parent
+sys.path.insert(0,str(HERE))
+from dialog_qa import wizard
 CSC=Path(os.environ["SystemRoot"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 
 
@@ -67,6 +70,18 @@ def check():
         fixture.write_text('class Synthetic{public const string ManifestHash="'+hashlib.sha256(raw).hexdigest()+
                            '";public const string ArchivePin="'+archive_pin+'";}',"ascii")
         compile_tool(synthetic,fixture)
+        interactive=work/"interactive"/"FishToxicology"
+        shutil.copytree(root,interactive)
+        custom=interactive/"software/app/custom.dat"
+        custom.write_bytes(b"unlisted user file")
+        baseline={p:hashlib.sha256(p.read_bytes()).hexdigest() for p in interactive.rglob("*") if p.is_file()}
+        wizard("portable-cancel",synthetic,interactive)
+        assert all(hashlib.sha256(p.read_bytes()).hexdigest()==digest for p,digest in baseline.items())
+        wizard("portable-confirm",synthetic,interactive)
+        assert all(not (interactive/name).exists() for name in program+["release-manifest.json"])
+        assert all(hashlib.sha256(p.read_bytes()).hexdigest()==baseline[p] for p in
+                   [custom,*[interactive/name for name in kept]])
+        print("PASS: legacy confirmation cancelled, then completed with user files and manifest exceptions preserved")
         invoke(2,"--preview",exe=public)
         invoke(2,"--fixture-confirm",exe=public)
         assert (root/program[0]).is_file()

@@ -15,6 +15,11 @@ SOURCE=HERE.parent
 sys.path.insert(0,str(SOURCE/'desktop'))
 from store_v2 import VERSION
 
+# The launcher, helpers and Windows installer must all follow the same release number.
+FILE_VERSION=VERSION.replace("-rc.",".") if "-rc." in VERSION else VERSION+".0"
+if len(FILE_VERSION.split("."))!=4 or not all(p.isdecimal() and int(p)<=65535 for p in FILE_VERSION.split(".")):
+    raise ValueError("A four-part Windows file version is required")
+
 COMPILER=Path(os.environ.get("SystemRoot","."))/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 PYTHON_URL="https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
 PYTHON_SHA="52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
@@ -210,7 +215,7 @@ def compile_windows(work,dest):
     run([builder,icon])
     info=work/"Product.cs"
     info.write_text('using System.Reflection; [assembly: AssemblyProduct("FishToxicology")] '
-                    '[assembly: AssemblyFileVersion("2.0.0.4")] '
+                    '[assembly: AssemblyFileVersion("'+FILE_VERSION+'")] '
                     '[assembly: AssemblyInformationalVersion("'+VERSION+'")]','utf8')
     compiler+=["/win32icon:"+str(icon)]
     run(compiler+["/define:DESKTOP_V2","/out:"+str(dest/"FishToxicology.exe"),
@@ -258,7 +263,7 @@ def package(work,platform_only=False):
     recipe=work/"setup.iss"
     recipe.write_text((HERE/"setup.iss").read_text("utf8"),"utf-8-sig")
     compiler=Path(os.environ["ProgramFiles(x86)"])/"Inno Setup 6/ISCC.exe"
-    run([compiler,"/Qp","/DBuildVersion="+VERSION,"/DBuildRoot="+str(dest),
+    run([compiler,"/Qp","/DBuildVersion="+VERSION,"/DFileVersion="+FILE_VERSION,"/DBuildRoot="+str(dest),
          "/DBuildOutput="+str(output),recipe])
     setup=next(output.glob("*.exe"))
     print("DESKTOP INSTALLER",setup.name,setup.stat().st_size,sha(setup))

@@ -1,16 +1,17 @@
 """Exercise the compiled installed product on a fresh hosted Windows VM only."""
 import contextlib
+import gzip
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import sys
 import time
 import urllib.request
 import urllib.error
+import uuid
 import winreg
 
 if (os.name!="nt" or os.environ.get("GITHUB_ACTIONS")!="true"
@@ -18,6 +19,8 @@ if (os.name!="nt" or os.environ.get("GITHUB_ACTIONS")!="true"
     raise SystemExit("Requires the disposable GitHub-hosted Windows job")
 
 HERE=Path(__file__).resolve().parent
+sys.path.insert(0,str(HERE))
+from dialog_qa import wizard
 TEMP=Path(os.environ["RUNNER_TEMP"])
 WORK=TEMP/"desktop"
 SETUP=next((WORK/"dist").glob("*.exe"))
@@ -127,8 +130,11 @@ def launch(exe=APP,*,tray=False):
                     proc.wait()
 
 
-def uninstall():
-    subprocess.run([MAINT,"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"],check=True,timeout=120)
+def uninstall(interactive=False):
+    if interactive:
+        wizard("desktop-confirm",REMOVE)
+    else:
+        subprocess.run([MAINT,"/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"],check=True,timeout=120)
     until=time.monotonic()+12
     while time.monotonic()<until and (APP.exists() or MAINT.exists() or REMOVE.exists()):
         time.sleep(.2)
@@ -141,54 +147,82 @@ def uninstall():
         raise AssertionError("Stale uninstall registration")
 
 
-SIMULATED="2.0.0-qa-prior"
-PRIOR=INSTALLED.parent/SIMULATED
+HISTORY="2.0.0-rc.4"
+PRIOR=INSTALLED.parent/HISTORY
 OLDER=PRIOR/"FishToxicology.exe"
+PRIOR_HASH="d011884997d28874fd675fe7290e67a6df6763facbd66f97740df97bd271ae6e"
+PREVIOUS=TEMP/"previous"
+PRIOR_SETUP=PREVIOUS/"dist"/("FishToxicology-Setup-"+HISTORY+"-x64.exe")
 
 
-def install_fixture_release():
-    # A different version identity, same schema. Never publish this fixture.
-    # This tests side-by-side installation and fallback, not a version in the
-    # field or a database schema migration from a user's machine.
-    assert not PRIOR.exists()
-    staging=WORK/"simulated-previous"
-    staging.mkdir()
-    product=staging/"app"
-    shutil.copytree(WORK/"product",product)
-    store=product/"software/app/store_v2.py"
-    old=store.read_text("utf8")
-    source=old.replace('VERSION = "'+VERSION+'"','VERSION = "'+SIMULATED+'"')
-    assert old!=source
-    store.write_text(source,"utf8")
-    stamp=staging/"BuildVersion.cs"
-    stamp.write_text('internal static class BuildVersion {public const string Value="'+SIMULATED+'";}',"ascii")
-    compiler=Path(os.environ["SystemRoot"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-    subprocess.run([compiler,"/nologo","/target:winexe","/codepage:65001","/out:"+str(product/"Uninstall.exe"),
-                    HERE/"DesktopRemoval.cs",stamp],check=True)
-    previous={**MANIFEST,"version":SIMULATED,"commit":"disposable simulation",
-              "files":[dict(path=row["path"],bytes=(product/row["path"]).stat().st_size,
-                            sha256=hashof(product/row["path"])) for row in MANIFEST["files"]]}
-    (product/"distribution.json").write_text(json.dumps(previous),"utf8")
-    compiler=Path(os.environ["ProgramFiles(x86)"])/"Inno Setup 6/ISCC.exe"
-    subprocess.run([compiler,"/Qp","/DBuildVersion="+SIMULATED,"/DBuildRoot="+str(product),
-                    "/DBuildOutput="+str(staging),WORK/"setup.iss"],check=True,timeout=90)
-    setup=next(staging.glob("FishToxicology-Setup-*.exe"))
-    subprocess.run([setup,"/VERYSILENT","/SUPPRESSMSGBOXES","/SP-","/NORESTART"],timeout=100,check=True)
+def install_prior():
+    assert not PRIOR.exists() and HISTORY!=VERSION
+    rebuild=PREVIOUS/"product/distribution.json"
+    if not rebuild.exists():
+        assert hashof(PRIOR_SETUP)==PRIOR_HASH
+    subprocess.run([PRIOR_SETUP,"/VERYSILENT","/SUPPRESSMSGBOXES","/SP-","/NORESTART"],timeout=120,check=True)
     subprocess.run([PRIOR/"Uninstall.exe","--check-registration"],timeout=20,check=True)
+    manifest=json.loads((PRIOR/"distribution.json").read_bytes())
+    assert manifest["version"]==HISTORY and manifest["commit"]=="61ac1e76eb99f9a3cc4807948292c3d1f36d68fc"
+    assert not manifest["private_materials"]
+    for item in manifest["files"]:
+        assert hashof(PRIOR/item["path"])==item["sha256"]
     with launch(OLDER) as (_,api):
-        assert api("state")["version"]==SIMULATED
+        assert api("state")["version"]==HISTORY
         api("configure",connections=3)
+    print("PRIOR_INSTALL",HISTORY,"rebuild" if rebuild.exists() else "original",hashof(PRIOR_SETUP))
+
+
+def query_prior(api,key,version):
+    state=api("state")
+    assert state["library"]==key and state["version"]==version and state["connections"]==3
+    assert state["jobs"]["total"]==1 and state["jobs"]["items"][0]["status"]=="complete"
+    names=next(c for c in state["versions"] if c["component"]=="names" and c["active"])
+    result=api("query",library=key,args=dict(kind="names",generation=names["id"],limit=25,
+                                          term="Historical Name",offset=0))
+    assert len(result["rows"])==1 and int(result["rows"][0]["cid"])==37143
+    return names["id"]
 
 
 def verify_rollback(key):
+    # After removing the new candidate the original launcher must still read current management data.
+    root=TEMP/"历史版本资料"
+    root.mkdir()
+    source=root/"合成别名.gz"
+    source.write_bytes(gzip.compress(b"37143\tHistorical Name\n"))
     with launch(OLDER) as (_,api):
         state=api("state")
-        assert state["version"]==SIMULATED and state["library"]==key
+        assert state["version"]==HISTORY and state["library"]==key
         assert api("acceptance",library=key)["passed"]
+        api("configure",connections=3)
+        history=api("connect",kind="new",path=str(root))["library"]
+        api("task",library=history,kind="names_local",args=dict(path=str(source)),request_id=uuid.uuid4().hex)
+        end=time.monotonic()+40
+        while api("state")["jobs"]["active"]:
+            assert time.monotonic()<end
+            time.sleep(.12)
+        generation=query_prior(api,history,HISTORY)
+    before={p:hashof(p) for p in root.rglob("*") if p.is_file() and not p.name.endswith(".lock")}
+    config={p:hashof(p) for p in (STATE/"manager").glob("*.sqlite")}
+    wizard("setup",SETUP,"/LANG=en","/SP-","/NORESTART")
+    assert read_key()==MAINT
+    inspect_files()
+    assert all(hashof(p)==sha for p,sha in config.items())
+    assert all(hashof(p)==sha for p,sha in before.items())
+    with launch() as (_,api):
+        assert query_prior(api,history,VERSION)==generation
+    wizard("desktop-cancel",REMOVE)
+    assert read_key()==MAINT
+    inspect_files()
+    assert all(hashof(p)==sha for p,sha in before.items())
+    uninstall(interactive=True)
+    assert all(hashof(p)==sha for p,sha in before.items())
+    with launch(OLDER) as (_,api):
+        assert query_prior(api,history,HISTORY)==generation
     subprocess.run([PRIOR/"maintenance/unins000.exe","/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"],
-                   timeout=90,check=True)
-    assert not OLDER.exists()
-    print("PASS: simulated same-schema side-by-side upgrade, previous launcher retained and usable after rollback")
+                   timeout=100,check=True)
+    assert not OLDER.exists() and all(hashof(p)==sha for p,sha in before.items())
+    print("PASS: rc.4 to current and back, historic generation and query, interactive setup, cancel and uninstall")
 
 
 def main():
@@ -197,7 +231,7 @@ def main():
     VENUE.mkdir()
     untouched=LIBRARY/"自有文件.txt"
     untouched.write_bytes(b"preserved")
-    install_fixture_release()
+    install_prior()
     install()
     assert OLDER.is_file()
     embedded=INSTALLED/"software/app/software/runtime/python/python.exe"
@@ -274,7 +308,8 @@ def main():
             print("\n已检查的安装包为",SETUP.name,"，共",SETUP.stat().st_size,"字节。",file=report)
             print("\nSHA-256 `"+digest+"`\n",file=report)
             print("- 当前账户安装、同版修复、托盘启动、异常恢复、静默卸载及保留资料均通过。",file=report)
-            print("- 同结构的模拟旧版可并存、回退。安装后的浏览器操作及组件读取使用合成资料。",file=report)
+            prior="原安装包" if hashof(PRIOR_SETUP)==PRIOR_HASH else "固定提交重构建"
+            print("- 已验证 rc.4（"+prior+"）接续、回退、图形安装和卸载确认。使用合成资料。",file=report)
             print("- 未签名。尚需接收机验收、实际规模验证及独立发布复核。",file=report)
 
 

@@ -231,12 +231,12 @@ sealed class RemovalWindow:Form {
     LegacyRemoval plan;
     bool busy;
     public RemovalWindow(string target) {
-        Text="FishToxicology  ·  便携版卸载";ClientSize=new Size(676,563);StartPosition=FormStartPosition.CenterScreen;
+        Text="FishToxicology  ·  旧便携版卸载";ClientSize=new Size(676,563);StartPosition=FormStartPosition.CenterScreen;
         AutoScaleMode=AutoScaleMode.Dpi;Font=new Font("Microsoft YaHei UI",10);FormBorderStyle=FormBorderStyle.FixedDialog;
         MaximizeBox=false;BackColor=Color.White;
-        var header=new Label{Text="仅移除选定版本的程序文件",Font=new Font(Font,FontStyle.Bold)};
+        var header=new Label{Text="核对并移除旧便携版程序",Font=new Font(Font,FontStyle.Bold)};
         header.SetBounds(24,20,610,30);
-        var note=new Label{Text="保留资料库、随包文献、个人配置、导出、下载断点和回执。\n发生变化、被占用或无法识别的文件将保留。"};
+        var note=new Label{Text="仅适用于旧便携版。桌面版请从开始菜单卸载。\n保留资料库、个人文献、设置、导出、断点和回执，跳过已修改及未识别文件。"};
         note.SetBounds(24,55,625,54);
         path.SetBounds(24,116,493,32);path.ReadOnly=true;
         browse.Text="选择程序目录";browse.SetBounds(525,112,125,36);
@@ -244,7 +244,7 @@ sealed class RemovalWindow:Form {
         archive.Text="选原 ZIP 核验";archive.SetBounds(525,158,125,36);archive.Enabled=false;
         summary.SetBounds(24,209,626,55);
         review.SetBounds(24,266,626,205);review.Multiline=true;review.ReadOnly=true;review.ScrollBars=ScrollBars.Both;review.WordWrap=false;
-        confirm.Text="卸载程序";confirm.Enabled=false;confirm.SetBounds(388,500,134,38);
+        confirm.Text="移除便携程序";confirm.Enabled=false;confirm.SetBounds(388,500,134,38);
         close.Text="关闭";close.SetBounds(535,500,115,38);
         Controls.AddRange(new Control[]{header,note,path,browse,zipPath,archive,summary,review,confirm,close});
         close.Click+=delegate{Close();};
@@ -265,7 +265,7 @@ sealed class RemovalWindow:Form {
         };
         confirm.Click+=delegate{
             if(plan!=null&&MessageBox.Show(this,"仅移除清单中通过核对的 "+plan.Removable.Count+" 个程序文件及发行清单？\n\n"+plan.Root+
-                "\n\n资料库、个人资料和修改过的文件会保留。","确认卸载",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes)Apply();
+                "\n\n资料库、个人资料和修改过的文件会保留。","确认移除旧便携版",MessageBoxButtons.YesNo,MessageBoxIcon.Warning,MessageBoxDefaultButton.Button2)==DialogResult.Yes)Apply();
         };
     }
     void Block(bool value){busy=value;browse.Enabled=close.Enabled=!busy;archive.Enabled=!busy&&path.TextLength>0;confirm.Enabled=false;UseWaitCursor=busy;}
