@@ -329,6 +329,17 @@ async function main(){
     await page.locator(".browse-table").getByText("演示通路").waitFor();
     await click("ws-row","0");await click("ws-cmp-link","0");
     await page.locator(".browse-table").getByText("G01",{exact:true}).waitFor();
+    await page.fill("#browse-term","示例");
+    await click("ws-scan");
+    await page.locator("#scan-current").getByText(/检索结束/).waitFor();
+    assert(await page.locator("#scan-list .scan-row").count()>=3);
+    await screenshot("search-all");
+    await page.locator("#scan-list .scan-row").filter({hasText:"化合物"}).getByRole("button").first().click();
+    await page.locator(".browse-table").getByText("示例物质 A",{exact:true}).waitFor();
+    await page.locator(".source-topics").getByText("毒性",{exact:true}).click();
+    await page.locator(".browse-table").getByText("EX-001",{exact:true}).waitFor();
+    assert.equal(await page.locator(".browse-table .domain-cell").first().innerText(),"毒性");
+    console.log("PASS: source search across tables, drill-down and domain shortcut");
     console.log("PASS: source-scoped comparison across pages, interrupt/resume, groups, raw CSV, pathway members");
     await click("goto","library");await click("goto","settings");await click("goto","inventory");
     await page.locator(".inventory-table tbody tr").first().waitFor();

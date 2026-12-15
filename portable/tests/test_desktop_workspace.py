@@ -267,6 +267,8 @@ class Workspace(unittest.TestCase):
                             snap.add("base",[filename],name,"sqlite",[f[1] for f in fields],
                                      [f[2] for f in fields],[f[1] for f in fields if f[5]])
                 ids={t["name"]:t["id"] for t in snap.tables.values()}
+                self.assertEqual(len(snap.query(dict(table=ids["chemicals"],term="X"))["rows"]),1)
+                self.assertEqual(len(snap.query(dict(table=ids["observations"],term="Z"))["rows"]),1)
                 p=profile(snap,dict(table=ids["chemicals"],key="test-key"))
                 self.assertEqual([r["record_id"] for r in p["observations"]],["R1"])
                 g=network(snap,dict(table=ids["chemicals"]))

@@ -4,7 +4,8 @@ let work={};
 function syncWorkspace(){
   const stamp=JSON.stringify([state.library,state.online,state.versions.filter(v=>v.active).map(v=>v.id).sort()]);
   if(work.stamp===stamp)return;
-  work={stamp,scopes:{},trail:[],selection:new Set(),chosen:new Map(),lookup:{},page:25};
+  for(const owner of [work.scan,work.compare,work.pageRead,work.graphRead])stopReading(owner);
+  work={stamp,pageRead:{},graphRead:{},scopes:{},trail:[],selection:new Set(),chosen:new Map(),lookup:{},page:25};
   if(modal.open&&modal.querySelector("[data-workspace-confirm]"))modal.close();
 }
 function options(values,value){
@@ -150,18 +151,19 @@ async function downloadScope(fmt,scope){
 }
 function conditionRow(t,f={}){
   const operators=[["contains","包含"],["eq","等于"],["prefix","开头为"],["ge","≥"],["le","≤"],["empty","为空"]];
+  if(t.engine==="sqlite"&&t.columns.includes("exposure_conditions"))operators.push(["stage","生命阶段等于"]);
   return `<div class="condition"><select aria-label="字段" class="key">${options(t.columns.map(k=>[k,fieldName(k)+(k!==fieldName(k)?" · "+k:"")]),f.field)}</select>
     <select class="op" aria-label="条件">${options(operators,f.op)}</select><input aria-label="筛选值" type="text" maxlength="1024" value="${esc(f.value||"")}" placeholder="输入筛选值" ${f.op==="empty"?"disabled":""}>
     <button type="button" class="quiet icon" data-act="ws-remove-condition" aria-label="移除条件">${icon("close")}</button></div>`
 }
 function browserForm(t,q){
-  return `<form id="browse-form" class="query-tools">
+  return `${topics(t)}<form id="browse-form" class="query-tools">
     <div class="query-line"><label>资料表<select id="browse-table">${groupedTables(t.id)}</select></label>
     <label>关键词<input id="browse-term" autocomplete="off" type="search" maxlength="512" value="${esc(q.term||"")}" placeholder="搜索名称、标识或文本"></label>
     <button type="submit" class="primary">${icon("queries")}查询</button>
     ${btn("ws-add-condition","添加条件","secondary","","filter")}</div>
     <div id="conditions">${(q.filters||[]).map(f=>conditionRow(t,f)).join("")}</div>
-    <div class="source-note"><span>${esc(labels[t.component])}　/　${esc(t.source)}${t.parts>1?" 等 "+nfmt(t.parts)+" 个分片":""}　/　${esc(t.name)}${sample()?"　"+badge("示例","amber"):""}</span>${btn("ws-fields","查看字段","link",t.id,"list")}</div>
+    <div class="source-note"><span>${esc(labels[t.component])}　/　${esc(t.source)}${t.parts>1?" 等 "+nfmt(t.parts)+" 个分片":""}　/　${esc(t.name)}${sample()?"　"+badge("示例","amber"):""}</span>${actions(btn("ws-scan","跨表检索","link","","queries"),btn("ws-fields","查看字段","link",t.id,"list"))}</div>
   </form>`
 }
 function readBrowse(){
@@ -180,6 +182,7 @@ function staleBrowse(){
   const dst=$("#browse-results");
   if(!dst)return;
   delete dst.dataset.run;
+  stopReading(work.pageRead);
   work.result=null;
   dst.innerHTML='<p class="subtle">查询条件已改变，请点击「查询」刷新结果。</p>';
 }
@@ -187,10 +190,10 @@ async function runBrowse(q){
   const dst=$("#browse-results"),w=work;
   if(!dst)return;
   const run=dst.dataset.run=crypto.randomUUID();
-  dst.innerHTML=staging("正在按来源筛选…");
+  dst.innerHTML=staging("正在按来源筛选…")+btn("ws-browse-stop","停止查询","secondary");
   w.result=null;
   try{
-    const data=await api("browse",{args:q});
+    const data=await readData(w.pageRead,"browse",q);
     if(!dst.isConnected||run!==dst.dataset.run||w!==work)return;
     work.query=q;work.result=data;
     drawRows()
@@ -204,7 +207,7 @@ function drawRows(){
   const header=fields.map(k=>`<th scope="col" aria-sort="${sort===k?q.desc?"descending":"ascending":"none"}">
     ${btn("ws-sort",fieldName(k),"link",k,sort===k?q.desc?"down":"up":"")}<small>${esc(k)}</small></th>`).join("");
   const rows=r.rows.map((row,i)=>`<tr><td><div class="record-control">${work.visible[i]?`<input type="checkbox" name="compare-row" value="${i}" aria-label="勾选物质 ${esc(work.visible[i].name)}">`:""}${btn("ws-row","详情","link",i)}</div></td>${fields.map(k=>{
-    const value=valueText(row[k]);return `<td title="${esc(value.slice(0,400))}">${esc(value.length>100?value.slice(0,100)+"…":value)}</td>`
+    const value=valueText(row[k]);return `<td title="${esc(value.slice(0,400))}">${tableCell(k,row[k])}</td>`
   }).join("")}</tr>`).join("");
   dst.innerHTML=`<div class="result-line"><h2>${esc(t.title)} <small>${r.rows.length?nfmt(q.offset+1)+" – "+nfmt(q.offset+r.rows.length)+" 条":"0 条"}　·　${r.elapsed_ms} ms</small></h2>
     ${actions(btn("ws-browse-graph","Network","link","","network"),btn("ws-scope","导出","secondary","","download"))}</div>
@@ -346,6 +349,10 @@ function collectionDialog(){
 }
 const checked=name=>[...modal.querySelectorAll('input[name="'+name+'"]:checked')].map(el=>el.value);
 async function workspaceAction(a,id,b){
+  if(a==="browse-stop"){
+    staleBrowse();$("#browse-results").innerHTML='<p class="subtle">已停止读取。点击「查询」可重新开始。</p>';return
+  }
+  if(a==="topic"||a==="scan"||a.startsWith("scan-"))return scanAction(a,id);
   if(a.startsWith("cmp-"))return compareAction(a.slice(4),id);
   if(a.startsWith("graph-")||a==="quick-graph"||a==="browse-graph"||a==="record-graph")return graphAction(a,id,b);
   if(a==="zip-list"){
@@ -530,7 +537,11 @@ document.addEventListener("change",async e=>{
       $('[data-scope="'+key+'"]').focus({preventScroll:true});
     }
     if(el.id==="browse-table")await showBrowse($("#browse-workspace"),el.value);
-    if(el.classList.contains("op"))$("input",el.parentElement).disabled=el.value==="empty";
+    if(el.classList.contains("op")){
+      $("input",el.parentElement).disabled=el.value==="empty";
+      if(el.value==="stage")$(".key",el.parentElement).value="exposure_conditions"
+    }
+    if(el.classList.contains("key")&&el.value!=="exposure_conditions"&&$(".op",el.parentElement).value==="stage")$(".op",el.parentElement).value="eq";
     if(el.id==="row-limit"){
       work.page=Number(el.value);
       await runBrowse({...work.query,limit:work.page,offset:0});

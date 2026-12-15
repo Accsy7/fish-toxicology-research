@@ -48,7 +48,7 @@ async function fetchGraph(q,mode="fresh"){
   const old=w.graph,previous=w.graphQuery;
   dst.innerHTML=staging("正在读取记录与关系索引…");
   try{
-    const data=await api("network",{args:q});
+    const data=await readData(w.graphRead,"network",q);
     if(!dst.isConnected||w!==work||dst.dataset.run!==ticket)return;
     if(mode==="replace")w.trail=[];
     if(old&&["expand","append","focus"].includes(mode)){

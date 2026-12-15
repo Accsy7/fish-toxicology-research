@@ -95,6 +95,7 @@ function go(next){
   if(modal.open)modal.close();
   if(!views[next])return;
   if(view!==next){
+    stopReading(work.pageRead);stopReading(work.graphRead);
     offset=0;window.scrollTo(0,0);
     clearTimeout(toastTimer);$("#toast").hidden=true;
   }

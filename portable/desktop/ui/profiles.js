@@ -209,6 +209,7 @@ function drawComparison(c){
 }
 async function loadGroup(c){
   if(!compareCurrent(c))return;
+  stopReading(c);
   const ticket=++c.ticket;
   c.busy=true;c.stopped=false;c.errors.clear();
   drawComparison(c);
@@ -216,7 +217,7 @@ async function loadGroup(c){
     if(c.loaded.has(v.id))continue;
     if(!compareCurrent(c)||ticket!==c.ticket)return;
     try{
-      const data=await api("profile",{args:{token:work.cat.token,table:v.table,key:v.key}});
+      const data=await readData(c,"profile",{token:work.cat.token,table:v.table,key:v.key});
       if(!compareCurrent(c)||ticket!==c.ticket)return;
       c.loaded.set(v.id,data)
     }catch(e){
@@ -262,7 +263,7 @@ async function compareAction(a,id){
   const c=work.compare;
   if(!compareCurrent(c))return;
   if(a==="export")return saveComparison(c);
-  if(a==="stop"){c.stopped=true;c.busy=false;c.ticket++;drawComparison(c);return}
+  if(a==="stop"){stopReading(c);c.stopped=true;c.busy=false;c.ticket++;drawComparison(c);return}
   if(a==="resume")return loadGroup(c);
   if(a==="more"||a==="sdf"){
     const v=compareGroup(c)[Number(id)],previous=c.loaded.get(v.id);

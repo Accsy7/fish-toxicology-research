@@ -62,7 +62,7 @@ async function showAtlas(t,focus=null){
   }
   dst.innerHTML=staging("正在核对关系索引…");
   try{
-    const blob=await api("atlas",{args:{table:t.id,token:w.cat.token}},true);
+    const blob=await readData(w.graphRead,"atlas",{table:t.id,token:w.cat.token},true);
     if(!dst.isConnected||dst.dataset.run!==ticket||w!==work)return;
     const a=decodeAtlas(await blob.arrayBuffer());
     if(!dst.isConnected||dst.dataset.run!==ticket||w!==work)return;

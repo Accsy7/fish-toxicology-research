@@ -12,6 +12,7 @@ from pathlib import Path, PurePosixPath
 import re
 import sqlite3
 import time
+import threading
 import zlib
 
 from assets_v2 import member, signature
@@ -42,7 +43,8 @@ LABELS={"base":"基础库","names":"PubChem 同义词","documents":"原件","pat
         "personal":"个人文档","supplement":"其他来源"}
 ID_FIELDS=("record_id","observation_id","taxon_id","ncbi_taxid","chemical_id","source_id","cid","aid",
            "gene_id","protein_id","pathway_id","entity_id","id","test_id","result_id","document_id")
-NAME_FIELDS=("scientific_name","common_name","name","preferred_name","label","synonym","chemical","title",
+NAME_FIELDS=("scientific_name","common_name","name","name_zh","chemical_name","preferred_name","label","synonym","chemical","title",
+             "species","formula","molecular_formula","smiles","inchikey","dtxsid","source_url","reference","external_id",
              "symbol","property_name","endpoint","key","term","text","passage","description")
 MAX_RECORD=16*1024*1024
 
@@ -268,8 +270,15 @@ class Snapshot:
             fields+= [k for k in columns if k not in fields and re.search(r"cas|identifier|taxon|accession|doi|^sid$|gene|subject|object|provider|author|abstract|family|evidence",k,re.I)]
             if not fields:
                 fields=columns[:16]
-            sql.append("("+" OR ".join("instr(lower(CAST("+ident(k)+" AS VARCHAR)),lower(?))>0" for k in fields)+")")
+            choices=["instr(lower(CAST("+ident(k)+" AS VARCHAR)),lower(?))>0" for k in fields]
             values.extend([term]*len(fields))
+            if t["engine"]=="sqlite" and t["name"] in ("chemicals","observations"):
+                from profiles_v2 import related
+                key,index=(("chemical_id","chemical_identifiers") if t["name"]=="chemicals" else ("record_id","identifiers"))
+                if key in columns and related(self,t,index,[key,"namespace","identifier"]):
+                    choices.append(ident(key)+" IN (SELECT "+ident(key)+" FROM "+ident(index)+" WHERE identifier=?)")
+                    values.append(term)
+            sql.append("("+" OR ".join(choices)+")")
         filters=params.get("filters",[])
         if not isinstance(filters,list) or len(filters)>12:
             raise Fault("invalid_request")
@@ -281,6 +290,9 @@ class Snapshot:
             value=request_text(item.get("value",""),1024)
             if op=="empty":
                 sql.append("("+field+" IS NULL OR CAST("+field+" AS VARCHAR)='')")
+            elif op=="stage" and item["field"]=="exposure_conditions" and t["engine"]=="sqlite" and value:
+                sql.append("(CASE WHEN json_valid("+field+") THEN json_extract("+field+",'$.life_stage') END)=?")
+                values.append(value)
             elif op in ("eq","contains","prefix") and value:
                 if op=="eq":
                     sql.append(field+"=?")
@@ -385,7 +397,26 @@ class Snapshot:
             handle=closing(rdonly(self.path(t["component"],part[0])))
         else:
             with parquet() as db:
-                yield self.partition_rows(db,t,clause,values,order,limit,offset,bool(params.get("sort")))
+                # The driver can hold control throughout a sort or a no-match
+                # scan. Interrupt that call too, not just the next result page.
+                finished=threading.Event()
+                def abort():
+                    while not finished.wait(.12):
+                        try:
+                            self.cancel()
+                        except Fault:
+                            db.interrupt()
+                            return
+                watcher=threading.Thread(target=abort,daemon=True)
+                watcher.start()
+                try:
+                    yield self.partition_rows(db,t,clause,values,order,limit,offset,bool(params.get("sort")))
+                except Exception:
+                    self.cancel()
+                    raise
+                finally:
+                    finished.set()
+                    watcher.join()
             return
         query="SELECT * FROM "+source+clause+order
         if limit is not None:

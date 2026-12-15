@@ -32,6 +32,7 @@ STATIC={"/":("index.html","text/html; charset=utf-8"),
         "/depict.js":("depict.js","text/javascript; charset=utf-8"),
         "/RDKit_minimal.js":("RDKit_minimal.js","text/javascript; charset=utf-8"),
         "/RDKit_minimal.wasm":("RDKit_minimal.wasm","application/wasm"),
+        "/search.js":("search.js","text/javascript; charset=utf-8"),
         "/profiles.js":("profiles.js","text/javascript; charset=utf-8"),
         "/network.js":("network.js","text/javascript; charset=utf-8"),
         "/desktop.js":("desktop.js","text/javascript; charset=utf-8"),
@@ -75,7 +76,40 @@ def request_exit(args):
         kernel.CloseHandle(event)
 
 
-def api(s,action,data):
+READS={}
+READ_LOCK=threading.Lock()
+
+
+def read_request(s,action,data):
+    request=data.get("read_id")
+    if request is None:
+        return api(s,action,data)
+    library=data.get("library")
+    if (not isinstance(library,str) or not isinstance(request,str) or
+            not re.fullmatch("[0-9a-f-]{32,36}",request) or
+            action not in ("stop-read","browse","profile","network","atlas","catalogue","inventory")):
+        raise Fault("invalid_request")
+    key=(library,request)
+    with READ_LOCK:
+        if action=="stop-read":
+            found=READS.get(key)
+            if found:
+                found.set()
+            return dict(stopped=found is not None)
+        if key in READS or len(READS)>=8:
+            raise Fault("busy","同时读取的资料过多，请等待或停止其他查询。")
+        event=READS[key]=threading.Event()
+    def cancel():
+        if event.is_set() or s.closing.is_set():
+            raise Fault("cancelled")
+    try:
+        return api(s,action,data,cancel)
+    finally:
+        with READ_LOCK:
+            READS.pop(key,None)
+
+
+def api(s,action,data,cancel=lambda:None):
     app=s.app
     store=app.store
     key=data.get("library")
@@ -157,7 +191,7 @@ def api(s,action,data):
         args=data.get("args",{})
         if not isinstance(args,dict) or (action not in ("catalogue","inventory") and not args.get("token")):
             raise Fault("invalid_request")
-        snap=Snapshot(app,key,args.get("token"))
+        snap=Snapshot(app,key,args.get("token"),cancel)
         if action=="catalogue":
             return snap.info()
         if action=="browse":
@@ -269,7 +303,7 @@ class Handler(BaseHTTPRequestHandler):
         data=json.loads(self.rfile.read(size))
         if not isinstance(data,dict):
             raise Fault("invalid_request")
-        result=api(s,path[5:],data)
+        result=read_request(s,path[5:],data)
         if isinstance(result,tuple):
             return self.send_bytes(200,*result)
         return self.reply(200,result)
