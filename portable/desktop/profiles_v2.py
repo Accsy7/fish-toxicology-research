@@ -46,7 +46,10 @@ def observation_page(snap,t,identifiers,key,offset,limit,criteria):
     # Apply conditions to *all* matching records before pagination, including
     # records in a separate observation file. Only validated table fields and
     # bound values enter the query. Cancellation also interrupts the join.
-    if not isinstance(criteria,dict) or set(criteria)-{"filters","term"}:
+    if not isinstance(criteria,dict) or set(criteria)-{"filters","term","facets"}:
+        raise Fault("invalid_request")
+    if "facets" in criteria and (not isinstance(criteria["facets"],dict) or
+            set(criteria["facets"])-{"species","support","endpoint","stage","domains"}):
         raise Fault("invalid_request")
     clause,values,_=snap.select(obs,criteria)
     if t["name"]=="chemicals" and obs["component"]==t["component"] and "chemical_id" in obs["columns"]:

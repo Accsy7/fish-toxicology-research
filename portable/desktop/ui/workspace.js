@@ -75,6 +75,7 @@ async function hydrateWorkspace(){
     if(view==="papers")return await showPapers(panel);
     const c=await catalogue();
     if(!panel.isConnected)return;
+    if(view==="research")return showResearch(panel);
     if(!c.tables.length){panel.innerHTML=empty("db","没有可读取的资料表","只登记了文件或原件。请先接入可查询的组件。");return}
     if(view==="network")return await showNetwork(panel);
     if(view==="browse")return await showBrowse(panel);
@@ -178,6 +179,7 @@ function readBrowse(){
     filters:readConditions(f)}
 }
 async function showBrowse(panel,selected){
+  work.readerScope=null;work.returnToReader=false;
   const id=selected||work.query?.table||firstTable();
   const t=currentTable(id),q=work.query?.table===id?work.query:{token:work.cat.token,table:id,term:"",limit:work.page,offset:0};
   panel.innerHTML=browserForm(t,q)+'<div id="browse-results" aria-live="polite"></div>';

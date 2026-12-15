@@ -1,3 +1,4 @@
+import {Search} from "./reader/Search.jsx";
 import {ScopedNetwork} from "./scoped/ScopedNetwork.jsx";
 import {mountNaturalNetwork} from "./observation/controller.js";
 import {naturalNetworkTemplate} from "./observation/template.js";
@@ -12,10 +13,10 @@ class CanvasBoundary extends React.Component {
   render(){
     if(!this.state.failed)return this.props.children;
     return <section className="catalog-empty" role="alert">
-      <h2>未能打开资料画布</h2>
-      <p>请重新载入画布，或直接按表查看来源关系。</p>
+      <h2>{this.props.reader?"检索界面未能打开":"未能打开资料画布"}</h2>
+      <p>请重新载入，或直接查看来源资料。</p>
       <button onClick={this.props.retry}>重新载入</button>
-      <button onClick={this.props.onTables}>按表查看关系</button>
+      <button onClick={this.props.onTables}>查看来源资料</button>
     </section>
   }
 }
@@ -33,6 +34,11 @@ function mountReader(element,className,content){
   return ()=>{styles.removeEventListener("load",render);styles.removeEventListener("error",fail);root.unmount()}
 }
 window.CatalogWorkbench={
+  search(element,props){
+    return mountReader(element,"workspace-search-frame",<CanvasBoundary retry={()=>props.go("research")} onTables={()=>props.go("browse")} reader>
+      <Search {...props}/>
+    </CanvasBoundary>);
+  },
   scoped(element,props){
     return mountReader(element,"workspace-network-frame",<CanvasBoundary retry={props.retry} onTables={props.onAdvanced}>
       <ScopedNetwork {...props}/>

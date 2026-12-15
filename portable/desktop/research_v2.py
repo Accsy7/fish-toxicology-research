@@ -75,7 +75,7 @@ class Relations:
         return f
 
     def conditions(self,filters):
-        if not isinstance(filters,dict) or set(filters)-{"class","species","support","endpoint","domains","stage","assertion"}:
+        if not isinstance(filters,dict) or set(filters)-{"chemical","class","species","support","endpoint","domains","stage","assertion"}:
             raise Fault("invalid_request")
         values=[]
         def predicate(f,selected):
@@ -87,6 +87,11 @@ class Relations:
             values.append(json.dumps(items,ensure_ascii=False))
             return ident(f)+" IN (SELECT value FROM json_each(?))"
         main=[]
+        if "chemical" in filters:
+            if self.t["name"]!="observations" or not self.sub:
+                raise Fault("invalid_request")
+            restriction=predicate("chemical_id",filters["chemical"])
+            main.append(restriction if self.direct else self.link(restriction,True))
         if "class" in filters:
             directory,f=self.class_field()
             expression=predicate(f,filters["class"])

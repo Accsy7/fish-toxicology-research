@@ -29,7 +29,7 @@ function graphToolbar(indexed){
 }
 function fullObservationNetwork(panel){
   const w=work,c=w.cat,version=c.token;
-  const context={available:!!w.result,summary:w.result&&currentTable(w.query.table)?.title};
+  const context={available:!!(w.readerScope||w.result),summary:currentTable(w.readerScope?.table||w.query?.table)?.title};
   const check=document.createElement("canvas").getContext("webgl2");
   if(!check){
     w.graphPane="atlas";w.atlas=true;
@@ -82,7 +82,7 @@ function fullObservationNetwork(panel){
 }
 function mountCatalog(panel){
   const w=work,c=w.cat;
-  const context={atlas:c.tables.some(t=>t.indexed&&t.complete),available:!!w.result,summary:w.result&&currentTable(w.query.table)?.title};
+  const context={atlas:c.tables.some(t=>t.indexed&&t.complete),available:!!(w.readerScope||w.result),summary:currentTable(w.readerScope?.table||w.query?.table)?.title};
   panel.innerHTML='<div class="catalog-network-shell"></div>';
   function navigate(route){
     return async()=>{
@@ -90,6 +90,7 @@ function mountCatalog(panel){
       if(document.fullscreenElement)await document.exitFullscreen().catch(()=>{});
       if(w!==work||!panel.isConnected)return;
       if(route==="query")return graphAction("browse-graph","",null).catch(failure);
+      w.returnToReader=false;
       w.graphPane=route;
       w.atlas=route==="atlas";
       if(route==="table"&&currentTable(w.graphQuery?.table)?.indexed){w.graphQuery=null;w.graph=null}
@@ -119,6 +120,7 @@ function mountScoped(panel){
   const w=work,cat=w.cat;
   w.scopedQuery??={table:firstTable(false),term:"",offset:0,token:cat.token};
   panel.innerHTML=`<div class="network-back">${btn("ws-graph-catalog","← 返回全库资料关系","link")}
+    ${w.returnToReader?btn("goto","返回检索","link","research"):""}
     ${btn("ws-graph-advanced","逐层展开与布局","link")}</div>
     <div class="native-network-shell scoped-host"></div>`;
   const dispose=CatalogWorkbench.scoped($(".scoped-host",panel),{
@@ -611,6 +613,7 @@ async function graphPng(width,height,draw){
   file(blob,(sample()?"Sample-":"")+"FishToxicology-network.png")
 }
 async function graphAction(action,id,b){
+  if(action==="browse-graph"&&work.readerScope&&!b)return graphHref({...work.readerScope,offset:0,limit:5});
   if(action==="browse-graph"||action==="record-graph"){
     const {table,filters,term,offset,sort,desc}=work.query;
     if(currentTable(table).indexed){

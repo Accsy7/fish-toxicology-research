@@ -91,3 +91,11 @@
  .workspace .catalog-network-root .canvas-footer p{display:none}
  .workspace .catalog-network-root .view-caption{bottom:110px}
 }
+
+.research-mode .workspace{max-width:none;padding:0;margin:0}
+.research-mode .data-page-heading,.research-mode .workspace>footer{display:none}
+.research-mode main{max-width:none}
+.research-mode #research-workspace{height:calc(100dvh - var(--bar-height,90px));min-height:420px}
+.research-mode .research-host{height:100%;background:#fff}
+.research-mode #research-workspace>.working{height:100%;display:flex;align-items:center;justify-content:center}
+@media(max-width:700px){.research-mode #research-workspace{height:auto;min-height:calc(100dvh - var(--bar-height,90px))}}

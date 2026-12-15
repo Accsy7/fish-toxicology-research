@@ -35,7 +35,7 @@ const icons={
 const icon=k=>`<svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[k]??""}</svg>`;
 const btn=(act,label,cls="",data="",symbol="")=>`<button type="button" class="${cls}" data-act="${act}" data-id="${esc(data)}">${symbol?icon(symbol):""}${esc(label)}</button>`;
 const topViews={queries:["Search","查询与导出"],network:["Network","关系图"],library:["Data & versions","数据与版本"]};
-const searchViews={queries:["Quick search","快速查询"],browse:["Sources","来源与筛选"],papers:["Personal documents","个人文档"]};
+const searchViews={research:["Catalog","资料目录"],queries:["Quick search","快速查询"],browse:["Sources","来源与筛选"],papers:["Personal documents","个人文档"]};
 const dataViews={library:["Downloads","整库下载"],coverage:["Coverage","收录范围"],
   versions:["Sources & batches","来源与批次"],settings:["Local tools","本地维护"]};
 const views={...topViews,...dataViews,...searchViews,tasks:["Tasks","任务记录"],inventory:["Files","本地文件"]};
@@ -372,7 +372,7 @@ function refreshHeader(){
     if(id)nav.querySelector(`[data-id="${id}"]`)?.focus({preventScroll:true});
   }
   updateNav($("#nav"),buttons(topViews,top,false));
-  const tabs=top==="library"?dataViews:top==="queries"?searchViews:null;
+  const tabs=top==="library"?dataViews:top==="queries"&&view!=="research"?searchViews:null;
   $("#subnav").hidden=!tabs;
   updateNav($("#subnav"),tabs?buttons(tabs,view==="inventory"?"settings":view,true):"");
   $("#heading").textContent=(topViews[top]||views[top])[0];
@@ -406,7 +406,8 @@ function render(){
   syncWorkspace();
   document.body.dataset.view=view;
   document.body.classList.toggle("network-mode",view==="network"&&!missing&&!!state.library&&state.versions.some(v=>v.active));
-  const panels={library,coverage,queries:queryView,tasks,versions,settings,network:networkView,browse:browseView,papers:papersView,inventory:inventoryView};
+  document.body.classList.toggle("research-mode",view==="research"&&!missing&&!!state.library&&state.versions.some(v=>v.active));
+  const panels={library,coverage,research:researchView,queries:queryView,tasks,versions,settings,network:networkView,browse:browseView,papers:papersView,inventory:inventoryView};
   main.innerHTML=(state.health?detail(state.health):"")+(missing?detail(state.location_error)+btn("switch","切换资料库","primary"):panels[view]());
   if(!missing)hydrateWorkspace();
   if(focused)[...main.querySelectorAll("button")].find(b=>b.dataset.act===focused[0]&&b.dataset.id===focused[1])?.focus({preventScroll:true});
@@ -502,7 +503,9 @@ function consent(kind){
 async function action(b){
   const a=b.dataset.act,id=b.dataset.id||"";
   if(a==="close"){modal.close();return}
-  if(a==="goto"){if(id==="network"){work.graphPane="catalog";work.atlas=false}if(id==="inventory"){work.copy=undefined;work.fileQuery=null;work.selection.clear()}go(id);return}
+  if(a==="goto"){
+    if(id==="queries"&&b.closest("#nav")&&state.library&&state.versions.some(v=>v.active)){go("research");return}
+    if(id==="network"){work.graphPane="catalog";work.atlas=false}if(id==="inventory"){work.copy=undefined;work.fileQuery=null;work.selection.clear()}go(id);return}
   if(a==="help"){help();return}
   if(a==="scope"){scope();return}
   if(!state)return;

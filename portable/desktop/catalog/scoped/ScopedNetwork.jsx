@@ -19,7 +19,7 @@ function useCollection(query,tables,read){
   const table=tables.find(t=>t.id===query.table);
   let offset=query.offset||0,limit=query.single?1:table?.indexed?40:180;
   let published=0;
-  function publish(extra){const data=store.snapshot();set({data,loaded:data.loaded,complete:false,...extra});}
+  function publish(extra){const data=store.snapshot();set({query,data,loaded:data.loaded,complete:false,...extra});}
   async function load(){
     if(signal.aborted||job.current?.busy)return;
     job.current.busy=true;
@@ -59,7 +59,7 @@ function useCollection(query,tables,read){
   set(initial);load();
   return ()=>controller.abort()
  },[query,tables,read,revision]);
- return {...state,cancel:()=>job.current?.cancel(),retry:()=>retry(x=>x+1),resume:()=>job.current?.load()};
+ return {...(state.query===query?state:initial),cancel:()=>job.current?.cancel(),retry:()=>retry(x=>x+1),resume:()=>job.current?.load()};
 }
 function SourceFields({record}){
  if(!record)return null;
@@ -156,7 +156,7 @@ export function ScopedNetwork({initialQuery,tables,onOpen,read,onQuery,example})
    {request.error&&<p className="sn-read-error" role="alert">{request.error}</p>}
    <div className="sn-canvas-summary"><span>{number(graph.nodes.length)} 个画布节点 · {number(visible.nodes.length)} / {number(filtered.nodes.length)} 个对象 · {number(visible.edges.length)} 条关系</span>{displayRestricted&&<span>已应用节点显示数量</span>}</div>
    <div className="sn-figure"><div className="sn-source-frame">
-    <NetworkCanvas nodes={graph.nodes} edges={graph.edges} selected={selected} onNode={inspect} onEdge={id=>{setEdge(id);setSelected(null);setTool('details');setDrawer(true);}} onExpand={expand} layoutKey={mode+requestKey+displayLimit} streaming={request.loading} label="关系画布" emptyContent={<div><h3>{request.loading?status:request.error||'当前范围没有关系记录'}</h3></div>}/>
+    <NetworkCanvas key={requestKey} nodes={graph.nodes} edges={graph.edges} selected={selected} onNode={inspect} onEdge={id=>{setEdge(id);setSelected(null);setTool('details');setDrawer(true);}} onExpand={expand} layoutKey={mode+requestKey+displayLimit} streaming={request.loading} label="关系画布" emptyContent={<div><h3>{request.loading?status:request.error||'当前范围没有关系记录'}</h3></div>}/>
    </div></div>
    <div className="sn-legend"><span>双击分组展开；点击节点或连线查看资料</span></div>
   </div>
