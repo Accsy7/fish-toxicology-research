@@ -29,7 +29,7 @@ async function main(){
     await visible("接入已有资料库");
     await page.locator(".brand img").evaluate(img=>img.decode());
     assert.equal(await page.locator("#nav [aria-current]").innerText(),"Data & versions");
-    assert.equal(await page.locator("#subnav [aria-current] span").innerText(),"资料下载");
+    assert.equal(await page.locator("#subnav [aria-current] span").innerText(),"整库下载");
     const positions=await page.evaluate(()=>{
       const rect=s=>document.querySelector(s).getBoundingClientRect();
       return {bar:rect(".masthead").height,x:rect(".data-primary-format").left,
@@ -127,6 +127,89 @@ async function main(){
     assert.equal(await page.locator(".data-alternate-action [data-act=export]").count(),0);
     assert.equal(await page.locator(".data-primary-format .location").count(),0);
     await screenshot("sample");
+    for(const fmt of ["xlsx","sql","zip","sqlite3","dictionary","schema","manifest"]){
+      await click("ws-download",fmt);
+      if(fmt==="sqlite3")await click("ws-sqlite","0");
+      await page.locator('[data-act="ws-start-export"]').waitFor();
+      if(fmt==="xlsx"){
+        await screenshot("export-plan");
+        assert((await page.locator("dialog").innerText()).includes("全库资料"));
+      }
+      await click("ws-start-export");
+      await page.locator(".task").first().locator('[data-id="exports"]').waitFor();
+      const receipt=await page.locator(".task").first().innerText();
+      assert(receipt.includes("SHA-256")&&receipt.includes("Sample-FishToxicology-"+fmt),receipt);
+      if(fmt==="xlsx")await screenshot("export-complete",false);
+      await click("goto","library");await visible("查询示例");
+    }
+    console.log("PASS: installed full export from Downloads, ZIP, SQLite, SQL, workbook, manifest, dictionary and schema");
+    await click("goto","network");
+    await page.locator("#network-canvas").waitFor();
+    await page.locator('#node-detail [data-act="ws-graph-node"]').first().waitFor();
+    assert(await page.locator("#node-picker option").count()>8);
+    await screenshot("network",false);
+    await screenshot("network-full");
+    const [graph]=await Promise.all([page.waitForEvent("download"),click("ws-graph-png")]);
+    const png=fs.readFileSync(await graph.path());
+    assert.equal(png.readUInt32BE(0),0x89504e47);
+    assert(png.readUInt32BE(16)>1600&&png.length>10000);
+    await click("ws-graph-node");
+    await click("ws-graph-fix");
+    await visible("解除固定");
+    await click("ws-graph-up");
+    assert.equal(await page.locator("#graph-zoom").inputValue().catch(()=>page.locator("#graph-zoom").innerText()),"125%");
+    await click("ws-graph-fit");
+    await page.locator(".canvas-options summary").click();
+    const [layout]=await Promise.all([page.waitForEvent("download"),click("ws-graph-json")]);
+    const layoutFile=await layout.path();
+    assert(Object.values(JSON.parse(fs.readFileSync(layoutFile,"utf8")).points).some(p=>p[2]));
+    await page.setInputFiles("#graph-upload",layoutFile);
+    await click("ws-graph-expand");
+    await page.locator('[data-act="ws-graph-back"]').waitFor();
+    await click("ws-graph-details");
+    await page.locator("dialog[open] .record-fields").waitFor();
+    await click("close");
+    await click("ws-graph-back");
+    await page.setViewportSize({width:390,height:840});
+    await screenshot("network-mobile");
+    await page.setViewportSize({width:1440,height:960});
+    await click("goto","queries");
+    await click("goto","browse");
+    await page.locator(".browse-table").waitFor();
+    assert.equal(await page.locator(".browse-table tbody tr").count(),25);
+    await click("ws-add-condition");
+    await page.selectOption(".condition .key","value");
+    await page.selectOption(".condition .op","ge");
+    await page.fill(".condition input","20");
+    await page.locator("#browse-form button[type=submit]").click();
+    await page.waitForFunction(()=>document.querySelectorAll(".browse-table tbody tr").length===18);
+    await click("ws-sort","value");await page.locator('th[aria-sort="ascending"]').waitFor();
+    await click("ws-sort","value");await page.locator('th[aria-sort="descending"]').waitFor();
+    assert((await page.locator(".browse-table tbody tr").first().innerText()).includes("37.25"));
+    await screenshot("sources",false);
+    await click("ws-row","0");await screenshot("record");
+    await click("ws-record-graph","0");
+    await page.locator("#network-canvas").waitFor();
+    assert((await page.locator("#node-detail").innerText()).includes("EX-038"));
+    await click("goto","queries");await click("goto","browse");
+    await page.setViewportSize({width:320,height:840});await screenshot("sources-mobile");
+    await page.setViewportSize({width:1440,height:960});
+    await click("ws-scope");await click("ws-filtered","csv");await click("ws-start-export");
+    await page.locator(".task").first().locator('[data-id="exports"]').waitFor();
+    assert((await page.locator(".task").first().innerText()).includes("18 条"));
+    await click("goto","library");await click("goto","settings");await click("goto","inventory");
+    await page.locator(".inventory-table tbody tr").first().waitFor();
+    await click("ws-file-sort","size");
+    await page.locator(".inventory-table [data-id=size] svg").waitFor();
+    await click("ws-file","0");
+    assert(await page.locator("#file-location").inputValue());
+    await page.check('input[name="files"][value="0"]');
+    await screenshot("files");
+    await click("ws-files-zip");await click("ws-start-export");
+    await page.locator(".task").first().locator('[data-id="exports"]').waitFor();
+    console.log("PASS: installed network, rendered PNG and view layout, focus and history, source sort, filtered CSV, inventory and selected ZIP");
+    await click("goto","library");
+
     await click("look","species");
     await page.locator("#search-form").waitFor();
     await page.locator("#search-form button").click();

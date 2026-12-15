@@ -55,12 +55,26 @@ def tables_for(snap,args):
     return rows
 
 
+def selected_files(snap,args):
+    files=list(snap.files())
+    if args.get("scope")=="files":
+        selected=args["query"].get("files")
+        if (args.get("format")!="zip" or not isinstance(selected,list) or not selected
+                or not all(isinstance(n,str) for n in selected)):
+            raise Fault("invalid_request")
+        keep=set(selected)
+        files=[r for r in files if r[1] in keep]
+        if len(files)!=len(keep):
+            raise Fault("version_conflict","所选文件已改变，请刷新并重新选择。")
+    return files
+
+
 def metadata(snap,args):
     fmt=args.get("format")
     if fmt not in FORMATS or not isinstance(args.get("query"),dict):
         raise Fault("invalid_request")
     tables=[]
-    files=list(snap.files())
+    files=selected_files(snap,args)
     if fmt=="sqlite3":
         path=args["query"].get("path")
         files=[f for f in files if f[1]==path and path.lower().endswith((".sqlite3",".sqlite",".db"))]
@@ -82,14 +96,15 @@ def metadata(snap,args):
                 personal=any(c in ("personal","documents") for c,_,_ in files))
 
 
-def source_files(snap):
-    for c,rel,sha in snap.files():
+def source_files(snap,args):
+    for c,rel,sha in selected_files(snap,args or {}):
         yield dict(component=c,path=rel,bytes=member(snap.root,rel).stat().st_size,sha256=sha)
 
 
-def manifest(snap):
+def manifest(snap,args=None):
     return dict(format="FishToxicology.library.v2",software=VERSION,example=snap.example,
-                versions={k:p.g["revision"] for k,p in snap.pins.items()},files=list(source_files(snap)))
+                versions={k:p.g["revision"] for k,p in snap.pins.items()},files=list(source_files(snap,args)),
+                scope=(args or {}).get("scope","all"))
 
 
 def copy_verified(src,dst,sha,cancel):
@@ -104,7 +119,7 @@ def copy_verified(src,dst,sha,cancel):
 
 
 def save_archive(ctx,snap,path):
-    doc=manifest(snap)
+    doc=manifest(snap,ctx.args)
     files=doc["files"]
     with zipfile.ZipFile(path,"x",compression=zipfile.ZIP_STORED,allowZip64=True) as out:
         for i,f in enumerate(files):

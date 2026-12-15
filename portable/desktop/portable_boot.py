@@ -25,6 +25,9 @@ from store_v2 import VERSION, pack, safe, uid
 
 STATIC={"/":("index.html","text/html; charset=utf-8"),
         "/desktop.css":("desktop.css","text/css; charset=utf-8"),
+        "/workspace.css":("workspace.css","text/css; charset=utf-8"),
+        "/workspace.js":("workspace.js","text/javascript; charset=utf-8"),
+        "/network.js":("network.js","text/javascript; charset=utf-8"),
         "/desktop.js":("desktop.js","text/javascript; charset=utf-8"),
         "/medaka-filled.png":("medaka-filled.png","image/png")}
 TYPES={"csv":"text/csv; charset=utf-8","sql":"application/sql",

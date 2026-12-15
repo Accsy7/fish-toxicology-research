@@ -7,7 +7,10 @@
 <meta name="theme-color" content="#26313b">
 <link rel="icon" href="/medaka-filled.png" type="image/png">
 <link rel="stylesheet" href="/desktop.css">
+<link rel="stylesheet" href="/workspace.css">
 <title>FishToxicology · 资料库</title>
+<script src="/workspace.js" defer></script>
+<script src="/network.js" defer></script>
 <script src="/desktop.js" defer></script>
 </head>
 <body>
@@ -20,6 +23,7 @@
     </div>
     <nav aria-label="工作区" id="nav"></nav>
     <div class="utilities">
+      <button type="button" data-act="goto" data-id="tasks" id="tasks">任务记录</button>
       <button type="button" id="switch" data-act="switch">选择资料库</button>
       <button type="button" data-act="exit" id="exit">退出软件</button>
     </div>

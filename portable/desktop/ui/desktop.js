@@ -3,6 +3,14 @@ const $ = (s, root=document) => root.querySelector(s);
 const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const token=$('meta[name="fish-session"]').content, modal=$("#modal"), main=$("#main");
 const icons={
+  network:'<circle cx="5" cy="15" r="3"/><circle cx="12" cy="5" r="3"/><circle cx="19" cy="16" r="3"/><path d="m7 12.5 3-5M14 7.5l3.4 6M8 15l8 .7"/>',
+  minus:'<path d="M5 12h14"/>',back:'<path d="M20 12H4m6-6-6 6 6 6"/>',
+  fit:'<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><circle cx="12" cy="12" r="2.5"/>',
+  list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5"/>',
+  filter:'<path d="M3 4h18l-7 8v6l-4 2v-8Z"/>',
+  copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 5V3H4v13h1"/>',
+  up:'<path d="m6 15 6-6 6 6"/>',
+  expand:'<path d="M14 4h6v6M4 14v6h6M20 4l-7 7m-9 9 7-7"/>',
   book:'<path d="M12 5c-3-2-6-2-10-1v15c4-1 7-1 10 1 3-2 6-2 10-1V4c-4-1-7-1-10 1Zm0 0v15"/>',
   code:'<path d="M5 3h10l4 4v14H5zM14 3v5h5M10 12l-1.5 2 1.5 2m4-4 1.5 2-1.5 2"/>',
   library:'<path d="M3.5 6a2 2 0 0 1 2-2h4l2 2h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2Z"/><path d="M4 10h16"/>',
@@ -26,13 +34,14 @@ const icons={
 };
 const icon=k=>`<svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[k]??""}</svg>`;
 const btn=(act,label,cls="",data="",symbol="")=>`<button type="button" class="${cls}" data-act="${act}" data-id="${esc(data)}">${symbol?icon(symbol):""}${esc(label)}</button>`;
-const topViews={queries:["Search","查询与导出"],tasks:["Tasks","任务记录"],library:["Data & versions","数据与版本"]};
-const dataViews={library:["Downloads","资料下载"],coverage:["Coverage","收录范围"],
+const topViews={queries:["Search","查询与导出"],network:["Network","关系图"],library:["Data & versions","数据与版本"]};
+const searchViews={queries:["Quick search","快速查询"],browse:["Sources","来源与筛选"],papers:["Personal documents","个人文档"]};
+const dataViews={library:["Downloads","整库下载"],coverage:["Coverage","收录范围"],
   versions:["Sources & batches","来源与批次"],settings:["Local tools","本地维护"]};
-const views={...topViews,...dataViews};
-const labels={base:"基础库",names:"PubChem 同义词",documents:"个人文献",pubchem:"PubChem 分子结构",
+const views={...topViews,...dataViews,...searchViews,tasks:["Tasks","任务记录"],inventory:["Files","本地文件"]};
+const labels={personal:"个人文档",supplement:"其他来源",base:"基础库",names:"PubChem 同义词",documents:"个人文献",pubchem:"PubChem 分子结构",
   bioassay:"PubChem BioAssay",ecotox:"EPA ECOTOX",pathways:"Reactome 与 GOA",archive:"独立归档文件"};
-const jobs={...labels,ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
+const jobs={...labels,export_library:"导出资料",personal_import:"导入个人文档",personal_restore:"恢复文档备份",personal_index:"解析已有文献",ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
   rollback:"切换数据版本",verify:"重新核验版本",example:"建立示例库"};
 const states={queued:"排队中",running:"执行中",cancelling:"正在停止",complete:"已完成",cancelled:"已停止",
   failed:"失败",blocked:"需要处理",interrupted:"已中断"};
@@ -139,31 +148,50 @@ function componentList(coverage=false){
   }).join("")}</ul>`
 }
 function formatPanel(fmt){
+  const excel=fmt==="xlsx",ready=state.versions.some(v=>v.active&&!["documents","archive"].includes(v.component));
   const q=queryResult?.rows.length?queryResult:null;
-  const excel=fmt==="xlsx",ready=Object.values(kindFor).some(k=>active(kinds[k][1]));
-  const meta=q?`${esc(kinds[q.kind][0])} · 第 ${Math.floor(q.offset/q.limit)+1} 页 · ${q.rows.length} 条${q.example?" · 示例":""}`:
-    excel?"查询后可保存 Excel 工作簿":"查询后可保存 SQLite 脚本";
-  const action=q?btn("export","Download","link",fmt,"download"):ready?btn("goto","前往查询","link","queries","queries"):
-    `<button type="button" class="link" disabled aria-label="查询后可下载 ${esc(fmt)}">${icon("download")}Download</button>`;
+  const scopes=[["all","All records　全库资料"],["selection","Collections　选择资料表"]];
+  if(work.result)scopes.push(["filtered","Filtered records　筛选结果"],["page","Current page　筛选当前页"]);
+  if(q)scopes.push(["quick","Quick search　快速查询本页"]);
+  const scope=scopes.some(x=>x[0]===work.scopes[fmt])?work.scopes[fmt]:"all";
+  const name=exportName(fmt,scope);
   return `<section class="data-alternate-format">
     <div class="data-format-heading">${icon(excel?"read":"code")}
       <div><h3 lang="en">${excel?"Excel workbook":"SQL export"}</h3>
-      <div class="export-scope">Current page <span>本页查询结果</span></div></div>
+      <div class="format-select"><select data-scope="${fmt}" aria-label="${excel?"Excel":"SQL"} 导出范围">${options(scopes,scope)}</select>${icon("down")}</div></div>
     </div>
-    <div class="data-alternate-action"><span>${meta}</span>${action}</div></section>`;
+    <div class="data-alternate-action"><span data-name="${fmt}">${name}</span>
+      ${q&&scope!=="quick"?btn("export","快速查询本页","link small-action",fmt):""}
+      ${ready?btn("ws-download","Download","link",fmt,"download"):`<button type="button" class="link" disabled title="接入资料后可下载">${icon("download")}Download</button>`}
+    </div></section>`;
+}
+function supporting(){
+  const ready=state.versions.some(v=>v.active&&!["documents","archive"].includes(v.component));
+  const rows=[
+    ["csv","Filtered records","当前筛选资料明细","csv"],
+    ["csv","Data dictionary","字段说明","dictionary"],
+    ["sql","Database schema","空库结构模板","schema"],
+    ["json","File manifest","文件清单与 SHA-256","manifest"]
+  ];
+  return `<section class="data-support-section"><h2>Supporting files <span>明细与辅助文件</span></h2>
+    <ul class="support-downloads">${rows.map(([type,title,desc,fmt])=>`<li>
+      <span class="format">${type}</span><div class="copy"><h3>${title}</h3><p>${desc}</p></div>
+      <span class="file-hint">${ready?fmt==="csv"?(work.result?"已筛选":queryResult?.rows.length?"快速查询本页":"选择范围"):"当前版本":"—"}</span>
+      ${(fmt==="manifest"?state.versions.some(v=>v.active):ready)?btn("ws-download","Download","link",fmt,"download"):'<button class="link" type="button" title="接入资料后可下载" disabled>'+icon("download")+'Download</button>'}
+    </li>`).join("")}</ul></section>`
 }
 function library(){
   const item=current(),s=sample(),count=state.versions.filter(v=>v.active&&v.component!=="archive").length;
   const activeJob=state.jobs.items.find(busy);
   const pending=state.jobs.items.find(j=>["failed","blocked","interrupted"].includes(j.status)&&
     !state.jobs.items.some(later=>later.kind===j.kind&&later.updated>j.updated&&later.status==="complete"));
-  const intro=s?"<p>可查询物种和同义词，体验 Excel、SQL 和 CSV 导出。</p><p>示例数据不能用于研究或验收。</p>":
-    item?`<p class="location">${esc(item.location)}</p><p>已接入 ${count} / 7 类组件　·　可用空间 ${bytes(state.space?.free)}</p>`:
+  const intro=s?"<p>可查询物种、同义词和实验记录，查看关系图并导出整库。</p><p>示例数据不能用于研究或验收。</p>":
+    item?`<p class="location">${esc(item.location)}</p><p>已接入 ${count} 类组件　·　可用空间 ${bytes(state.space?.free)}</p>`:
     `<p>尚未接入资料库。换机时请选择原资料库目录。</p>`;
   const buttons=!item?btn("attach","接入已有资料库","primary","","link")+btn("new","新建资料库","secondary","","plus"):
     s?btn("look","查询示例","primary","species","queries")+btn("new","新建资料库","secondary","","plus"):
-      btn("audit","检查已有资料","primary","","shield")+btn("open","打开目录","secondary","library","library");
-  const meta=item?btn("goto",`任务记录 (${nfmt(state.jobs.total)})`,"link","tasks")+btn("goto","查看版本","link","versions")+btn("switch","切换资料库","link"):
+      btn("audit","检查已有资料","primary","","shield")+btn("ws-collect","按需补齐","secondary","","download");
+  const meta=item?(count?btn("ws-download","SQLite only","link","sqlite3")+btn("ws-download","导出当前库","link","zip"):btn("goto","收录范围","link","coverage"))+btn("open","打开目录","link","library"):
     btn("help","换机说明","link")+btn("example","打开示例库","link");
   return `<div class="data-main-formats">
     <section class="data-primary-format">
@@ -176,6 +204,7 @@ function library(){
   </div>
   ${activeJob?`<div class="notice">${icon("download")}<span>${esc(jobs[activeJob.kind])}　${esc(activeJob.stage)}</span>${btn("goto","查看进度","link","tasks")}</div>`:""}
   ${pending?`<div class="notice amber">${icon("warn")}<span>${esc(jobs[pending.kind])}　${esc(pending.error?.title||pending.stage)}</span>${btn("goto","查看处理方法","link","tasks")}</div>`:""}
+  ${supporting()}
   <section class="data-support-section"><h2>Data components <span>数据组件</span></h2>${componentList()}</section>
   ${item&&!s?`<div class="inset">${section("按摘要保存归档","按 SHA-256 核验主来源和备用来源。归档文件不会自动解压或接入。",btn("archive","添加下载","secondary","","plus"))}</div>`:""}
   <div class="footnote">本版按组件接入资料，部分来源另需原件或授权。${btn("goto","查看收录范围","link","coverage")}</div>`;
@@ -207,9 +236,10 @@ function taskRow(j){
     ${j.error&&j.status!=="cancelled"?"":`<p>${esc(r.message||j.stage)}</p>`}${extra}
     ${b?`<progress aria-label="完成进度" max="100" ${percent!=null?`value="${percent}"`:""}></progress>`:""}
     ${j.error&&j.status!=="cancelled"?detail(j.error):""}
+    ${ok&&r.file&&j.kind==="export_library"?`<p class="path">${bytes(r.bytes)}　·　SHA-256　${esc(r.sha256)}</p>`:""}
     ${checks?`<ul class="checks">${checks}</ul>`:""}
     <div class="task-footer"><small>${esc(j.id.slice(0,8))} ${j.parent_id?" · 接续任务":""}</small>
-    ${actions(btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
+    ${actions(ok&&r.file&&j.kind==="export_library"?btn("open","打开导出目录","secondary","exports","library"):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
         issues&&!sample()?btn("goto","前往资料库","secondary","library"):"",
         retry?btn("retry","继续任务","secondary",j.id,"right"):"")}</div>
     </article>`
@@ -306,6 +336,8 @@ function settings(){
   const row=(name,text,buttons)=>`<li class="item"><div class="copy"><h3>${name}</h3><p>${esc(text)}</p></div>${actions(...buttons)}</li>`;
   return `${section("本机设置",`FishToxicology ${state.version} · 仅在本机运行`)}
     <section class="panel"><div class="group"><h2>下载与存储</h2></div><ul class="list">
+      ${row("查询来源与副本","查看本机文件、状态和路径，管理各版本的查询入口。",[btn("goto","管理副本","secondary","versions"),btn("goto","文件明细","secondary","inventory","library")])}
+      ${row("个人文档","导入、阅读、检索和备份个人资料。",[btn("goto","文档管理","secondary","papers","book")])}
       ${row("并行下载上限","连接数会随网络情况调整。新任务使用新设置。",['<select id="connections" aria-label="并行下载上限">'+limit+'</select>'])}
       ${row("校验缓存",`已登记 ${nfmt(state.cache)} 项文件摘要。清空后，下次使用会重新核对。`,[btn("cache","清空缓存","secondary")])}
       ${row("管理记录",state.home+"　退出软件后可从开始菜单恢复管理记录。",[btn("open","打开目录","link","home"),btn("backup","备份记录","secondary","","db")])}
@@ -317,7 +349,7 @@ function settings(){
     </ul></section>`
 }
 function refreshHeader(){
-  const item=current(),top=dataViews[view]?"library":view;
+  const item=current(),top=dataViews[view]||view==="inventory"?"library":searchViews[view]?"queries":view;
   const buttons=(items,selected,bilingual)=>Object.entries(items).map(([k,[en,zh]])=>
     `<button type="button" data-act="goto" data-id="${k}" aria-label="${en} ${zh}" title="${zh}" ${k===selected?'aria-current="page"':""}>${en}${bilingual?`<span>${zh}</span>`:""}${k==="tasks"&&state.jobs.active?`<b>${nfmt(state.jobs.active)}</b>`:""}</button>`
   ).join("");
@@ -328,10 +360,14 @@ function refreshHeader(){
     if(id)nav.querySelector(`[data-id="${id}"]`)?.focus({preventScroll:true});
   }
   updateNav($("#nav"),buttons(topViews,top,false));
-  $("#subnav").hidden=top!=="library";
-  updateNav($("#subnav"),top==="library"?buttons(dataViews,view,true):"");
-  $("#heading").textContent=topViews[top][0];
-  $("#subtitle").textContent=topViews[top][1];
+  const tabs=top==="library"?dataViews:top==="queries"?searchViews:null;
+  $("#subnav").hidden=!tabs;
+  updateNav($("#subnav"),tabs?buttons(tabs,view==="inventory"?"settings":view,true):"");
+  $("#heading").textContent=(topViews[top]||views[top])[0];
+  $("#subtitle").textContent=(topViews[top]||views[top])[1];
+  $("#tasks").innerHTML=icon("tasks")+"任务记录"+(state.jobs.active?`<b>${nfmt(state.jobs.active)}</b>`:"");
+  $("#tasks").setAttribute("aria-current",view==="tasks"?"page":"false");
+  $("#connection").classList.toggle("offline",!!state.health);
   $("#connection").textContent=state.health?"任务服务异常":"本机服务已连接";
   $("#version").textContent="v"+state.version;
   $("#help").innerHTML=icon("book")+"<span>User guide</span><small>使用说明</small>";
@@ -352,8 +388,10 @@ function render(){
   if(queryResult&&(!state.online||queryResult.generation!==active(kinds[queryResult.kind][1])?.id))queryResult=null;
   renderKey=key;
   main.setAttribute("aria-busy","false");
-  const panels={library,coverage,queries:queryView,tasks,versions,settings};
+  syncWorkspace();
+  const panels={library,coverage,queries:queryView,tasks,versions,settings,network:networkView,browse:browseView,papers:papersView,inventory:inventoryView};
   main.innerHTML=(state.health?detail(state.health):"")+(missing?detail(state.location_error)+btn("switch","切换资料库","primary"):panels[view]());
+  if(!missing)hydrateWorkspace();
   if(focused)[...main.querySelectorAll("button")].find(b=>b.dataset.act===focused[0]&&b.dataset.id===focused[1])?.focus({preventScroll:true});
 }
 async function refresh(){
@@ -379,7 +417,7 @@ async function refresh(){
     if(ticket!==serial||stopped)return;
     $("#offline").hidden=false;
     $("#offline").textContent=e?.title||"本机连接中断。请确认程序仍在运行，或从开始菜单重新打开。";
-    $("#connection").textContent="本机服务离线";
+    $("#connection").textContent="本机服务离线";$("#connection").classList.add("offline");
   }finally{
     if(ticket===serial&&!stopped)timer=setTimeout(refresh,state?.jobs.active?1200:9000);
   }
@@ -409,6 +447,9 @@ function choose(){
 }
 function help(){
   show("使用说明",`<div class="guide">
+    <h3>查询与关系图</h3><p>Search 中可快速查编号，或进入 Sources 按表、字段和数值范围组合筛选。打开一行的详情可转到 Network。选中节点查看来源，双击实体继续查找，拖动平移，滚轮缩放。连线只表示记录对应关系，不能用于认定同一实验或因果。不同来源的条数不能直接相加作实验总数。</p>
+    <h3>整库与筛选导出</h3><p>Downloads 里可选全库、指定表、筛选结果或当前页。整库指当前启用的资料。Excel 与 SQL 保留来源、版本及逐条原值。完整文件用「导出当前库」，单个数据库选 SQLite only。导出结果在任务记录中打开，可能包含个人资料。</p>
+    <h3>个人文档</h3><p>在 Search → Personal documents 导入、备份或恢复。扫描页不执行 OCR，表格和脚注可能提取不全，阅读时请核对原件。关键词检索无需模型。</p>
     <h3>已有资料怎么接入？</h3><p>退出旧软件，选择「接入已有资料库」。如有 .21 软件，请同时选择它的目录。接入前请保留原目录、清单、分片和文献。</p>
     <h3>只剩部分文件怎么办？</h3><p>先检查已有资料。同义词原件可以单独导入。缺少对应清单或版本不明的分片会保留，不能视为已核验。</p>
     <h3>如何核对结果？</h3><p>完成接入后退出并重开软件，在「Search 查询与导出」中核对物种、同义词和导出内容。个人文献另行打开核对。示例库只用于熟悉操作。</p>
@@ -448,6 +489,7 @@ async function action(b){
   if(a==="help"){help();return}
   if(a==="scope"){scope();return}
   if(!state)return;
+  if(a.startsWith("ws-"))return workspaceAction(a.slice(3),id,b);
   if(a==="switch"){choose();return}
   if(["attach","new","import"].includes(a)){pathDialog(a);return}
   if(a==="pick"){
@@ -532,10 +574,11 @@ async function action(b){
   }
   if(a==="switch-generation"){
     const v=state.versions.find(x=>x.id===id);
-    await task(v.active?"verify":"rollback",{generation:v.id,expected:active(v.component).id});return;
+    await task(v.active?"verify":"rollback",{generation:v.id,expected:active(v.component)?.id??null});return;
   }
 
-  if(a==="docs"){
+  if(a==="docs"){go("papers");return}
+  if(a==="legacy-list"){
     show("已核对的个人资料",`<p>这里只提供已核验 PDF 的副本。HTML 和 XML 保留原格式。</p><ul class="picker">${state.documents.map(d=>`<li><span>${esc(d.name)}</span>${d.kind==="pdf"?btn("pdf","保存 PDF","secondary",d.id,"download"):badge(d.kind.toUpperCase())}</li>`).join("")}</ul>`,btn("close","关闭"),true);return
   }
   if(a==="pdf"){file(await api("document",{id},true),"document-"+id+".pdf");return}
@@ -544,7 +587,7 @@ async function action(b){
     selectedKind=id;go("queries");return;
   }
   if(a==="querypage"){await search(Number(id));return}
-  if(a==="record"){show("记录详情",`<dl>${Object.entries(queryResult.rows[Number(id)]).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v===null?"—":typeof v==="object"?JSON.stringify(v):v)}</dd>`).join("")}</dl>`,btn("close","关闭"),true);return}
+  if(a==="record"){show("记录详情",`<dl>${Object.entries(queryResult.rows[Number(id)]).map(([k,v])=>`<dt>${esc(k)}</dt><dd>${esc(v===null?"—":typeof v==="object"?JSON.stringify(v):v)}</dd>`).join("")}</dl>`,btn("ws-quick-graph","在关系图中定位","secondary",id,"network")+btn("close","关闭"),true);return}
   if(a==="export"||a==="sdf"){
     const {kind,term,limit,offset,generation,version,example}=queryResult;
     const raw=await api(a,{args:{kind,term,limit,offset,generation},format:id},true);

@@ -1,0 +1,399 @@
+"use strict";
+// A catalogue and every page derived from it belong to a single set of active revisions.
+let work={};
+function syncWorkspace(){
+  const stamp=JSON.stringify([state.library,state.online,state.versions.filter(v=>v.active).map(v=>v.id).sort()]);
+  if(work.stamp===stamp)return;
+  work={stamp,scopes:{},trail:[],selection:new Set(),lookup:{},page:25};
+  if(modal.open&&modal.querySelector("[data-workspace-confirm]"))modal.close();
+}
+function options(values,value){
+  return values.map(([k,v])=>`<option value="${esc(k)}" ${String(k)===String(value)?"selected":""}>${esc(v)}</option>`).join("");
+}
+function fieldName(key){
+  const names={...fieldTitles,record_id:"记录编号",chemical_id:"化合物",source_id:"资料来源",value:"原始值",
+    domain:"领域",property_name:"指标",support_type:"证据类型",unit:"单位",symbol:"符号",category_id:"家族",
+    document_id:"文档编号",passage_id:"片段",location:"原文位置",text:"原文",gene_id:"基因",protein_id:"蛋白质",
+    title:"标题",year:"年份",publication_year:"发表年份",format:"格式",passages:"片段数",bytes:"字节"};
+  return names[key.toLowerCase()]||key;
+}
+function valueText(v){return v==null?"—":typeof v==="object"?JSON.stringify(v):String(v)}
+function rowDetails(row){
+  return `<dl class="record-fields">${Object.entries(row).map(([k,v])=>`<dt>${esc(fieldName(k))}${k!==fieldName(k)?`<small>${esc(k)}</small>`:""}</dt><dd>${esc(valueText(v))}</dd>`).join("")}</dl>`
+}
+function currentTable(id){return work.cat?.tables.find(t=>t.id===id)}
+function groupedTables(selected){
+  return work.cat.components.map(c=>{
+    const tables=work.cat.tables.filter(t=>t.component===c.key);
+    return tables.length?`<optgroup label="${esc(c.label)}">${options(tables.map(t=>[t.id,tableName(t)]),selected)}</optgroup>`:""
+  }).join("")
+}
+function tableName(t){
+  const others=work.cat.tables.some(x=>x.id!==t.id&&t.component===x.component&&t.title===x.title);
+  return t.title+(others?" · "+t.source:"")
+}
+function firstTable(graph=false){
+  const tables=work.cat.tables;
+  if(graph){
+    const index=tables.find(t=>t.indexed);
+    if(index)return index.id;
+  }
+  return (tables.find(t=>t.name==="observations"&&!t.derived)||tables.find(t=>t.name==="taxa")||tables[0])?.id;
+}
+async function catalogue(){
+  const w=work;
+  if(w.cat)return w.cat;
+  try{
+    const c=await(w.loading??=api("catalogue"));
+    if(work!==w)throw new Error("资料库已改变，请重新操作。");
+    return w.cat=c;
+  }finally{delete w.loading}
+}
+function staging(text="正在读取当前资料…"){
+  return `<div class="working" role="status"><span aria-hidden="true"></span>${esc(text)}</div>`
+}
+function targetView(name,head,description){
+  if(!state.library||(!state.versions.some(v=>v.active)&&!["papers","inventory"].includes(name)))return empty(name,head,description);
+  return `<div id="${name}-workspace">${staging()}</div>`;
+}
+function browseView(){return targetView("browse","尚无资料表","接入资料或打开示例库后，可按来源和字段查询。")}
+function inventoryView(){return targetView("inventory","尚未选择资料库","选择资料库后，可查看文件、版本和存放位置。")}
+function papersView(){return targetView("papers","尚未选择资料库","新建或接入个人资料库后可导入文档。")}
+async function hydrateWorkspace(){
+  const panel=$("#"+view+"-workspace");
+  if(!panel)return;
+  try{
+    if(view==="inventory")return await showInventory(panel);
+    if(view==="papers")return await showPapers(panel);
+    const c=await catalogue();
+    if(!panel.isConnected)return;
+    if(!c.tables.length){panel.innerHTML=empty("db","没有可读取的资料表","只登记了文件或原件。请先接入可查询的组件。");return}
+    if(view==="network")return await showNetwork(panel);
+    if(view==="browse")return await showBrowse(panel);
+  }catch(err){if(panel.isConnected)panel.innerHTML=detail(err)+btn("goto","重新读取","secondary",view)}
+}
+function exportName(fmt,scope){
+  return "catalog-"+scope+"."+fmt;
+}
+const formatNames={xlsx:"Excel 工作簿",sql:"SQL 脚本",csv:"CSV 明细",schema:"数据库结构",dictionary:"数据字典",sqlite3:"SQLite 原库",manifest:"文件清单",zip:"资料库 ZIP",documents:"个人文档备份"};
+const scopeNames={all:"全库资料",page:"筛选当前页",selection:"指定资料表",filtered:"全部筛选结果",files:"所选文件"};
+function exportArgs(format,scope="all",query={},tables=[]){
+  return {format,token:work.cat?.token||work.files?.token,scope,query,tables}
+}
+async function exportPlan(args){
+  const w=work;
+  const data=await api("export-plan",{args});
+  if(w!==work)return;
+  const rows=["xlsx","sql","csv"].includes(args.format),t=currentTable(args.query.table);
+  const selection=args.tables.map(id=>currentTable(id)?.title).join("、");
+  const name=formatNames[args.format],scope=args.format==="documents"?"个人文档":args.format==="sqlite3"?args.query.path:scopeNames[args.scope];
+  const details=rows?"按当前版本逐条写入，保留原值及来源。大表可能耗时较长。":"zip"===args.format?"逐个核对文件摘要。完整归档包括原件和索引，不含软件和任务记录。":
+    args.format==="schema"?"生成空表结构，不包含记录、触发器或视图。":"写完后校验导出结果。";
+  work.export=args;
+  show("导出"+name,`<div data-workspace-confirm><dl class="plan">
+    <dt>导出范围</dt><dd>${esc(scope)}${data.example?"　"+badge("示例","amber"):""}${t?" · "+esc(t.title):""}</dd>
+    ${selection?`<dt>资料表</dt><dd>${esc(selection)}</dd>`:""}
+    <dt>涉及资料</dt><dd>${data.tables?nfmt(data.tables)+" 张表　·　":""}${nfmt(data.files)} 个文件</dd>
+    <dt>源文件大小</dt><dd>${bytes(data.input_bytes)}　·　可用 ${bytes(data.free)}</dd>
+    <dt>保存位置</dt><dd>${esc(data.output)}</dd></dl>
+    ${rows&&args.scope!=="page"?'<label>最多导出条数（留空为全部）<input type="number" id="export-take" min="1" max="1000000000000" placeholder="全部" step="1"></label>':""}
+    <p>${esc(details)} 源文件大小不代表最终占用。可在任务记录里停止或查看结果。</p>
+    ${data.personal?'<p class="notice amber">所选范围含个人资料，请妥善保管导出文件。</p>':""}</div>`,
+    btn("close","取消")+btn("ws-start-export","开始导出","primary","","download"))
+}
+async function downloadScope(fmt,scope){
+  if(scope==="quick"){
+    if(!queryResult?.rows.length)throw new Error("请重新查询后再导出。");
+    return action({dataset:{act:"export",id:fmt}});
+  }
+  const w=work;
+  if(fmt==="sqlite3"){
+    const list=await api("inventory",{args:{databases:true,limit:100}});
+    if(w!==work)return;
+    if(!list.total)throw new Error("没有已登记的 SQLite 文件。Parquet 资料可使用整库 ZIP 或 SQL 导出。");
+    work.databases=list;
+    show("SQLite only",`<p>选择一个数据库原件。原有索引及字段类型会保留。其他资料请使用整库 ZIP。</p>
+      <ul class="picker">${list.items.map((item,i)=>`<li><span>${esc(item.path)}<small>${esc(labels[item.component])} · ${bytes(item.size)}</small></span>${btn("ws-sqlite","选择","secondary",i)}</li>`).join("")}</ul>`,btn("close","取消"),true);
+    return
+  }
+  if(!["zip","manifest","documents"].includes(fmt))await catalogue();
+  else if(!work.cat&&!work.files){
+    const f=await api("inventory",{args:{limit:1}});
+    if(w!==work)return;
+    work.fileToken=f.token
+  }
+  if(w!==work)return;
+  if(fmt==="csv"&&!scope){
+    if(work.result)scope="filtered";
+    else if(queryResult?.rows.length)return downloadScope(fmt,"quick");
+    else scope="selection";
+  }
+  scope=scope||"all";
+  if(scope==="selection"){
+    const tables=work.cat.tables.filter(t=>!t.derived);
+    show("选择导出资料表",`<p>导出勾选表内的全部记录。如需限定字段条件，请进入「来源与筛选」。</p>
+      <div class="table-picker">${tables.map(t=>`<label><input type="checkbox" name="tables" value="${esc(t.id)}" ${t.id===work.query?.table?"checked":""}><span>${esc(tableName(t))}<small>${esc(labels[t.component])} · ${esc(t.name)}</small></span></label>`).join("")}</div>`,
+      btn("goto","来源与筛选","link","browse")+btn("close","取消")+btn("ws-selection","核对范围","primary",fmt),true);
+    return
+  }
+  const filtered=["filtered","page"].includes(scope);
+  if(filtered&&!work.result)throw new Error("请在来源与筛选中完成一次查询。");
+  const args=exportArgs(fmt,scope,filtered?{...work.query}:{});
+  args.token??=work.fileToken;
+  await exportPlan(args);
+}
+function conditionRow(t,f={}){
+  const operators=[["contains","包含"],["eq","等于"],["prefix","开头为"],["ge","≥"],["le","≤"],["empty","为空"]];
+  return `<div class="condition"><select aria-label="字段" class="key">${options(t.columns.map(k=>[k,fieldName(k)+(k!==fieldName(k)?" · "+k:"")]),f.field)}</select>
+    <select class="op" aria-label="条件">${options(operators,f.op)}</select><input aria-label="筛选值" type="text" maxlength="1024" value="${esc(f.value||"")}" placeholder="输入筛选值" ${f.op==="empty"?"disabled":""}>
+    <button type="button" class="quiet icon" data-act="ws-remove-condition" aria-label="移除条件">${icon("close")}</button></div>`
+}
+function browserForm(t,q){
+  return `<form id="browse-form" class="query-tools">
+    <div class="query-line"><label>资料表<select id="browse-table">${groupedTables(t.id)}</select></label>
+    <label>关键词<input id="browse-term" autocomplete="off" type="search" maxlength="512" value="${esc(q.term||"")}" placeholder="搜索名称、标识或文本"></label>
+    <button type="submit" class="primary">${icon("queries")}查询</button>
+    ${btn("ws-add-condition","添加条件","secondary","","filter")}</div>
+    <div id="conditions">${(q.filters||[]).map(f=>conditionRow(t,f)).join("")}</div>
+    <div class="source-note"><span>${esc(labels[t.component])}　/　${esc(t.source)}${t.parts>1?" 等 "+nfmt(t.parts)+" 个分片":""}　/　${esc(t.name)}${sample()?"　"+badge("示例","amber"):""}</span>${btn("ws-fields","查看字段","link",t.id,"list")}</div>
+  </form>`
+}
+function readBrowse(){
+  const f=$("#browse-form");
+  return {token:work.cat.token,table:$("#browse-table",f).value,term:$("#browse-term",f).value.trim(),limit:work.page,offset:0,
+    filters:[...f.querySelectorAll(".condition")].map(r=>({field:$(".key",r).value,op:$(".op",r).value,value:$("input",r).value}))}
+}
+async function showBrowse(panel,selected){
+  const id=selected||work.query?.table||firstTable();
+  const t=currentTable(id),q=work.query?.table===id?work.query:{token:work.cat.token,table:id,term:"",limit:work.page,offset:0};
+  panel.innerHTML=browserForm(t,q)+'<div id="browse-results" aria-live="polite"></div>';
+  if(work.result&&q===work.query)drawRows();
+  else await runBrowse(q);
+}
+function staleBrowse(){
+  const dst=$("#browse-results");
+  if(!dst)return;
+  delete dst.dataset.run;
+  work.result=null;
+  dst.innerHTML='<p class="subtle">查询条件已改变，请点击「查询」刷新结果。</p>';
+}
+async function runBrowse(q){
+  const dst=$("#browse-results"),w=work;
+  if(!dst)return;
+  const run=dst.dataset.run=crypto.randomUUID();
+  dst.innerHTML=staging("正在按来源筛选…");
+  w.result=null;
+  try{
+    const data=await api("browse",{args:q});
+    if(!dst.isConnected||run!==dst.dataset.run||w!==work)return;
+    work.query=q;work.result=data;
+    drawRows()
+  }catch(e){if(dst.isConnected&&run===dst.dataset.run)dst.innerHTML=detail(e)}
+}
+function drawRows(){
+  const q=work.query,r=work.result,t=currentTable(q.table),dst=$("#browse-results");
+  const fields=t.columns,sort=q.sort;
+  const header=fields.map(k=>`<th scope="col" aria-sort="${sort===k?q.desc?"descending":"ascending":"none"}">
+    ${btn("ws-sort",fieldName(k),"link",k,sort===k?q.desc?"down":"up":"")}<small>${esc(k)}</small></th>`).join("");
+  const rows=r.rows.map((row,i)=>`<tr><td>${btn("ws-row","详情","link",i)}</td>${fields.map(k=>{
+    const value=valueText(row[k]);return `<td title="${esc(value.slice(0,400))}">${esc(value.length>100?value.slice(0,100)+"…":value)}</td>`
+  }).join("")}</tr>`).join("");
+  dst.innerHTML=`<div class="result-line"><h2>${esc(t.title)} <small>${r.rows.length?nfmt(q.offset+1)+" – "+nfmt(q.offset+r.rows.length)+" 条":"0 条"}　·　${r.elapsed_ms} ms</small></h2>
+    ${actions(btn("ws-browse-graph","Network","link","","network"),btn("ws-scope","导出","secondary","","download"))}</div>
+    ${rows?`<div class="tablewrap browse-table"><table><thead><tr><th>记录</th>${header}</tr></thead><tbody>${rows}</tbody></table></div>`:
+      empty("queries","没有匹配的记录","请检查关键词、字段及资料版本。",false)}
+    <div class="result-foot"><label>每页<select id="row-limit">${options([5,10,25,50,100,200].map(n=>[n,n+" 条"]),q.limit)}</select></label>
+      <small>版本 ${esc(r.version)}</small>${paginator(q.offset,q.limit,r.more,"ws-browse-page")}</div>`;
+}
+function showRow(i){
+  const row=work.result.rows[i],t=currentTable(work.query.table);
+  show(t.title,`<p>${esc(labels[t.component])}　·　${esc(t.source)}　·　${esc(work.result.version)}</p>${rowDetails(row)}`,
+    (t.component==="personal"&&row.document_id?btn("ws-read","阅读原文","secondary",row.document_id,"book"):"")+
+    btn("ws-record-graph","在关系图中定位","secondary",i,"network")+btn("close","关闭"),true)
+}
+const fileStates={verified:"已核验",present:"待核验",changed:"需复核",missing:"缺失"};
+async function showInventory(panel){
+  const q=work.fileQuery||{};
+  const components=state.versions.filter(v=>v.active).map(v=>[v.component,labels[v.component]]);
+  panel.innerHTML=`<div class="section"><h2>Local files <small>本地文件</small></h2>${actions(btn("goto","本地维护","link","settings","back"),btn("open","打开目录","secondary","library","library"))}</div>
+    <form class="query-tools" id="file-form">
+    <div class="query-line files-line">
+      <label>文件或目录<input id="file-term" type="search" value="${esc(q.term||"")}" maxlength="512" placeholder="输入文件名或文件夹"></label>
+      <label>来源<select id="file-component">${options([["","全部"],...components],q.component)}</select></label>
+      <label>状态<select id="file-status">${options([["","全部"],...Object.entries(fileStates)],q.status)}</select></label>
+      <label>最小 MiB<input type="number" id="file-min" min="0" step="any" value="${q.minimum?q.minimum/1048576:""}"></label>
+      <label>最大 MiB<input type="number" id="file-max" min="0" step="any" value="${q.maximum!=null?q.maximum/1048576:""}"></label>
+      <button type="submit" class="primary">${icon("filter")}筛选</button>
+    </div></form><div class="file-address"><input id="file-location" readonly aria-label="完整路径" placeholder="选择文件以查看完整路径">${btn("ws-copy","复制路径","secondary","","copy")}</div>
+    <div id="file-list"></div>`;
+  await runInventory(q)
+}
+async function runInventory(q){
+  const dst=$("#file-list"),w=work;
+  if(!dst)return;
+  const run=dst.dataset.run=crypto.randomUUID();
+  dst.innerHTML=staging();
+  try{
+    const r=await api("inventory",{args:q});
+    if(!dst.isConnected||dst.dataset.run!==run||w!==work)return;
+    w.files=r;w.fileQuery={...q,token:r.token};
+    const head=Object.entries({path:"文件名与相对路径",component:"来源",size:"大小",status:"状态"}).map(([key,name])=>
+      `<th scope="col">${btn("ws-file-sort",name,"link",key,key===(q.sort||"path")?q.desc?"down":"up":"")}</th>`).join("");
+    const body=r.items.map((item,i)=>`<tr>
+      <td><input type="checkbox" name="files" aria-label="选择 ${esc(item.path)}" value="${i}" ${w.selection.has(item.path)?"checked":""}></td>
+      <td>${btn("ws-file",item.path,"link",i)}</td><td>${esc(labels[item.component])}</td><td>${bytes(item.size)}</td>
+      <td>${badge(fileStates[item.status],item.status==="verified"?"green":"amber")}</td></tr>`).join("");
+    dst.innerHTML=`<div class="result-line"><h3>${nfmt(r.total)} 份文件 <small>${bytes(r.bytes)}</small></h3>
+      ${actions(btn("ws-files-clear","清空选择","link"),btn("ws-files-zip","导出所选 ("+w.selection.size+")","secondary","","download"))}</div>
+      <div class="tablewrap inventory-table"><table><thead><tr><th><input type="checkbox" id="all-files" aria-label="选择本页"></th>${head}</tr></thead>
+      <tbody>${body}</tbody></table></div>
+      <div class="result-foot">${paginator(r.offset,r.limit,r.offset+r.limit<r.total,"ws-files-page",r.total)}
+        ${r.total>r.limit?`<form id="jump-form"><label>跳至<input type="number" min="1" max="${Math.ceil(r.total/r.limit)}" value="${Math.floor(r.offset/r.limit)+1}" id="jump-page" required></label><button class="secondary" type="submit">前往</button></form>`:""}</div>`;
+    updateFileSelection();
+  }catch(e){if(dst.isConnected&&run===dst.dataset.run)dst.innerHTML=detail(e)}
+}
+function updateFileSelection(){
+  const all=$("#all-files"),items=[...document.querySelectorAll('[name="files"]')];
+  if(!all)return;
+  for(const el of items)el.checked=work.selection.has(work.files.items[Number(el.value)].path);
+  all.checked=!!items.length&&items.every(el=>el.checked);
+  all.indeterminate=!all.checked&&items.some(el=>el.checked);
+  const action=$('[data-act="ws-files-zip"]');
+  action.innerHTML=icon("download")+"导出所选 ("+work.selection.size+")";
+  action.disabled=!work.selection.size;
+}
+function collectionDialog(){
+  const items=["names_online","ecotox","pathways","bioassay","pubchem"];
+  show("补齐公开资料",`<p>只获取你勾选的来源。按顺序执行，各自保留断点，单项失败不会替换原版。个人文献和需授权的资料请从原件接入。</p>
+    <div class="table-picker">${items.map(k=>{
+      const v=active(k==="names_online"?"names":k);
+      return `<label><input type="checkbox" name="collect" value="${k}"><span>${esc(jobs[k])}<small>${v?"已接入，可另行更新":"未接入"}${["pubchem","bioassay","names_online"].includes(k)?" · 大型来源":""}</small></span></label>`
+    }).join("")}</div><p>仅在具备使用权限、空间充足时下载。可用 ${bytes(state.space.free)}。按新库估算，实际用量取决于已有分片。</p>
+    <div id="collect-budget" aria-live="polite"></div>`,
+    btn("close","取消")+btn("ws-estimate-all","联网估算","secondary")+btn("ws-run-all","开始获取","primary"))
+}
+const checked=name=>[...modal.querySelectorAll('input[name="'+name+'"]:checked')].map(el=>el.value);
+async function workspaceAction(a,id,b){
+  if(a.startsWith("graph-")||a==="quick-graph"||a==="browse-graph"||a==="record-graph")return graphAction(a,id,b);
+  if(a==="collect")return collectionDialog();
+  if(a==="estimate-all"||a==="run-all"){
+    const chosen=checked("collect"),target=$("#collect-budget"),lib=state.library;
+    if(!chosen.length)throw new Error("请至少选择一个来源。");
+    if(a==="estimate-all"){
+      target.innerHTML=staging("正在读取目录和文件头…");
+      const data=await Promise.allSettled(chosen.map(kind=>api("estimate",{kind})));
+      if(!target.isConnected)return;
+      const amount=data.reduce((s,r)=>s+(r.value?.budget||0),0);
+      target.innerHTML=data.map((r,i)=>`<p>${esc(jobs[chosen[i]])} · ${r.value?bytes(r.value.budget)+(r.value.indexes_extra?"，另需索引空间":""):esc(r.reason?.title||"无法估算")}</p>`).join("")+
+        `<p>各项预算合计 ${bytes(amount)}，每项均含运行余量。${amount>state.space.free?"当前可用空间小于合计预算。":""}</p>`;
+      return;
+    }
+    const accepted=[],failed=[];
+    for(const kind of chosen){
+      if(lib!==state.library||!modal.open)break;
+      try{await api("task",{library:lib,kind,args:{},request_id:crypto.randomUUID()});accepted.push(kind)}
+      catch(e){failed.push({kind,e})}
+    }
+    if(accepted.length)go("tasks");
+    if(failed.length)show("部分来源未能加入任务",failed.map(x=>`<h3>${esc(jobs[x.kind])}</h3>${detail(x.e)}`).join(""),btn("close","关闭"));
+    return
+  }
+  if(a==="download")return downloadScope(id,work.scopes[id]);
+  if(a==="selection")return exportPlan(exportArgs(id,"selection",{},checked("tables")));
+  if(a==="sqlite"){
+    const db=work.databases,entry=db.items[Number(id)];
+    return exportPlan({...exportArgs("sqlite3","all",{path:entry.path}),token:db.token});
+  }
+  if(a==="start-export"){
+    const args=work.export,cap=$("#export-take");
+    if(cap&&!cap.reportValidity())return;
+    if(cap?.value)args.query.take=Number(cap.value);
+    return task("export_library",args)
+  }
+  if(a==="scope"){
+    show("导出查询结果",`<p>${esc(currentTable(work.query.table).title)} · 依照已执行的条件和排序导出。</p>
+      <label>范围<select id="filtered-scope">${options([["filtered","全部筛选结果"],["page","当前页"]],"filtered")}</select></label>`,
+      ["csv","xlsx","sql"].map(f=>btn("ws-filtered",f==="xlsx"?"Excel":f.toUpperCase(),"secondary",f,"download")).join(""));return
+  }
+  if(a==="filtered")return downloadScope(id,$("#filtered-scope").value);
+  if(a==="fields"){
+    const t=currentTable(id);
+    show("字段与类型",`<p>${esc(t.source)}　/　${esc(t.name)}</p><dl>${t.columns.map((f,i)=>`<dt>${esc(f)}</dt><dd>${esc(fieldName(f))}　·　${esc(t.types[i]||"未声明")}${t.primary.includes(f)?"　主键":""}</dd>`).join("")}</dl>`,btn("close","关闭"),true);return
+  }
+  if(a==="row")return showRow(Number(id));
+  if(a==="sort")return runBrowse({...work.query,offset:0,sort:id,desc:work.query.sort===id&&!work.query.desc});
+  if(a==="browse-page")return runBrowse({...work.query,offset:Number(id)});
+  if(a==="add-condition"){
+    const c=$("#conditions");
+    if(c.children.length>=12)throw new Error("最多可组合 12 个字段条件。");
+    c.insertAdjacentHTML("beforeend",conditionRow(currentTable($("#browse-table").value)));
+    $("select",c.lastElementChild).focus();staleBrowse();return
+  }
+  if(a==="remove-condition"){b.closest(".condition").remove();staleBrowse();return}
+  if(a==="file"){
+    const item=work.files.items[Number(id)],input=$("#file-location");
+    for(const r of document.querySelectorAll(".inventory-table tbody tr"))r.classList.toggle("chosen",r===b.closest("tr"));
+    input.value=item.location;input.title=item.location+" · SHA-256 "+item.sha;input.select();return
+  }
+  if(a==="copy"){
+    const input=$("#file-location");
+    if(!input.value)throw new Error("请先点选一份文件。");
+    input.select();
+    try{await navigator.clipboard.writeText(input.value);message("已复制完整路径。")}
+    catch{message("路径已选中，按 Ctrl+C 复制。")}return
+  }
+  if(a==="files-clear"){work.selection.clear();updateFileSelection();return}
+  if(a==="files-zip")return exportPlan(exportArgs("zip","files",{files:[...work.selection]}));
+  if(a==="file-sort")return runInventory({...work.fileQuery,sort:id,desc:(work.fileQuery.sort||"path")===id&&!work.fileQuery.desc,offset:0});
+  if(a==="files-page")return runInventory({...work.fileQuery,offset:Number(id)});
+  return personalAction(a,id,b)
+}
+document.addEventListener("input",e=>{
+  if(e.target.closest("#browse-form")&&e.target.id!=="browse-table")staleBrowse();
+  if(e.target.name==="collect")$("#collect-budget").replaceChildren();
+});
+document.addEventListener("change",async e=>{
+  const el=e.target;
+  try{
+    if(el.dataset.scope){
+      const key=el.dataset.scope;
+      work.scopes[key]=el.value;
+      el.closest(".data-alternate-format").outerHTML=formatPanel(key);
+      $('[data-scope="'+key+'"]').focus({preventScroll:true});
+    }
+    if(el.id==="browse-table")await showBrowse($("#browse-workspace"),el.value);
+    if(el.classList.contains("op"))$("input",el.parentElement).disabled=el.value==="empty";
+    if(el.id==="row-limit"){
+      work.page=Number(el.value);
+      await runBrowse({...work.query,limit:work.page,offset:0});
+    }
+    if(el.id==="all-files"||el.name==="files"){
+      for(const item of el.id==="all-files"?work.files.items:[work.files.items[Number(el.value)]])
+        if(el.checked)work.selection.add(item.path);else work.selection.delete(item.path);
+      updateFileSelection()
+    }
+  }catch(e){failure(e)}
+});
+document.addEventListener("submit",async e=>{
+  const f=e.target;
+  if(f.id==="search-form")return;
+  e.preventDefault();
+  try{
+    if(f.id==="browse-form")await runBrowse(readBrowse());
+    if(f.id==="graph-form")await runGraphForm();
+    if(f.id==="papers-form")await searchPapers();
+    if(f.id==="file-form"){
+      const q={term:$("#file-term").value.trim(),component:$("#file-component").value,status:$("#file-status").value};
+      if($("#file-min").value)q.minimum=Math.round(Number($("#file-min").value)*1048576);
+      if($("#file-max").value)q.maximum=Math.round(Number($("#file-max").value)*1048576);
+      if(q.minimum>q.maximum)throw new Error("最大值应不小于最小值。");
+      await runInventory(q)
+    }
+    if(f.id==="jump-form")await runInventory({...work.fileQuery,offset:(Number($("#jump-page").value)-1)*work.files.limit})
+  }catch(err){failure(err)}
+});
+
+function showPapers(panel){
+  panel.innerHTML=state.documents.length?section("个人文献","已核对原件与摘要。",btn("legacy-list","查看原件","secondary","","book")):
+    empty("book","当前没有个人文献","请先在资料库接入原件。");
+}

@@ -218,6 +218,8 @@ class Snapshot:
         for t in self.discover().values():
             out={k:v for k,v in t.items() if k not in ("paths","sql")}
             out.update(source=PurePosixPath(t["paths"][0]).name,parts=len(t["paths"]))
+            if t["component"]=="base" and t["name"]=="entities" and t["paths"][0].endswith("/network-data/graph.sqlite3"):
+                out.update(indexed=True,title="Network · 原关系索引")
             result.append(out)
         self.ensure()
         return dict(token=self.token,example=self.example,tables=result,
@@ -364,6 +366,8 @@ class Snapshot:
         result=[]
         with self.service.store.connection() as con:
             for component,rel,sha in self.files():
+                if params.get("databases") is True and not rel.lower().endswith((".sqlite3",".sqlite",".db")):
+                    continue
                 if term not in rel.lower() or (params.get("component") and component!=params["component"]):
                     continue
                 path=member(self.root,rel)

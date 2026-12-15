@@ -55,8 +55,8 @@ class Graph:
 
     def data(self,t,row,offset):
         fields={k.casefold():v for k,v in row.items()}
-        label=next((fields[k] for k in ("title","scientific_name","preferred_name","name","chemical_name",
-                   "symbol","synonym","property_name","endpoint","label","record_id","source_id","id")
+        label=next((fields[k] for k in ("record_id","title","scientific_name","preferred_name","name","chemical_name",
+                   "symbol","synonym","property_name","endpoint","label","source_id","id")
                     if fields.get(k)),t["title"]+" "+str(offset+1))
         rec=self.node("record",[t["id"],row,offset],label,table=t["id"],title=t["title"],row=row,
                       component=t["component"],revision=self.snap.pins[t["component"]].g["revision"][:12])

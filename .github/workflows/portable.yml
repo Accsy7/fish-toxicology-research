@@ -140,7 +140,11 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check the bundled interface syntax
-        run: node --check portable/desktop/ui/desktop.js
+        run: |
+          Get-ChildItem portable/desktop/ui/*.js | ForEach-Object {
+            node --check $_.FullName
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
       - name: Compile the per-user installer from public source
         run: python -I -B -X utf8 portable/windows/package_desktop.py "$env:RUNNER_TEMP\desktop"
       - name: Exercise the installed application in Chrome and uninstall it
