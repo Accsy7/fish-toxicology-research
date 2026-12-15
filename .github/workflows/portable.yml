@@ -6,6 +6,12 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      qualification:
+        description: Two-host synthetic transfer and restore
+        required: false
+        type: choice
+        default: none
+        options: [none, pilot, full]
       public_metadata:
         description: Check public directories and file headers only
         required: false
@@ -145,6 +151,8 @@ jobs:
           retention-days: 5
   desktop:
     name: Windows desktop installer
+    outputs:
+      setup: ${{ steps.installed.outputs.setup }}
     permissions:
       contents: read
       actions: read
@@ -188,6 +196,7 @@ jobs:
       - name: Compile the per-user installer from public source
         run: python -I -B -X utf8 portable/windows/package_desktop.py "$env:RUNNER_TEMP\desktop"
       - name: Exercise the installed application in Chrome and uninstall it
+        id: installed
         env:
           NODE_PATH: ${{ runner.temp }}\node_modules
         run: |
@@ -220,5 +229,109 @@ jobs:
         with:
           name: public-source-check
           path: ${{ runner.temp }}/public-source-check.json
+          if-no-files-found: error
+          retention-days: 30
+
+  sender:
+    name: Generate and read back the full synthetic transfer
+    needs: [desktop]
+    if: >-
+      github.repository == 'Accsy7/fish-toxicology-research' &&
+      (github.ref == 'refs/heads/fix/portable-v2' || github.ref == 'refs/heads/main') &&
+      ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[desktop-pilot]') ||
+      contains(github.event.head_commit.message, '[desktop-scale]'))) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.qualification == 'pilot' || inputs.qualification == 'full')))
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      PYTHONUTF8: '1'
+      FISH_ISOLATED_LIBRARY_QA: '1'
+      FISH_SCALE: ${{ (inputs.qualification == 'full' || contains(github.event.head_commit.message, '[desktop-scale]')) && 'full' || 'pilot' }}
+      VERIFIED_EXE: ${{ needs.desktop.outputs.setup }}
+    outputs:
+      media: ${{ steps.artifact.outputs.artifact-id }}
+      hash: ${{ steps.artifact.outputs.artifact-digest }}
+      library: ${{ steps.generate.outputs.library_digest }}
+      inventory: ${{ steps.generate.outputs.inventory }}
+      anchor: ${{ steps.generate.outputs.anchor }}
+      count: ${{ steps.generate.outputs.files }}
+      size: ${{ steps.generate.outputs.size }}
+      tier: ${{ env.FISH_SCALE }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-installer
+          path: ${{ runner.temp }}/candidate
+      - name: Require the tested installer
+        run: ./portable/windows/isolated_install.ps1
+      - id: generate
+        name: Generate, adopt, query, back up and verify synthetic sources
+        run: '& $env:READER -I -B -X utf8 portable/windows/qualify_library.py sender'
+      - name: Retain only this run's synthetic archive for the next job
+        id: artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: synthetic-transfer
+          path: ${{ runner.temp }}/cross-library/synthetic-transfer.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qualification-sender
+          path: ${{ runner.temp }}/qualification/sender.json
+          if-no-files-found: error
+          retention-days: 30
+
+  receiver:
+    name: Interrupt HTTPS transfer and restore on another Windows host
+    needs: [desktop, sender]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read
+    env:
+      PYTHONUTF8: '1'
+      FISH_ISOLATED_LIBRARY_QA: '1'
+      FISH_SCALE: ${{ needs.sender.outputs.tier }}
+      VERIFIED_EXE: ${{ needs.desktop.outputs.setup }}
+      INVENTORY: ${{ needs.sender.outputs.inventory }}
+      FILE_COUNT: ${{ needs.sender.outputs.count }}
+      BASE_HASH: ${{ needs.sender.outputs.anchor }}
+      LIBRARY_HASH: ${{ needs.sender.outputs.library }}
+      LIBRARY_SIZE: ${{ needs.sender.outputs.size }}
+      MEDIA_ID: ${{ needs.sender.outputs.media }}
+      MEDIA_HASH: ${{ needs.sender.outputs.hash }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-installer
+          path: ${{ runner.temp }}/candidate
+      - name: Require the same tested installer on a fresh machine
+        run: ./portable/windows/isolated_install.ps1
+      - name: Interrupt a real HTTPS transfer after checkpointing, then damage one block
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '& $env:READER -I -B -X utf8 portable/windows/qualify_transfer.py interrupt'
+      - name: Resume using a fresh process and verify archive digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: '& $env:READER -I -B -X utf8 portable/windows/qualify_transfer.py resume'
+      - name: Reject the wrong checksum, restore and detach source media
+        run: '& $env:READER -I -B -X utf8 portable/windows/qualify_library.py restore'
+      - name: Reopen independently, verify all files, reproduce queries, export and back up again
+        run: '& $env:READER -I -B -X utf8 portable/windows/qualify_library.py restart'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: qualification-receiver
+          path: ${{ runner.temp }}/qualification/*.json
           if-no-files-found: error
           retention-days: 30

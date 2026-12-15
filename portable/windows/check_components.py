@@ -65,6 +65,8 @@ class MockSource:
 
 
 class Adapters(unittest.TestCase):
+    timeout=85
+
     def setUp(self):
         t=tempfile.TemporaryDirectory(dir=os.environ["RUNNER_TEMP"])
         self.addCleanup(t.cleanup)
@@ -79,7 +81,7 @@ class Adapters(unittest.TestCase):
         self.reader=Queries(self.app)
 
     def wait(self,job,status="complete"):
-        until=time.monotonic()+85
+        until=time.monotonic()+self.timeout
         while time.monotonic()<until:
             info=self.app.store.get("job",job)
             if info["status"] not in ("queued","running","cancelling"):
@@ -181,7 +183,7 @@ class Adapters(unittest.TestCase):
         with self.assertRaises(Fault):
             self.app.estimate(self.key,"archive")
 
-    def test_ecotox(self):
+    def seed_ecotox(self):
         name="ecotox_ascii_01_01_2025.zip"
         values=dict(species_number="2",ecotox_group="Fish",latin_name="Species Test",chemical_name="Fixture",
                     test_id="42",test_cas="101",cas_number="101",result_id="23",reference_number="3")
@@ -197,6 +199,10 @@ class Adapters(unittest.TestCase):
         plan=dict(name=name,date="2025-01-01",url=eco.INDEX+name,estimated_bytes=len(payload.getvalue()),
                   etag='"sample"',validator='"sample"',last_modified="")
         self.build("ecotox",eco,plan)
+        return name,payload,values
+
+    def test_ecotox(self):
+        name,payload,values=self.seed_ecotox()
         before=self.web.calls
         original=self.top/name
         original.write_bytes(payload.getvalue())
@@ -212,7 +218,7 @@ class Adapters(unittest.TestCase):
         self.export_and_restore()
         self.assertEqual(self.query("ecotox","Fixture")[0]["species"],values["latin_name"])
 
-    def test_pubchem_projections_and_seek(self):
+    def seed_pubchem(self):
         body=gz("4539\nFixture\nM  END\n> <PUBCHEM_COMPOUND_CID>\n4539\n\n"
                 "> <PUBCHEM_IUPAC_NAME>\nTest name\n\n> <PUBCHEM_MOLECULAR_FORMULA>\nC2H4\n\n$$$$\n")
         name="Compound_000000001_000500000.sdf.gz"
@@ -220,6 +226,10 @@ class Adapters(unittest.TestCase):
         entries=[dict(name=name,md5=hashlib.md5(body).hexdigest())]
         self.build("pubchem",sdf,dict(entries=entries,snapshot_id=sdf._identity(entries),
                                      listing_id=sdf._identity({name:len(body)})))
+        return body
+
+    def test_pubchem_projections_and_seek(self):
+        body=self.seed_pubchem()
         self.assertEqual(self.query("pubchem","4539")[0]["formula"],"C2H4")
         key=self.app.store.current(self.key,"pubchem")["id"]
         rec=self.reader.sdf(self.key,dict(term="4539",generation=key))
@@ -277,7 +287,7 @@ class Adapters(unittest.TestCase):
         self.assertEqual(self.query("pubchem","62")[0]["name"],"new")
         print("SHARD_METRICS",json.dumps(dict(initial=2,changed=1,requests=3,physical_files=3,versions=2)))
 
-    def test_bioassay(self):
+    def seed_bioassay(self):
         def table(header,values):
             return gz("\t".join(header)+"\n"+"\t".join(values.get(x,"sample") for x in header)+"\n")
         values={"CID":"4539","AID":"8","BioAssay Types":"In vitro"}
@@ -288,6 +298,9 @@ class Adapters(unittest.TestCase):
             entries.append(dict(name=name,md5=hashlib.md5(data).hexdigest(),bytes=len(data)))
         self.build("bioassay",bio,dict(entries=entries,bytes=sum(r["bytes"] for r in entries),
                                       snapshot_id=sdf._identity(entries)))
+
+    def test_bioassay(self):
+        self.seed_bioassay()
         self.assertEqual(self.query("cid","4539")[0]["AID"],"8")
         self.assertEqual(self.query("aid","8")[0]["CID"],"4539")
         self.fresh_profile()
@@ -296,7 +309,7 @@ class Adapters(unittest.TestCase):
         self.assertEqual(self.query("cid","4539")[0]["AID"],"8")
         self.assertEqual(self.query("aid","8")[0]["CID"],"4539")
 
-    def test_pathways_and_goa(self):
+    def seed_pathways(self):
         ann="\t".join(["X","T","ABC","enables","GO:0000001","X:1","IEA","","F","Example","","protein",
                        "taxon:7955","20250101","X","",""])
         data={"directory":("ReactomePathways.txt",b"R-DRE-1\tOne\tDanio rerio\nR-DRE-2\tTwo\tDanio rerio\n"),
@@ -310,6 +323,9 @@ class Adapters(unittest.TestCase):
         plan=dict(release="97",inputs=inputs,snapshot_id=assets.signature(inputs),
                   estimated_bytes=sum(v["bytes"] for v in inputs.values()),files=len(inputs))
         self.build("pathways",pathways,plan)
+
+    def test_pathways_and_goa(self):
+        self.seed_pathways()
         self.assertEqual(self.query("reactome","One")[0]["pathway_id"],"R-DRE-1")
         self.assertEqual(self.query("hierarchy","R-DRE-1")[0]["child_id"],"R-DRE-2")
         self.assertEqual(self.query("goa","ABC")[0]["go_id"],"GO:0000001")
@@ -319,7 +335,7 @@ class Adapters(unittest.TestCase):
         self.assertEqual(self.query("reactome","One")[0]["pathway_id"],"R-DRE-1")
         self.assertEqual(self.query("goa","ABC")[0]["go_id"],"GO:0000001")
 
-    def test_public_names(self):
+    def seed_names(self,extra=0):
         # One synthetic row per bucket and a known key for a read-back query.
         by_bucket={}
         n=0
@@ -327,9 +343,13 @@ class Adapters(unittest.TestCase):
             value="fixture"+str(n)
             by_bucket[hashlib.md5(value.encode()).hexdigest()[:2]]=value
             n+=1
-        body=gz("4539\tNorfloxacin\n"+"".join("1\t"+v+"\n" for v in by_bucket.values()))
+        body=gz("4539\tNorfloxacin\n"+"".join("1\t"+v+"\n" for v in by_bucket.values())
+                +"".join(f"{i+10000}\tgenerated-{i:07d}\n" for i in range(extra)))
         self.web.data[sdf.SYNONYM_URL]=body
         self.build("names_online",syn,dict(bytes=len(body),md5=hashlib.md5(body).hexdigest()))
+
+    def test_public_names(self):
+        self.seed_names()
         self.assertEqual(self.query("names","Norfloxacin")[0]["cid"],4539)
         self.fresh_profile()
         self.assertEqual(self.query("names","Norfloxacin")[0]["cid"],4539)

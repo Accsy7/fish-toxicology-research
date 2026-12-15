@@ -302,6 +302,8 @@ def main():
     verify_rollback(key)
     digest=hashof(SETUP)
     print("APPROVED_TESTED_BYTES",SETUP.name,digest)
+    with open(os.environ["GITHUB_OUTPUT"],"a",encoding="ascii") as outputs:
+        print("setup="+digest,file=outputs)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf8") as report:
             print("### Windows 桌面候选版",VERSION,file=report)
