@@ -582,11 +582,64 @@ class Workspace(unittest.TestCase):
                 self.assertEqual(hashlib.sha256(z.read("library/"+item["path"])).hexdigest(),item["sha256"])
 
     def test_excel_unicode_long_rows_split_sheets(self):
+        from openpyxl import load_workbook
         path=self.folder/"long.xlsx"
         line=json.dumps(dict(text="长文字𠮷\n"*15000),ensure_ascii=False)
+        expected=[line,"{}",line,'{"zero":0}']
         with patch("exports_v2.MAX_EXCEL",2):
-            workbook(path,[([str(i)]*9,line) for i in range(2)])
-        self.assertEqual(list(read_excel(path)),[line,line])
+            workbook(path,[([str(i)]*9,entry) for i,entry in enumerate(expected)])
+        self.assertEqual(list(read_excel(path)),expected)
+        book=load_workbook(path)
+        try:
+            main=[s for s in book if not s.title.startswith("长记录 ")]
+            detail=[s for s in book if s.title.startswith("长记录 ")]
+            self.assertEqual(len(main),2)
+            self.assertGreater(len(detail),1)
+            self.assertEqual([s.max_row for s in main],[3,3])
+            rows=[row for sheet in main for row in sheet.iter_rows(min_row=2,values_only=True)]
+            self.assertEqual([r[0] for r in rows],["0","1","2","3"])
+            self.assertEqual([r[-3] for r in rows],["R1","R2","R3","R4"])
+            self.assertEqual({r[0] for sh in detail for r in sh.iter_rows(min_row=2,values_only=True)},{"R1","R3"})
+            self.assertEqual({s.freeze_panes for s in book},{"B2"})
+            self.assertTrue(main[0].column_dimensions["L"].hidden)
+            self.assertFalse(detail[0].column_dimensions["D"].hidden)
+            damaged=self.folder/"damaged.xlsx"
+            detail[0]["A2"]="other"
+            book.save(damaged)
+        finally:
+            book.close()
+        with self.assertRaises(Fault):
+            list(read_excel(damaged))
+
+    def test_excel_old_continuations_and_visible_long_values(self):
+        from openpyxl import Workbook, load_workbook
+        path=self.folder/"previous.xlsx"
+        book=Workbook()
+        book.active.append(["id","part","record_json"])
+        book.active.append(["zero","1",'{"zero":'])
+        book.active.append([None,"2","0}"])
+        book.active.append(["next","1","{}"])
+        book.save(path)
+        book.close()
+        self.assertEqual(list(read_excel(path)),['{"zero":0}',"{}"])
+        t={"id":"synthetic","title":"观测","columns":["record_id","明细编号","text","value"]}
+        rows=[dict(record_id="same",text="🧪"*20001,value=0),dict(record_id="same",text="short",value="0")]
+        original=[json.dumps(r,ensure_ascii=False) for r in rows]
+        fresh=self.folder/"source.xlsx"
+        workbook(fresh,[(["a","same"]+[""]*7,value,t,r) for value,r in zip(original,rows)],[t])
+        self.assertEqual(list(read_excel(fresh)),original)
+        book=load_workbook(fresh)
+        try:
+            sheet=book.worksheets[0]
+            header,first,last=sheet.values
+            self.assertEqual(header.count("明细编号"),1)
+            self.assertIn("source_明细编号",header)
+            self.assertTrue(first[2].endswith("[见长记录]"))
+            self.assertEqual((first[3],last[3]),(0,"0"))
+            self.assertEqual((first[-3],last[-3]),("R1","R2"))
+            self.assertEqual(sheet.auto_filter.ref,"A1:J3")
+        finally:
+            book.close()
 
     def test_wrong_snapshot(self):
         with self.assertRaises(Fault):

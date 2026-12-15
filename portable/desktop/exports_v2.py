@@ -1,5 +1,6 @@
 """Persistent, bounded-memory export tasks. Publication follows independent readback."""
 import csv
+import gzip
 from contextlib import closing
 import hashlib
 import io
@@ -26,6 +27,11 @@ FIELDS=("collection","record_id","name","value","unit","species","support_type",
 MIMES={"sql":"application/sql","csv":"text/csv; charset=utf-8","xlsx":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
        "json":"application/json","zip":"application/zip","sqlite3":"application/vnd.sqlite3"}
 MAX_EXCEL=1048575
+# 15,000 Unicode scalars still fit in one cell even if all need surrogate pairs.
+CELL_CHARS=15000
+LONG_KEY=":details"
+LONG_PREFIX="长记录 "
+LONG_HEADER=("明细编号","原始编号","分段序号","原始记录 JSON")
 
 
 def clean(x):
@@ -255,7 +261,7 @@ def iter_records(ctx,snap,tables,stats):
 def source_columns(t):
     # Keep the original names wherever possible. Added provenance columns have
     # reserved names and the lossless JSON value remains independently readable.
-    reserved={"_collection","_revision","_example","part","record_json"}
+    reserved={"_collection","_revision","_example","明细编号","part","record_json"}
     out=[]
     for key in t["columns"]:
         name=key
@@ -282,9 +288,12 @@ def workbook(path,records,tables=()):
     package="http://schemas.openxmlformats.org/package/2006/relationships"
     content="application/vnd.openxmlformats-officedocument.spreadsheetml."
     layouts={t["id"]:source_columns(t) for t in tables}
-    headers={k:tuple(name for name,_ in cols)+("_collection","_revision","_example","part","record_json")
+    headers={k:tuple(name for name,_ in cols)+("_collection","_revision","_example","明细编号","part","record_json")
              for k,cols in layouts.items()}
-    headers[""]=FIELDS
+    headers[""]=FIELDS[:-2]+("明细编号",)+FIELDS[-2:]
+    headers[LONG_KEY]=LONG_HEADER
+    if any(len(h)>16384 for h in headers.values()):
+        raise Fault("export","字段数量超过 Excel 每张表的列数限制，请选择 CSV 或 SQL。")
     column_names=[]
     for col in range(1,max(map(len,headers.values()))+1):
         v=col
@@ -300,8 +309,8 @@ def workbook(path,records,tables=()):
         if value is None:
             return f'<c r="{addr}"/>'
         text=str(value)
-        if len(text)>15000:
-            text=text[:14990]+"… [JSON]"
+        if len(text)>CELL_CHARS:
+            text=text[:CELL_CHARS-16]+"… [见长记录]"
         text=escape(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]"," ",text)).replace("\r","&#13;")
         style=' s="1"' if idx==1 else ""
         return f'<c r="{addr}"{style} t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>'
@@ -309,8 +318,10 @@ def workbook(path,records,tables=()):
         height=' ht="25" customHeight="1"' if idx==1 else ""
         values="".join(cell(col,idx,x) for col,x in enumerate(row))
         return f'<row r="{idx}"{height}>{values}</row>'.encode()
-    def chunks():
-        for pre,line,*extra in records:
+    def chunks(long_records):
+        # Record keys are independent of identifiers (often absent or repeated).
+        # The normal case neither duplicates JSON nor allocates a scratch file.
+        for index,(pre,line,*extra) in enumerate(records,1):
             if extra:
                 t,row=extra
                 key=t["id"]
@@ -318,14 +329,30 @@ def workbook(path,records,tables=()):
             else:
                 key=""
                 values=pre
-            for start in range(0,len(line),15000):
-                # Do not duplicate readable values in continuation rows.
-                fields=values if not start else [None]*len(values)
-                yield key,[*fields,str(start//15000+1),line[start:start+15000]]
-    with zipfile.ZipFile(path,"x",zipfile.ZIP_DEFLATED,compresslevel=3,allowZip64=True) as z:
+            label=f"R{index}"
+            if len(line)<=CELL_CHARS:
+                yield key,[*values,label,1,line]
+                continue
+            count=(len(line)+CELL_CHARS-1)//CELL_CHARS
+            for i in range(count):
+                segment=line[i*CELL_CHARS:(i+1)*CELL_CHARS]
+                long_records.write((pack([label,pre[1],i+1,segment])+"\n").encode("utf8"))
+            yield key,[*values,label,count,hashlib.sha256(line.encode()).hexdigest()]
+
+    def details(storage):
+        storage.seek(0)
+        with gzip.GzipFile(fileobj=storage,mode="rb") as src:
+            for line in src:
+                yield LONG_KEY,json.loads(line)
+
+    # OpenXML order requires the primary sheets to close before opening the
+    # detail sheet. Only oversized values are spooled, compressed, in this job.
+    with tempfile.SpooledTemporaryFile(max_size=MIB,dir=Path(path).parent) as storage, \
+            zipfile.ZipFile(path,"x",zipfile.ZIP_DEFLATED,compresslevel=3,allowZip64=True) as z, \
+            gzip.GzipFile(fileobj=storage,mode="wb",compresslevel=1,mtime=0) as long_records:
         def write(name,doc):
             z.writestr(name,'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'+doc)
-        parts=iter(chunks())
+        parts=iter(chunks(long_records))
         first=next(parts,None)
         titles={t["id"]:t["title"] for t in tables}
         pages=[]
@@ -334,12 +361,14 @@ def workbook(path,records,tables=()):
             idx=len(pages)+1
             name=re.sub(r"[\[\]:*?/\\\x00-\x1f]"," ",titles.get(key,"Records")).strip(" '") or "Records"
             name=(str(idx)+" "+name).encode("utf-16-le")[:62].decode("utf-16-le","ignore").rstrip(" '")
+            if key==LONG_KEY:
+                name=LONG_PREFIX+str(idx-detail_start)
             pages.append(name)
             head=headers[key]
             last=column_names[len(head)-1]
             with z.open(f"xl/worksheets/sheet{idx}.xml","w",force_zip64=True) as target:
-                cols="".join(f'<col min="{i}" max="{i}" width="{max(15,min(38,len(k)+5))}" customWidth="1"'+
-                             (' hidden="1"' if key and k in ("_revision","_collection","part","record_json") else "")+
+                cols="".join(f'<col min="{i}" max="{i}" width="{65 if k==LONG_HEADER[-1] else max(15,min(38,len(k)+5))}" customWidth="1"'+
+                             (' hidden="1"' if key!=LONG_KEY and k in ("_revision","_collection","part","record_json") else "")+
                              '/>' for i,k in enumerate(head,1))
                 target.write((f'<worksheet xmlns="{ns}"><sheetViews><sheetView workbookViewId="0" showGridLines="1">'
                     '<pane xSplit="1" ySplit="1" topLeftCell="B2" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>'
@@ -362,6 +391,12 @@ def workbook(path,records,tables=()):
                 page("")
         if first:
             raise Fault("export","工作表顺序与读取顺序不一致。")
+        long_records.close()
+        detail_start=len(pages)
+        parts=iter(details(storage))
+        first=next(parts,None)
+        while first:
+            page(LONG_KEY)
         ids=range(1,len(pages)+1)
         write("xl/styles.xml",f'<styleSheet xmlns="{ns}">'
               '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>'
@@ -386,25 +421,61 @@ def workbook(path,records,tables=()):
 
 
 def read_excel(path):
+    """Stream long records by key and part. Also read earlier inline continuation rows."""
     from openpyxl import load_workbook
     book=load_workbook(path,read_only=True)
+    def detail_rows():
+        for sheet in book:
+            if sheet.title.startswith(LONG_PREFIX):
+                rows=sheet.iter_rows(values_only=True)
+                if tuple(next(rows,()))!=LONG_HEADER:
+                    raise Fault("export","长记录表头不完整。")
+                yield from rows
+    detail=detail_rows()
     parts=[]
     try:
         for sheet in book:
+            if sheet.title.startswith(LONG_PREFIX):
+                continue
             rows=sheet.iter_rows(values_only=True)
-            header=tuple(next(rows))
+            header=tuple(next(rows,()))
             if header[-2:]!=("part","record_json"):
-                raise Fault("export")
+                raise Fault("export","缺少原始记录列。")
+            current=header[-3:]==("明细编号","part","record_json")
             for row in rows:
-                if row[-2]=="1" and parts:
-                    yield "".join(parts)
-                    parts.clear()
-                if int(row[-2])!=len(parts)+1:
-                    raise Fault("export")
-                parts.append(row[-1])
+                if len(row)!=len(header):
+                    raise Fault("export","记录字段数不一致。")
+                if current:
+                    label,count,value=row[-3:]
+                    if not label or type(count) is not int or count<1 or not isinstance(value,str):
+                        raise Fault("export","记录编号或分段数有误。")
+                    if count==1:
+                        yield value
+                        continue
+                    chunks=[]
+                    for index in range(1,count+1):
+                        part=next(detail,None)
+                        if (not part or len(part)!=4 or part[0]!=label or part[2]!=index
+                                or not isinstance(part[3],str) or len(part[3])>CELL_CHARS):
+                            raise Fault("export","长记录编号或分段顺序不一致。")
+                        chunks.append(part[3])
+                    raw="".join(chunks)
+                    if hashlib.sha256(raw.encode()).hexdigest()!=value:
+                        raise Fault("export","长记录原文与摘要不一致。")
+                    yield raw
+                else:
+                    if str(row[-2])=="1" and parts:
+                        yield "".join(parts)
+                        parts.clear()
+                    if int(row[-2])!=len(parts)+1:
+                        raise Fault("export")
+                    parts.append(row[-1])
         if parts:
             yield "".join(parts)
+        if next(detail,None) is not None:
+            raise Fault("export","存在无法对应的长记录。")
     finally:
+        detail.close()
         book.close()
 
 
