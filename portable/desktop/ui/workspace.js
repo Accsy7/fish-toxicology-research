@@ -376,7 +376,11 @@ function resetBudget(){
   const budget=$("#collect-budget",modal);
   if(!budget)return;
   budget.replaceChildren();
-  $('[data-act="ws-run-all"]',modal).disabled=true;
+  const start=$('[data-act="ws-run-all"]',modal);
+  start.disabled=true;
+  start.textContent="检查并获取";
+  delete start.dataset.quotes;
+  delete start.dataset.budget;
   $('[data-act="ws-estimate-all"]',modal).disabled=!checked("collect").length;
 }
 function collectionDialog(){
@@ -526,23 +530,25 @@ async function workspaceAction(a,id,b){
       const start=$('[data-act="ws-run-all"]',modal);
       controls.forEach(el=>el.disabled=true);
       start.disabled=true;
-      let amount=0,reserve=0,failed=0,rounded=false,last=null,raw=0;
-      const results=[];
+      let amount=0,reserve=0,failed=0,rounded=false,last=null,transfer=0,reuse=0;
+      const results=[],quotes={};
+      delete start.dataset.quotes;
       try{
         for(const kind of chosen){
           if(!modal.open||!target.isConnected||lib!==state.library)return;
           target.innerHTML=results.join("")+staging("正在读取 "+jobs[kind]+"…");
           try{
             const data=await api("estimate",{kind});
-            if(![data.free,data.budget,data.bytes,data.reserve].every(n=>Number.isSafeInteger(n)&&n>=0)||data.reserve>data.budget)
-              throw new Error("无效空间读数");
+            if(last&&data.volume!==last.volume)throw new Error("空间所在卷已改变");
+            quotes[kind]=sourceQuote(data);
             amount+=data.budget-data.reserve;
             reserve=Math.max(reserve,data.reserve);
-            raw+=data.bytes;last=data;rounded||=!!data.indexes_extra;
-            results.push(`<div><span>${esc(jobs[kind])}</span><b>${bytes(data.budget-data.reserve)}${data.indexes_extra?" + 索引":""}</b></div>`)
+            transfer+=data.transfer_bytes;reuse+=data.reusable_bytes;
+            last=data;rounded||=!!data.indexes_extra;
+            results.push(`<div><span>${esc(jobs[kind])}</span><b>${data.reuse_generation?"本版复用 "+bytes(data.reusable_bytes):bytes(data.budget-data.reserve)+(data.indexes_extra?" + 索引":"")}</b></div>`)
           }catch(e){
             failed++;
-            results.push(`<div><span>${esc(jobs[kind])}</span><span>${esc(e.title||"无法估算")}</span></div>`)
+            results.push(`<div><span>${esc(jobs[kind])}</span><span>${esc(e.title||e.message||"无法估算")}</span></div>`)
           }
         }
         if(!modal.open||!target.isConnected||lib!==state.library)return;
@@ -551,21 +557,25 @@ async function workspaceAction(a,id,b){
           $("#collect-free",modal).textContent=bytes(last.free);
           $("#collect-time",modal).textContent=last.checked?stamp(last.checked)+" 核对":"";
         }
-        target.innerHTML=results.join("")+(last?`<p>${failed?"可估算部分":"新装预算"} <strong>${bytes(total)}</strong>，含一次 ${bytes(reserve)} 运行余量${rounded?"，结构索引另计":""}。</p>
-          <p class="muted">原件约 ${bytes(raw)}。实际下载量取决于可复用文件，预算按新库保守估计。</p>
-          ${total>last.free?`<p class="notice amber">按新装计算还差 ${bytes(total-last.free)}。减少勾选项，或先检查已有资料。</p>`:""}`:"")+
+        target.innerHTML=results.join("")+(last?`<p>${failed?"已估算部分":"预计需预留"} <strong>${bytes(total)}</strong>${reserve?"，含一次 "+bytes(reserve)+" 运行余量":""}${rounded?"，结构索引另计":""}。</p>
+          <p class="muted">预计下载 ${bytes(transfer)}　·　同版复用 ${bytes(reuse)}。${transfer?"断点与零散分片在开始后核对，实际传输可能更少。":"本次仅核对已登记文件。"}</p>
+          ${total>last.free?`<p class="notice amber">还差 ${bytes(total-last.free)}。减少勾选项，或先检查已有资料。</p>`:""}`:"")+
           (failed?`<p class="notice amber">${failed} 项未取得估算。请重试或取消这些来源。</p>`:"");
+        start.textContent=!transfer&&!failed?"核对并复用":"检查并获取";
+        if(!failed)start.dataset.quotes=JSON.stringify(quotes);
         start.disabled=!!failed||!last||total>last.free;
         start.dataset.chosen=chosen.join(",");
         start.dataset.budget=String(total);
       }finally{controls.forEach(el=>el.disabled=false)}
       return
     }
-    if(b.dataset.chosen!==chosen.join(",")||!(Number(b.dataset.budget)>0))
+    const {budget,quotes}=b.dataset;
+    if(!quotes||b.dataset.chosen!==chosen.join(",")||!(Number(budget)>=0))
       throw new Error("选择已变化，请重新估算。");
-    await checkDownloadSpace(Number(b.dataset.budget),lib);
-    if(!target.isConnected||!modal.open||lib!==state.library)return;
-    await api("queue-sources",{library:lib,kinds:chosen,request_id:crypto.randomUUID()});
+    await checkDownloadSpace(Number(budget),lib);
+    if(!target.isConnected||!modal.open||lib!==state.library||b.disabled||b.dataset.quotes!==quotes||
+        b.dataset.budget!==budget||checked("collect").join(",")!==chosen.join(","))return;
+    await api("queue-sources",{library:lib,kinds:chosen,quotes:JSON.parse(quotes),request_id:crypto.randomUUID()});
     if(state.library===lib){offset=0;go("tasks")}
     return
   }

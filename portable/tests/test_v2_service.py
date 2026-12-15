@@ -109,6 +109,44 @@ class Desktop(unittest.TestCase):
         self.assertNotIn("private",str(self.service.summary()))
         self.assertIn("hash_mismatch",str(self.service.summary()))
 
+    def test_probe_reuse_and_changed_source_never_starts_an_unconfirmed_transfer(self):
+        import current_synonyms as synonyms
+        import hashlib
+        root=Path(self.service.store.get("library",self.key)["location"])
+        content=gzip.compress(b"105\tSynthetic Alias\n")
+        version=hashlib.md5(content).hexdigest()
+        contact=dict(md5=version,bytes=len(content),files=1)
+        original=root/"current-pubchem-synonyms"/version/synonyms.net.SYNONYM_NAME
+        original.parent.mkdir(parents=True)
+        original.write_bytes(content)
+        name="names_online"
+        with patch.object(synonyms,"inspect",return_value=contact),patch.object(lib.Transfer,"fetch") as fetch:
+            estimate=self.service.estimate(self.key,name)
+            self.assertEqual(estimate["transfer_bytes"],len(content))
+            self.assertIsNone(estimate["reuse_generation"])
+            args=dict(source_version=estimate["source_version"])
+            self.wait(self.service.enqueue(self.key,name,args,uid()))
+            first=self.service.store.current(self.key,"names")
+            local=self.service.estimate(self.key,name)
+            self.assertEqual(local["budget"],0)
+            self.assertEqual(local["reuse_generation"],first["id"])
+            self.assertEqual(local["reusable_bytes"],len(content))
+            self.assertEqual(local["transfer_bytes"],0)
+            quote=dict(args,reuse_generation=first["id"])
+            done=self.wait(self.service.enqueue(self.key,name,quote,uid()))
+            self.assertTrue(json.loads(done["receipt"])["reused"])
+            with self.assertRaises(Fault):
+                self.service.queue_sources(self.key,[name],uid(),dict(pubchem=quote))
+            with self.assertRaises(Fault):
+                self.service.enqueue(self.key,name,dict(args,unexpected=True),uid())
+            with patch.object(synonyms,"inspect",return_value=dict(contact,md5="f"*32)):
+                failed=self.wait(self.service.enqueue(self.key,name,args,uid()),"failed")
+                self.assertEqual(json.loads(failed["error"])["code"],"source_changed")
+            self.assertEqual(self.service.store.current(self.key,"names")["id"],first["id"])
+            self.service.store.clear_cache()
+            self.assertIsNone(self.service.estimate(self.key,name)["reuse_generation"])
+            fetch.assert_not_called()
+
     def test_interrupted_plan_retries_same_generation(self):
         with patch.object(lib.assets,"names") as build:
             observed=[]

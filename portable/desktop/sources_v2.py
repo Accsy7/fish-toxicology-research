@@ -8,12 +8,70 @@ import tempfile
 
 from assets_v2 import copy_verified, generation, member, relative, signature, verify
 from diagnostics import Fault
-from store_v2 import atomic, pack, read_object, safe
+from store_v2 import atomic, identity, pack, read_object, safe
 from transport import allowed, digests, GIB, check_room
 
 
-def estimate(kind,cancel):
-    """Optional fresh-install estimate. No transfer, snapshot, or task is created."""
+def source_version(kind,info):
+    """Use exactly the publication identity that the installer will freeze."""
+    if kind=="names_online":
+        return signature([kind,info["md5"],info["bytes"]])
+    if kind=="ecotox":
+        return hashlib.sha256(json.dumps(info,sort_keys=True).encode()).hexdigest()
+    return info["listing_id" if kind=="pubchem" else "snapshot_id"]
+
+
+def reusable_version(kind,info,root,current,store,cancel):
+    """Only reserve a verification-only task if the installed generation still matches.
+
+    No network files or new hash-cache records are created during an estimate.
+    Missing cache entries deliberately fall back to the fresh-install budget.
+    """
+    if not current:
+        return None
+    rec=current["receipt"]
+    if (signature([current["component"],rec])!=current["revision"] or
+            rec.get("count",0)<rec.get("required",1)):
+        return None
+    try:
+        entries=rec["files"]
+        if kind=="names_online":
+            import current_synonyms as synonyms
+            suffix="/"+info["md5"]+"/"+synonyms.net.SYNONYM_NAME
+            if not any(name.endswith(suffix) and member(root,name).stat().st_size==info["bytes"]
+                       for name in entries):
+                return None
+        elif kind=="pubchem":
+            path=rec["folder"]+"/snapshot.json"
+            if path not in entries or len(rec["bands"])!=info["files"]:
+                return None
+        else:
+            folder=(Path(rec["proof"]).parents[1] if kind=="bioassay" else
+                    Path(rec["database"]).parent if kind=="ecotox" else Path(rec["folder"]))
+            if folder.name!=source_version(kind,info) or folder.parent.name!=FOLDERS[kind]:
+                return None
+        with store.connection() as con:
+            for name,sha in entries.items():
+                cancel()
+                path=member(root,name)
+                row=con.execute("SELECT sha FROM verified WHERE path=? AND identity=?",(str(path),identity(path))).fetchone()
+                if not row or row[0]!=sha:
+                    return None
+        if kind=="pubchem":
+            snapshot=read_object(member(root,rec["folder"]+"/snapshot.json"),64*1024**2)
+            if snapshot.get("listing_id")!=info["listing_id"]:
+                return None
+    except Fault as exc:
+        if exc.code in ("cancelled","interrupted","version_conflict"):
+            raise
+        return None
+    except (KeyError,IndexError,TypeError,ValueError,OSError):
+        return None
+    return current["id"]
+
+
+def estimate(kind,cancel,*,root=None,current=None,store=None):
+    """Read only publication metadata and already verified local identities."""
     import current_pathways as paths
     import current_synonyms as synonyms
     import public_ecotox as eco
@@ -30,8 +88,10 @@ def estimate(kind,cancel):
     # and building/retaining projections and locators needs additional space.
     work={"names_online":size*7,"bioassay":size*6,"ecotox":size*10,
           "pathways":GIB,"pubchem":size}[kind]
-    return dict(bytes=size,files=int(info.get("files",1)),budget=work+15*GIB,reserve=15*GIB,
-                indexes_extra=kind=="pubchem",rounded=kind=="pubchem")
+    reuse=reusable_version(kind,info,root,current,store,cancel)
+    return dict(bytes=size,files=int(info.get("files",1)),budget=0 if reuse else work+15*GIB,reserve=0 if reuse else 15*GIB,
+                reusable_bytes=size if reuse else 0,transfer_bytes=0 if reuse else size,source_version=source_version(kind,info),
+                reuse_generation=reuse,indexes_extra=kind=="pubchem" and not reuse,rounded=kind=="pubchem")
 
 
 def archive(ctx):

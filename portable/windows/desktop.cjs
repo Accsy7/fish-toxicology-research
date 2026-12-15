@@ -111,15 +111,22 @@ async function main(){
     const statusX=await page.locator(".data-support-list .status").evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().right));
     assert.equal(new Set(statusX).size,1);
     // Stub this single API only. A browser regression check never contacts a publisher.
-    let estimateCalls=0,probes=0;
+    let estimateCalls=0,probes=0,estimateMode="fresh";
     await page.route(base+"/api/estimate",async route=>{
       estimateCalls++;
       if(estimateCalls===1)assert.equal(route.request().postDataJSON().kind,"pubchem");
       probes++;assert.equal(probes,1);
       await new Promise(resolve=>setTimeout(resolve,30));
       probes--;
-      await route.fulfill({json:{files:100,bytes:100*2**30,budget:115*2**30,
-                               reserve:15*2**30,free:30*2**30,rounded:true,indexes_extra:true}});
+      const kind=route.request().postDataJSON().kind,version="a".repeat(64);
+      if(estimateMode==="partial"&&kind==="ecotox")
+        return route.fulfill({status:409,json:{error:{title:"来源拒绝访问",code:"network_access"}}});
+      const reuse=estimateMode==="reuse";
+      await route.fulfill({json:{files:100,bytes:100*2**30,budget:reuse?0:115*2**30,
+            source_version:version,reuse_generation:reuse?"b".repeat(64):null,
+            transfer_bytes:reuse?0:100*2**30,reusable_bytes:reuse?100*2**30:0,volume:"hosted",
+            reserve:reuse?0:15*2**30,free:(estimateMode==="partial"?900:estimateCalls===2?90:30)*2**30,
+            rounded:kind==="pubchem",indexes_extra:kind==="pubchem"&&!reuse}});
     });
     await click("source","pubchem");
     await visible("联网估算空间");
@@ -151,7 +158,23 @@ async function main(){
     assert.equal(await page.locator("#collect-budget").innerText(),"");
     assert(await page.locator('[data-act="ws-run-all"]').isDisabled());
     await click("close");
-    console.log("PASS: entry paths, explicit large transfers, single volume estimate and shared reserve");
+    estimateMode="partial";
+    await click("ws-collect");await click("ws-estimate-all");
+    await page.locator("#collect-budget").filter({hasText:"1 项未取得估算"}).waitFor();
+    assert((await page.locator("#collect-budget").innerText()).includes("来源拒绝访问"));
+    assert(await page.locator('[data-act="ws-run-all"]').isDisabled());
+    await screenshot("estimate-partial");
+    await page.locator('[name=collect][value=ecotox]').uncheck();
+    await click("ws-estimate-all");
+    await page.locator('[data-act="ws-run-all"]:enabled').waitFor();
+    assert.equal(await page.locator("#collect-free").innerText(),"900.0 GiB");
+    await click("close");
+    estimateMode="reuse";await click("source","pubchem");await click("estimate","pubchem");
+    await visible("核对并复用");
+    assert((await page.locator("#estimate").innerText()).includes("不下载"));
+    assert(await page.locator('[data-act="confirm-task"]').isEnabled());
+    await click("close");estimateMode="fresh";
+    console.log("PASS: entry paths, explicit transfers, changed disk readings, shared reserve, partial probes, local reuse");
     await click("audit");
     await visible("已检查 · 有待处理项");
     await screenshot("tasks");
@@ -345,13 +368,18 @@ async function main(){
     await search.locator('input[aria-label="Select 示例物质 A"]').check();
     await search.locator('input[aria-label="Select 示例物质 B"]').check();
     // Exercise a real partial comparison. Only the second synthetic profile fails, once.
-    let profileRequests=0;
+    let profileRequests=0,releaseFirst;
+    const firstProfile=new Promise(resolve=>{releaseFirst=resolve});
     await page.route(base+"/api/profile",async route=>{
-      if(++profileRequests===1)return route.continue();
+      if(++profileRequests===1){await firstProfile;return route.continue()}
       await route.fulfill({status:503,json:{error:{code:"busy",title:"此项读取暂不可用",action:"请稍后重试。"}}});
     },{times:2});
     await researchButton("Compare · 比较所选物质").click();
     const dialog=search.getByRole("dialog");
+    await dialog.locator(".compare-placeholder").waitFor();
+    const initialComparison=await dialog.boundingBox();
+    await screenshot("catalog-comparison-loading",false);
+    releaseFirst();
     await dialog.getByText(/仅含已读部分/).waitFor();
     const partialCount=await dialog.locator("tbody tr").count();
     assert(partialCount>0&&partialCount<14);
@@ -365,6 +393,7 @@ async function main(){
     await researchButton("重试未读资料").click();
     await dialog.getByText(/条符合当前条件的结果/).waitFor();
     assert.equal(await dialog.locator("tbody tr").count(),14);
+    assert.deepEqual(await dialog.boundingBox(),initialComparison);
     await screenshot("catalog-comparison",false);
     async function readComparison(button){
       const [download]=await Promise.all([page.waitForEvent("download"),researchButton(button).click()]);
@@ -390,6 +419,7 @@ async function main(){
     assert.equal(await dialog.locator("tbody tr").count(),2);
     const summary=await readComparison("导出概览");
     assert(summary.includes("D01")&&summary.includes("D02")&&!summary.includes("EX-001")&&summary.includes("comparison_summary"));
+    assert.deepEqual(await dialog.boundingBox(),initialComparison);
     await screenshot("catalog-summary",false);
     await researchButton("已保存预测").click();
     assert.equal(await dialog.locator("tbody tr").count(),1);
@@ -1186,7 +1216,7 @@ async function main(){
     console.log("PASS: original header and download layout, aligned components, stale and cross-library exports cleared, space estimate and navigation");
     assert.deepEqual(errors,[]);
     // Only the first deliberate attempt to attach a non-library should fail.
-    assert.deepEqual(failures,[["/api/connect",409],["/api/profile",503]]);
+    assert.deepEqual(failures,[["/api/connect",409],["/api/estimate",409],["/api/profile",503]]);
     console.log("PASS: installed Chrome UI on loopback, mobile and desktop layouts, query, exports, diagnostics");
   }catch(e){
     await screenshot("failure");

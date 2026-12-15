@@ -117,9 +117,10 @@ internal static class DialogChecks {
         window=WaitFor("windows confirmation",w=>Details(w).Contains("下载断点") && Button(w,"",6)!=Zero);
         Capture(window,"desktop-confirm");
         Click(Button(window,"",6));
-        window=WaitFor("windows result",w=>Details(w).Contains("原位置") && Button(w,"",1)!=Zero,100);
+        window=WaitFor("windows result",w=>Details(w).Contains("程序已移除") && Details(w).Contains("原位置"),50);
         Capture(window,"desktop-complete");
-        Click(Button(window,"",1));
+        // Inno can give a single OK button the cancel ID so Escape also works.
+        Click(Visible(window).Single(b=>Class(b)=="Button" && IsWindowEnabled(b)));
     }
     static void Install() {
         pid=0;

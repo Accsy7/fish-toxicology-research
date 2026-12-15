@@ -326,3 +326,38 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
  .reader-root .workspace .sn-live-network .sn-workbench-heading{gap:4px;padding-right:0}
  .reader-root .workspace .sn-live-network .sn-query-context{max-width:100%}
 }
+/* Keep the dialog and actions steady while loading, switching tabs or paging. */
+.reader-root .workspace.workspace-search-frame .sn-compare-dialog{
+  height:min(700px,calc(100dvh - var(--bar-height,90px) - 42px));min-height:0;overflow:hidden
+}
+.reader-root .workspace.workspace-search-frame .sn-compare-dialog .ws-compare{
+  display:flex;flex-direction:column;box-sizing:border-box;height:100%;min-height:0;overflow:auto
+}
+.reader-root .workspace .ws-compare>:is(.ws-section-title,.ws-subtabs,.ws-actions){flex:none;flex-wrap:wrap}
+.reader-root .workspace .ws-compare .ws-section-title .ws-actions{flex-wrap:wrap}
+.reader-root .workspace.workspace-search-frame .ws-compare .live-table-scroll{
+  flex:1 1 auto;overflow:auto;min-height:120px;max-height:none;overscroll-behavior:contain;scrollbar-gutter:stable
+}
+.reader-root .workspace .ws-compare .reader-results table{table-layout:fixed;min-width:1060px;width:100%}
+.reader-root .workspace .ws-compare .reader-results th:nth-child(1){width:11%}
+.reader-root .workspace .ws-compare .reader-results th:nth-child(2){width:16%}
+.reader-root .workspace .ws-compare .reader-results th:nth-child(3){width:22%}
+.reader-root .workspace .ws-compare .reader-results th:nth-child(4){width:11%}
+.reader-root .workspace .ws-compare .reader-results th:nth-child(5){width:12%}
+.reader-root .workspace .ws-compare .reader-results th:nth-child(6){width:7%}
+.reader-root .workspace .ws-compare .reader-results th:nth-child(7){width:12%}
+.reader-root .workspace .ws-compare td{overflow-wrap:anywhere;white-space:normal}
+.reader-root .workspace .ws-compare .live-table-scroll th{position:sticky;top:0;z-index:1;background:#fff}
+.reader-root .workspace .ws-compare .compare-placeholder td{height:62px;vertical-align:middle}
+.reader-root .workspace .ws-compare .compare-placeholder span{display:block;height:8px;background:#ecf2f5;border-radius:4px}
+.reader-root .workspace .ws-compare .compare-placeholder td:first-child span{height:10px;background:#dfe9ee}
+.reader-root .workspace .comparison-issues{display:flex;gap:8px 16px;align-items:baseline;justify-content:space-between;flex-wrap:wrap;margin:0 0 12px;font-size:13px;color:#855326}
+.reader-root .workspace .comparison-issues>div{overflow:auto;max-height:72px;overflow-wrap:anywhere}
+.reader-root .workspace .comparison-issues p{margin:3px 0;line-height:1.45}
+@media(max-width:620px){
+  .reader-root .workspace.workspace-search-frame .ws-compare .ws-section-title{gap:6px;margin-bottom:8px}
+  .reader-root .workspace.workspace-search-frame .ws-compare .ws-subtabs{gap:3px 12px}
+  .reader-root .workspace.workspace-search-frame .ws-compare .ws-subtabs select{margin:3px 0 0}
+  .reader-root .workspace.workspace-search-frame .ws-compare .ws-actions button{min-width:0;white-space:nowrap;min-height:33px;font-size:13px}
+  .reader-root .workspace.workspace-search-frame .ws-compare .ws-subtabs button{padding:4px 0}
+}

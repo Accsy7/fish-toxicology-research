@@ -578,6 +578,13 @@ async function task(kind,args={}){
   await api("task",{kind,args,request_id:crypto.randomUUID()});
   modal.close();offset=0;go("tasks");
 }
+function sourceQuote(p){
+  if(![p.free,p.bytes,p.budget,p.reserve,p.reusable_bytes,p.transfer_bytes].every(n=>Number.isSafeInteger(n)&&n>=0)||
+     p.bytes<=0||p.reusable_bytes+p.transfer_bytes!==p.bytes||p.reserve>p.budget||!/^[0-9a-f]{64}$/.test(p.source_version)||
+     (p.reuse_generation?(!/^[0-9a-f]{64}$/.test(p.reuse_generation)||p.transfer_bytes!==0||p.budget!==0):p.budget<=0))
+    throw new Error("来源或空间读数不完整，请重新估算。");
+  return {source_version:p.source_version,...(p.reuse_generation?{reuse_generation:p.reuse_generation}:{})}
+}
 async function checkDownloadSpace(budget,lib){
   const data=await api("state",{offset:0});
   if(data.library!==lib||!data.online||!data.space)throw new Error("请重新选择资料库。");
@@ -645,15 +652,24 @@ async function action(b){
     const confirm=$('[data-act="confirm-task"]',modal);
     confirm.disabled=true;
     delete confirm.dataset.budget;
+    delete confirm.dataset.quote;
+    confirm.textContent="开始获取";
     target.textContent="正在读取来源清单…";
     try{
       const p=await api("estimate",{kind:id});
       if(!target.isConnected||!modal.open||key!==state.library)return;
+      const quote=sourceQuote(p);
       $("#space-free",modal).textContent=bytes(p.free);
       const need=p.budget-p.free;
-      if(need<=0&&Number.isSafeInteger(p.budget)&&p.budget>0){
+      if(need<=0){
         confirm.dataset.budget=String(p.budget);
+        confirm.dataset.quote=JSON.stringify(quote);
         confirm.disabled=false;
+      }
+      if(p.reuse_generation){
+        target.innerHTML=`<p>当前登记与来源版本一致，预计复用 ${bytes(p.reusable_bytes)} 原件。本次只核对本地文件，不下载。</p>`;
+        confirm.textContent="核对并复用";
+        return
       }
       target.innerHTML=`<p>公开原件共 ${nfmt(p.files)} 份，${p.rounded?"约 ":""}${bytes(p.bytes)}。</p>
         <p>按新库估算，${p.indexes_extra?"仅原件与运行余量约需":"含建库和运行余量约需"} ${bytes(p.budget)}。
@@ -667,9 +683,11 @@ async function action(b){
   }
   if(a==="confirm-task"){
     if(!["base","documents"].includes(id)){
-      if(!(Number(b.dataset.budget)>0))throw new Error("请先估算空间。");
-      await checkDownloadSpace(Number(b.dataset.budget),state.library);
-      if(!b.isConnected||!modal.open)return;
+      const {budget,quote}=b.dataset;
+      if(!quote||!(Number(budget)>=0))throw new Error("请先估算空间。");
+      await checkDownloadSpace(Number(budget),state.library);
+      if(!b.isConnected||!modal.open||b.disabled||b.dataset.quote!==quote||b.dataset.budget!==budget)return;
+      await task(id,JSON.parse(quote));return
     }
     await task(id);return
   }

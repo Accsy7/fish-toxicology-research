@@ -102,10 +102,14 @@ function Evidence({row,network,open,ctx,table}){
   </div>
  </article>
 }
-function Records({items,onOpen,comparison=false}){
- return <div className="live-table-scroll reader-results"><table className="live-sortable-table">
+function Records({items,onOpen,comparison=false,loading=false}){
+ return <div className="live-table-scroll reader-results" tabIndex={0} role="region" aria-label={comparison?"已读记录与条件":"记录与条件"} aria-busy={loading}>
+  <table className="live-sortable-table">
   <thead><tr>{["Substance","Species","Exposure","Endpoint","Result","Time","Support · 资料类型","Review · 复核"].map(x=><th key={x}>{x}</th>)}</tr></thead>
-  <tbody>{items.map((r,i)=>{
+  {loading?<tbody aria-hidden="true" className="compare-placeholder">
+   {Array.from({length:8},(_,row)=><tr key={row}>{Array.from({length:8},(_,col)=>
+    <td key={col}><span style={{width:58+((row+2*col)%4)*9+"%"}}/></td>)}</tr>)}
+  </tbody>:<tbody>{items.map((r,i)=>{
     const c=exposure(r),name=first(r.substance,r.chemical_name,r.chemical_id,r.record_id);
     return <tr key={i}>
      <td>{comparison?name:<button className="ws-name" onClick={()=>onOpen(r)}>{name}</button>}<small>{r.record_id}</small></td>
@@ -114,7 +118,7 @@ function Records({items,onOpen,comparison=false}){
      <td>{r.property_name||r.endpoint||"—"}</td><td>{measurement(r)}</td><td>{rawValue(c.duration)}</td>
      <td>{support(r)}<small>{r.source_id}</small></td><td>{review(r)}</td>
     </tr>
-  })}</tbody>
+  })}</tbody>}
  </table></div>
 }
 export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,facets}){
@@ -308,28 +312,31 @@ export function Comparison({ctx,picked,facets,close}){
  return <dialog ref={dialog} className="sn-compare-dialog" aria-label="Compare substances · 比较所选物质" onCancel={e=>{e.preventDefault();close()}}>
   <section className="ws-compare">
    <div className="ws-section-title"><div><h2>已选物质比较</h2>
-    <p role="status">{picked.length} 种物质 · {all.length} 条{complete?"符合当前条件的":"已读取的"}结果{busy?" · 读取中…":!complete?" · 仅含已读部分":""}</p></div>
+    <p role="status">{busy?"正在读取 · "+pages.size+" / "+picked.length+" 种物质":picked.length+" 种物质"}
+      {(!busy||pages.size>0)&&<> · {all.length} 条{complete?"符合当前条件的":"已读取的"}结果</>}{!busy&&!complete?" · 仅含已读部分":""}</p></div>
     <div className="ws-actions">
       <button className="ws-link" onClick={()=>{close();ctx.advanced(picked)}}>分栏比较</button>
       <button className="ws-button" disabled={!rows.length||!pages.size} onClick={download}>{coverage?"导出概览":(complete?"导出 ":"导出已读 ")+rows.length+" 条记录"}</button>
       <button className="ws-button" onClick={close}>收起比较</button>
     </div>
    </div>
-   {[...errors.entries()].map(([key,value])=><p key={key} role="alert">{picked.find(p=>p.id===key)?.name} · {value}</p>)}
-   {unlinked>0&&<p role="status">{unlinked} 种物质缺少可关联的记录来源。详见资料概览。</p>}
-   {!busy&&more&&<button className="ws-link" onClick={()=>retry(x=>x+1)}>{errors.size?"重试未读资料":"继续读取结果"}</button>}
+   {(errors.size>0||unlinked>0||!busy&&more)&&<div className="comparison-issues">
+     <div>{[...errors.entries()].map(([key,value])=><p key={key} role="alert">{picked.find(p=>p.id===key)?.name} · {value}</p>)}
+      {unlinked>0&&<p role="status">{unlinked} 种物质缺少关联来源，详见资料概览。</p>}</div>
+     {!busy&&more&&<button className="ws-link" onClick={()=>retry(x=>x+1)}>{errors.size?"重试未读资料":"继续读取结果"}</button>}
+   </div>
    <div className="ws-subtabs">{[["conditions","记录与条件"],["coverage","资料概览"],["predictions","已保存预测"]].map(([v,t])=>
      <button key={v} aria-pressed={tab===v} onClick={()=>{tabTo(v);paginate(0)}}>{t}</button>)}
      {tab==="conditions"&&<select aria-label="比较资料类型" value={group} onChange={e=>{selectGroup(e.target.value);paginate(0)}}>
        {groups.map(([id,title])=><option key={id} value={id}>{title} · {id==="all"?all.length:all.filter(r=>evidenceGroup(r)===id).length}</option>)}
      </select>}
     </div>
-    {coverage?<div className="live-table-scroll"><table className="live-sortable-table"><thead><tr>
+    {coverage?<div className="live-table-scroll" tabIndex={0} role="region" aria-label="资料概览"><table className="live-sortable-table"><thead><tr>
       {["物质","来源编号","类别","分子式","已读记录","读取状态","标识关联"].map(k=><th key={k}>{k}</th>)}
      </tr></thead><tbody>{shown.map((item,i)=><tr key={i}><td>{item.name}</td><td>{item.key}</td><td>{item.families||"—"}</td>
        <td>{item.formula||"—"}</td><td>{item.records??"—"}</td><td>{item.reading}</td><td>{item.link}</td></tr>)}</tbody></table></div>:
-     !rows.length?<p className="reader-note">{busy?"正在读取资料…":type==="predictions"?"已读记录中没有标记为模型预测的资料。":"已读记录中没有符合当前类型的资料。"}</p>:
-     <Records items={shown} comparison/>}
+     !rows.length&&!busy?<p className="reader-note">{type==="predictions"?"已读记录中没有标记为模型预测的资料。":"已读记录中没有符合当前类型的资料。"}</p>:
+     <Records key={type+":"+rowOffset} items={shown} comparison loading={busy&&!rows.length}/>}
    {rows.length>50&&<div className="ws-actions">
      <button className="ws-link" onClick={()=>paginate(rowOffset-50)} disabled={!rowOffset}>上一页</button>
      <span>{rowOffset+1}–{rowOffset+shown.length} / {rows.length}</span>

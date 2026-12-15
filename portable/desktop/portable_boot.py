@@ -197,7 +197,7 @@ def api(s,action,data,cancel=lambda:None):
         store.set_registration(key,data["generation"],data["registration"])
         return {}
     if action=="queue-sources":
-        return dict(jobs=app.queue_sources(key,data.get("kinds"),data.get("request_id")))
+        return dict(jobs=app.queue_sources(key,data.get("kinds"),data.get("request_id"),data.get("quotes")))
     if action=="cancel-batch":
         return dict(stopped=app.cancel_batch(key,data.get("batch")))
     if action=="cancel":

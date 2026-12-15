@@ -75,6 +75,12 @@ def library_stamp(root,*,create=False):
     return meta["id"]
 
 
+def validate_quote(args):
+    if (not isinstance(args,dict) or set(args) not in ({"source_version"},{"source_version","reuse_generation"})
+            or not all(isinstance(v,str) and re.fullmatch("[a-f0-9]{64}",v) for v in args.values())):
+        raise Fault("invalid_request","请重新核对来源和空间。")
+
+
 def scoped(service,record):
     root=safe(record["location"])
     if not root.is_dir() or not recognized(root):
@@ -141,7 +147,10 @@ class Context:
 
     def plan(self,inspect):
         self.report("核对本地归档版本" if self.kind=="ecotox_local" else "核对官方发布版本")
-        return self.store.plan(self.job,self.row["parent_id"],inspect)
+        plan=self.store.plan(self.job,self.row["parent_id"],inspect)
+        if self.args.get("source_version") and self.args["source_version"]!=sources.source_version(self.kind,plan):
+            raise Fault("source_changed","来源已更新，本次未开始传输，请重新估算。")
+        return plan
 
     def verify_previous(self):
         row=self.store.get("generation",self.args["generation"])
@@ -308,6 +317,13 @@ class Context:
             return self.verify_previous()
         if self.kind=="audit":
             return self.audit()
+        if self.kind in PUBLIC and self.args.get("reuse_generation"):
+            component="names" if self.kind=="names_online" else self.kind
+            row=self.store.current(self.key,component)
+            if not row or row["id"]!=self.args["reuse_generation"]:
+                raise Fault("version_conflict","待复用的版本已切换，请重新估算。")
+            n=assets.recheck(self,component,row["revision"],row["receipt"],force=False)
+            return dict(message=f"已核对并复用本版 {n:,} 个文件，无需重新下载。",reused=True),[]
         if self.kind in PUBLIC and self.args.get("only_missing"):
             component="names" if self.kind=="names_online" else self.kind
             row=self.store.current(self.key,component)
@@ -498,7 +514,9 @@ class LibraryService:
                     raise Fault("interrupted")
                 if key!=self.store.selected():
                     raise Fault("version_conflict")
-            result=sources.estimate(kind,cancel)
+            component="names" if kind=="names_online" else kind
+            result=sources.estimate(kind,cancel,root=scoped(self,item),
+                                    current=self.store.current(key,component),store=self.store)
             cancel()
             volume=scoped(self,item)
             result["free"]=shutil.disk_usage(volume).free
@@ -525,7 +543,9 @@ class LibraryService:
                 "personal_embed":{"generation","port","model","local_consent"},
                 "ecotox_local":{"path","sha256"},"names_local":{"path"},"verify":{"generation","expected"},"rollback":{"generation","expected"},
                 "archive":{"urls","sha256"}}
-        if not isinstance(args,dict) or set(args)!=fields.get(kind,set()):
+        if kind in PUBLIC and args:
+            validate_quote(args)
+        elif not isinstance(args,dict) or set(args)!=fields.get(kind,set()):
             raise Fault("invalid_request")
         if kind=="personal_import":
             from documents_v2 import FORMATS
@@ -550,7 +570,7 @@ class LibraryService:
         self.wake.set()
         return job
 
-    def queue_sources(self,key,kinds,request):
+    def queue_sources(self,key,kinds,request,quotes=None):
         if self.failure:
             raise Fault("damaged_state")
         if (not key or key!=self.store.selected() or not isinstance(kinds,list) or not kinds
@@ -562,6 +582,11 @@ class LibraryService:
         scoped(self,record)
         if record["mode"]=="example":
             raise Fault("invalid_request","示例库不能接入下载资料。")
+        if quotes is not None:
+            if not isinstance(quotes,dict) or set(quotes)!=set(kinds):
+                raise Fault("invalid_request")
+            for quote in quotes.values():
+                validate_quote(quote)
         queue=["audit"]+[k for k in ("names_online","ecotox","pathways","bioassay","pubchem") if k in kinds]
         with self.store.connection(write=True) as db:
             if not db.execute("SELECT 1 FROM settings WHERE key='selected' AND value=?",(key,)).fetchone():
@@ -580,7 +605,7 @@ class LibraryService:
                               AND status IN ('queued','running','cancelling')""",(key,kind)).fetchone():
                     raise Fault("busy","已有同类任务正在处理，请在任务记录中查看。")
                 component="names" if kind=="names_online" else kind
-                data=dict(batch=request,only_missing=component not in active)
+                data=dict(batch=request,only_missing=component not in active,**(quotes or {}).get(kind,{}))
                 result.append(self.store.enqueue(key,kind,data,request+"-"+kind,transaction=db))
         self.wake.set()
         return result
