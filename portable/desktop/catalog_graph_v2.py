@@ -598,6 +598,45 @@ class CatalogGraph:
             notice="当前已接入的索引没有更多直接关系。"
         return self.response(hasMore=more,nextOffset=offset+limit,scopeNotice=notice)
 
+    def record(self,kind,key):
+        """Fetch the original row only on request, never embed every source column in the overview."""
+        t=None
+        params={}
+        offset=0
+        indexed=self.indexed and kind in INDEX_KINDS
+        def eq(k,v):
+            return dict(field=k,op="eq",value=str(v))
+        if indexed:
+            t=self.index
+            params=dict(filters=[eq("kind",INDEX_KINDS.index(kind)),eq("entity_key",key)])
+        elif kind=="activity" and self.activities:
+            aid,_,row=key.rpartition(":")
+            if not aid or not row.isdecimal() or len(row)>10:
+                raise Fault("invalid_request")
+            t=self.activities
+            offset=int(row)
+            params=dict(filters=[eq(self.activity_aid,aid)])
+        elif kind=="chemical" and "identity" in self.direct:
+            t,col=self.direct["identity"]
+            params=dict(filters=[eq(col,key)])
+        elif kind in self.direct and not (kind=="source" and key.startswith("file:")):
+            t,col=self.direct[kind]
+            params=dict(filters=[eq(col,key)])
+        record=None
+        if t and len(key)<=1024:
+            with self.snap.stream(t,params,1 if kind=="activity" else 2,offset) as rows:
+                matches=list(rows)
+            if len(matches)==1:
+                record=matches[0]
+        self.snap.ensure()
+        if not record:
+            return dict(fields=None,scope="node")
+        value=dict(fields=record,scope="index" if indexed else "table",table=t["name"],
+                   source=PurePosixPath(t["paths"][0]).name,component=t["component"])
+        if len(pack(value).encode())>8*1024**2:
+            raise Fault("invalid_request","这条来源记录较大，请在来源与筛选中按编号导出。")
+        return value
+
     def response(self,**metadata):
         self.snap.ensure()
         value=dict(nodes=list(self.nodes.values()),edges=list(self.edges.values()),**metadata)
@@ -616,9 +655,11 @@ def catalog_graph(snap,args):
         kind=request_text(args.get("kind"),32)
         if kind in MODULES:
             return graph.search(kind,request_text(args.get("q",""),512),offset,40)
-    if action=="expand":
+    if action in ("expand","record"):
         kind,_,key=request_text(args.get("id"),4096).partition(":")
         if kind in MODULES and key:
+            if action=="record":
+                return graph.record(kind,key)
             return graph.expand(kind,key,offset,100)
     raise Fault("invalid_request")
 
