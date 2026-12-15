@@ -134,6 +134,9 @@ class Documents(unittest.TestCase):
         trusted=hashlib.sha256(archive.read_bytes()).hexdigest()
         self.assertEqual(trusted,receipt["sha256"])
         self.assertNotIn(str(backup),json.dumps(self.app.summary(),ensure_ascii=False))
+        # Exit the sending application before physically detaching its files.
+        self.app.close()
+        self.assertFalse(self.app.worker.is_alive())
         initial.root.rename(self.folder/"unplugged-source")
         note.rename(self.folder/"unplugged-note")
         target=self.folder/"new-target"

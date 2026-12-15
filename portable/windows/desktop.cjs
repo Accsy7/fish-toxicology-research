@@ -13,8 +13,10 @@ async function main(){
   page.setDefaultTimeout(18000);
   page.on("pageerror",e=>{errors.push(e.message);console.error(e.message)});
   page.on("console",message=>{
-    if(message.type()==="error"&&!message.text().startsWith("Failed to load resource:"))
-      console.error("UI_EXCEPTION",message.text().slice(0,700));
+    if(message.type()==="error"&&!message.text().startsWith("Failed to load resource:")){
+      errors.push(message.text().slice(0,700));
+      console.error("UI_EXCEPTION",errors.at(-1));
+    }
   });
   const failures=[];
   page.on("response",async r=>{
@@ -53,6 +55,9 @@ async function main(){
     }finally{
       await debug.send("Emulation.clearDeviceMetricsOverride");
       await debug.detach();
+      // Playwright caches the original width during a CDP override. Make it
+      // send fresh metrics even when the next requested size is unchanged.
+      await page.setViewportSize({...original,width:original.width-1});
       await page.setViewportSize(original);
       await page.waitForFunction(width=>innerWidth===width,original.width);
     }
@@ -335,6 +340,9 @@ async function main(){
     assert.equal(await page.locator(".data-primary-format .location").count(),0);
     await screenshot("sample");
     await screenshot("downloads-ready",false);
+    const downloads=await page.locator('button[data-act="ws-download"][aria-label^="Download"]').evaluateAll(nodes=>nodes.map(n=>n.ariaLabel));
+    assert.equal(downloads.length,6);
+    assert.equal(new Set(downloads).size,downloads.length);
     for(const fmt of ["xlsx","sql","zip","sqlite3","dictionary","schema","manifest"]){
       await click("ws-download",fmt);
       if(fmt==="sqlite3")await click("ws-sqlite","0");

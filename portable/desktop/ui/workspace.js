@@ -81,8 +81,9 @@ async function hydrateWorkspace(){
     if(view==="browse")return await showBrowse(panel);
   }catch(err){if(panel.isConnected)panel.innerHTML=detail(err)+btn("goto","重新读取","secondary",view)}
 }
-function exportName(fmt,scope){
-  return (scope==="quick"?"快速查询本页":scopeNames[scope])+" · ."+fmt;
+function exportNote(fmt,scope){
+  if(scope==="quick")return "本页 "+nfmt(queryResult.rows.length)+" 条 · ."+fmt;
+  return fmt==="xlsx"?"按资料表分工作表 · .xlsx":"记录与来源 · .sql"
 }
 const formatNames={xlsx:"Excel 工作簿",sql:"SQL 脚本",csv:"CSV 明细",schema:"数据库结构",dictionary:"数据字典",sqlite3:"SQLite 原库",manifest:"文件清单",zip:"资料库 ZIP",documents:"个人文档备份"};
 const scopeNames={all:"全库资料",page:"筛选当前页",selection:"指定资料表",filtered:"全部筛选结果",files:"所选文件"};

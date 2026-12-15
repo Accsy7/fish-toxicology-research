@@ -40,6 +40,37 @@ class Desktop(unittest.TestCase):
             time.sleep(.05)
         self.fail(str(self.service.failure or row))
 
+    def test_ui_does_not_publish_completion_while_the_library_is_locked(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        reached,release,reading=Event(),Event(),Event()
+        original=lib.Context.save_hint
+        def hold(ctx,component):
+            reached.set()
+            release.wait(10)
+            return original(ctx,component)
+        def observe():
+            reading.set()
+            return self.service.state()["jobs"]["items"][0]
+        names=self.root/"source.gz"
+        names.write_bytes(gzip.compress(b"12345\tFixture\n"))
+        with patch.object(lib.Context,"save_hint",hold), ThreadPoolExecutor(1) as pool:
+            key=self.service.enqueue(self.key,"names_local",dict(path=str(names)),uid())
+            try:
+                self.assertTrue(reached.wait(20))
+                pending=pool.submit(observe)
+                self.assertTrue(reading.wait(5))
+                if self.service.control.acquire(blocking=False):
+                    self.service.control.release()
+                    self.fail("Task completion was exposed before the library was released")
+                self.assertFalse(pending.done())
+            finally:
+                release.set()
+            result=pending.result(timeout=10)
+            self.assertEqual((result["id"],result["status"]),(key,"complete"))
+            with lib.lease(self.parent/lib.LEAF/".fish-intake.lock"):
+                self.assertFalse(self.service.failure)
+
     def test_reject_wrong_disk_and_nested_locations(self):
         with self.assertRaises(Fault):
             self.service.connect("new",str(self.parent))

@@ -34,7 +34,7 @@ const icons={
   grid:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18m-12 0v10"/>',
 };
 const icon=k=>`<svg class="i" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[k]??""}</svg>`;
-const btn=(act,label,cls="",data="",symbol="")=>`<button type="button" class="${cls}" data-act="${act}" data-id="${esc(data)}">${symbol?icon(symbol):""}${esc(label)}</button>`;
+const btn=(act,label,cls="",data="",symbol="",accessible="")=>`<button type="button" class="${cls}" data-act="${act}" data-id="${esc(data)}"${accessible?` aria-label="${esc(accessible)}"`:""}>${symbol?icon(symbol):""}${esc(label)}</button>`;
 const topViews={queries:["Search","查询与导出"],network:["Network","关系图"],library:["Data & versions","数据与版本"]};
 const searchViews={research:["Catalog","资料目录"],queries:["Quick search","快速查询"],browse:["Sources","来源与筛选"],papers:["Personal documents","个人文档"]};
 const dataViews={library:["Downloads","整库下载"],coverage:["Coverage","收录范围"],
@@ -179,7 +179,7 @@ function formatPanel(fmt){
   if(work.result)scopes.push(["filtered","Filtered records　筛选结果"],["page","Current page　筛选当前页"]);
   if(q)scopes.push(["quick","Quick search　快速查询本页"]);
   const scope=scopes.some(x=>x[0]===work.scopes[fmt])?work.scopes[fmt]:"all";
-  const name=exportName(fmt,scope);
+  const name=exportNote(fmt,scope);
   return `<section class="data-alternate-format">
     <div class="data-format-heading">${icon(excel?"read":"code")}
       <div><h3 lang="en">${excel?"Excel workbook":"SQL export"}</h3>
@@ -187,7 +187,7 @@ function formatPanel(fmt){
     </div>
     <div class="data-alternate-action"><span data-name="${fmt}">${name}</span>
       ${q&&scope!=="quick"?btn("export","快速查询本页","link small-action",fmt):""}
-      ${ready?btn("ws-download","Download","link",fmt,"download"):`<button type="button" class="link" disabled title="接入资料后可下载">${icon("download")}Download</button>`}
+      ${ready?btn("ws-download","Download","link",fmt,"download","Download · "+formatNames[fmt]):`<button type="button" class="link" disabled title="接入资料后可下载">${icon("download")}Download</button>`}
     </div></section>`;
 }
 const releaseFiles={dictionary:["data-dictionary.csv","字段说明"],schema:["schema.sql","空库结构模板"],
@@ -208,7 +208,7 @@ function supporting(){
       return `<li>
       <span class="format">${type}</span><div class="copy"><h3>${title}</h3><p>${desc}</p></div>
       <span class="file-hint">${reference?"原版 .21":available?fmt==="csv"?(work.result?"已筛选":queryResult?.rows.length?"快速查询本页":"选择范围"):"当前版本":"—"}</span>
-      ${available?btn("ws-download","Download","link",fmt,"download"):reference?btn("ws-references","Download","link",fmt,"download"):'<button class="link" type="button" title="接入资料后可下载" disabled>'+icon("download")+'Download</button>'}
+      ${available?btn("ws-download","Download","link",fmt,"download","Download · "+formatNames[fmt]):reference?btn("ws-references","Download","link",fmt,"download","Download · .21 "+desc):'<button class="link" type="button" title="接入资料后可下载" disabled>'+icon("download")+'Download</button>'}
     </li>`}).join("")}</ul>${any?btn("ws-references","查看 .21 基础发行参考文件","link","release","read"):""}</section>`
 }
 function library(){
@@ -554,14 +554,14 @@ function choose(){
 }
 function help(){
   show("使用说明",`<div class="guide">
-    <h3>已有资料怎么接入？</h3><p>退出旧软件，保留旧目录、清单、原件和下载分片。在 Data &amp; versions → Downloads 选择「接入已有资料库」。如果只剩部分文件，先在已有文件夹里新建资料库，再导入 .21 清单。</p>
-    <h3>只剩换机包或下载文件</h3><p>从「旧版资料」选择原始 .21 ZIP，程序只导入 6 份清单。获准取得的同版发行清单和归档可直接用「基础分发库」核对，无需 .21 换机包，已展开的文件用「接入旧版资料」。先检查已有资料，再选「检查并补齐」获取所需公开来源。已删除且没有原件或可用来源的文件无法凭清单恢复。</p>
-    <h3>查找与比较</h3><p>Search 左侧可选择六类目录。按名称、类别或物种筛选。档案中的 Read evidence 可以查阅实验和出处，通路详情中可查看成员与来源编号。跨页勾选物质后点 Compare，分栏比较默认每组 4 种。比较 CSV 只包含已读取的结果。若要按字段和范围查询或跨表检索，请选择「来源与筛选」。</p>
-    <h3>Network 关系图</h3><p>全库图按类别选取部分记录。右侧搜索对象，展开关系后点记录编号可核对来源。可拖动、滚轮缩放、Shift 框选和固定位置，在「画布设置」中导出布局。</p>
+    <h3>已有资料怎么接入？</h3><p>退出旧软件，保留旧目录、清单、原件和下载分片。在 Data &amp; versions → Downloads 选择「接入已有资料库」。有完整备份和 SHA-256，可直接点「恢复整库 ZIP」。仅剩零散文件时，先新建资料库。</p>
+    <h3>只剩换机包或下载文件</h3><p>原始发行清单和归档可从「接入基础分发库」直接核对。旧库散件可先从 .21 原包导入清单，再点「接入旧版资料」。只有清单无法恢复已删除的原件。</p>
+    <h3>查找与比较</h3><p>Search 按目录检索，「···」可看字段、选列或改查同义词。档案中点 Read evidence 查阅条件和出处。跨页勾选物质后点 Compare。只看实验时选「实验结果」，再核对复核状态。导出跟随当前标签和类型，未读完时会注明。</p>
+    <h3>Network 关系图</h3><p>「图上」是当前切片，「目录」是可查范围。图上为零时仍可查非空目录。展开对象后点编号核对来源。「画布设置」可保存布局。</p>
     <p>从「资料范围」可打开完整观测关系图，需要对应的完整索引。按表查看关系可以筛选、勾选对象和导出关系。也可在档案或实验记录内点 Network 查看对应范围。距离和连线不能用来判断效应或因果关系。</p>
-    <h3>导出与换机</h3><p>Search 的 Export 可导出本页、全部匹配和整库。也可在 Downloads 选择 Excel 或 SQL 的全库、指定表、筛选结果或当前页。SQLite only 保存单个原库。换机用「备份当前库」，在 Tasks 打开导出目录并复制 SHA-256。到目标库选「恢复整库 ZIP」。归档含当前启用的原件和索引，可能含个人资料。</p>
+    <h3>导出与换机</h3><p>Search 的 Export 可导出本页、全部匹配和整库。也可在 Downloads 选择 Excel 或 SQL 的全库、指定表、筛选结果或当前页。SQLite only 保存单个原库。换机用「备份当前库」，建议另选磁盘并从 Tasks 单独保存 SHA-256。归档含启用的原件和索引，可能含个人资料。旧版、断点和管理记录另存。</p>
     <h3>个人文档</h3><p>在 Search → Personal documents 导入、检索和备份。扫描件不执行 OCR，阅读时请核对原件。关键词检索无需模型。本机语义检索需你先配置并同意发送文字给本机服务。</p>
-    <h3>重试与核对</h3><p>在 Tasks 继续中断任务。来源换版时重新获取，在「来源与批次」核验和切换。重启后分别核对查询、文件、文献和导出。示例库只供体验。</p>
+    <h3>重试与核对</h3><p>「检查并补齐」可先离线检查。勾选来源后联网估算，再决定是否下载。中断时在 Tasks 查看处理方法。重启后分别核对查询、文件、文献和导出。</p>
     <h3>退出和卸载</h3><p>关闭标签页后任务仍会运行。用「退出软件」或通知区域完全退出。开始菜单和安装目录均有卸载入口，资料和管理记录会保留。</p></div>`,
     btn("scope","支持范围","link")+btn("close","知道了","primary"),true)
 }

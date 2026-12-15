@@ -1,5 +1,5 @@
 """One durable queue for each desktop profile. No network on startup."""
-from contextlib import contextmanager
+from contextlib import contextmanager, ExitStack
 import json
 import os
 from pathlib import Path
@@ -422,14 +422,19 @@ class LibraryService:
 
     def _run(self,row,cancel):
         job=row["id"]
+        committed=False
         try:
             ctx=Context(self,row,cancel)
-            with lease(ctx.root/".fish-intake.lock"):
+            # The UI must not show completion until the library lease has
+            # closed, including any optional hint written after activation.
+            with ExitStack() as publishing, lease(ctx.root/".fish-intake.lock"):
                 scoped(self,ctx.library)
                 ctx.cancel()
                 receipt,changes=ctx.work()
+                publishing.enter_context(self.control)
                 ctx.cancel()
                 self.store.finish(job,"complete",receipt,changes=changes)
+                committed=True
                 # SQLite selected the generation atomically. An optional copy
                 # hint can never turn a successful commit into a second finish.
                 if self.store.get("job",job)["status"]=="complete":
@@ -440,6 +445,11 @@ class LibraryService:
                             self.store.event(job,"hint_skipped",dict(code=classify(exc).code))
         except Exception as ex:
             err=classify(ex)
+            if committed:
+                # A failed secondary write or lease close cannot roll back
+                # the already committed generation or finish the job twice.
+                self.failure=err.public(local=True)
+                return
             status=("blocked" if err.code in BLOCKED else err.code if err.code in (
                     "cancelled","interrupted") else "failed")
             self.store.finish(job,status,error=err)
@@ -641,9 +651,11 @@ class LibraryService:
         return status
 
     def state(self,offset=0,history=None):
-        key=self.store.selected()
+        with self.control:
+            key=self.store.selected()
+            jobs=self.store.jobs(key,offset)
         result=dict(version=VERSION,library=key,libraries=self.store.libraries(),
-                    jobs=self.store.jobs(key,offset),versions=self.store.versions(key) if key else [],
+                    jobs=jobs,versions=self.store.versions(key) if key else [],
                     home=str(self.home),installation=str(APP_ROOT),connections=self.connections(),cache=self.store.count_cache(),
                     unavailable=LIMITATIONS,health=self.failure,space=None,online=False,documents=[])
         if key:

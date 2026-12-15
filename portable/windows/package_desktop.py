@@ -130,10 +130,18 @@ def build_catalog(work,app):
                 (staging/"esbuild.exe").write_bytes(pkg.extractfile("package/esbuild.exe").read())
                 continue
             if name=="vis-network":
-                # Identical standalone release to the original local graph. No npm scripts.
+                # Same verified graph runtime as the original, without document-wide CSS.
                 js=pkg.extractfile("package/standalone/esm/vis-network.js").read()
                 if hashlib.sha256(js).hexdigest()!="7f85483daeb84751a59924965831966221205f7c948d9a245f8d3cc43d74716d":
                     raise ValueError("Unexpected graph runtime")
+                # Our graph lives inside a shadow root with its own external
+                # readers.css. Avoid seven unused global <style> elements
+                # rejected by the local page's strict style-src policy.
+                for suffix in (b"$6",b"$5",b"$4",b"$3",b"$2",b"$1",b""):
+                    inject=b"styleInject(css_248z"+suffix+b");"
+                    if js.count(inject)!=1:
+                        raise ValueError("Unexpected graph style bootstrap")
+                    js=js.replace(inject,b"")
                 (staging/"vis-network.js").write_bytes(js)
                 (app/"licenses/vis-network-10.1.2.txt").write_bytes(pkg.extractfile("package/LICENSE-MIT").read())
                 continue
