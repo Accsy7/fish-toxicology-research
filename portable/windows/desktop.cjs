@@ -12,6 +12,10 @@ async function main(){
   const page=await ctx.newPage(),errors=[];
   page.setDefaultTimeout(18000);
   page.on("pageerror",e=>{errors.push(e.message);console.error(e.message)});
+  page.on("console",message=>{
+    if(message.type()==="error"&&!message.text().startsWith("Failed to load resource:"))
+      console.error("UI_EXCEPTION",message.text().slice(0,700));
+  });
   const failures=[];
   page.on("response",async r=>{
     const endpoint=new URL(r.url()).pathname;

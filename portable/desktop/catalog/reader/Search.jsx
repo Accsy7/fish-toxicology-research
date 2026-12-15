@@ -1,4 +1,4 @@
-import React,{useLayoutEffect,useMemo,useRef,useState} from "react";
+import React,{useEffect,useLayoutEffect,useMemo,useRef,useState} from "react";
 import {SearchPicker} from "../SearchPicker.jsx";
 import {SearchHit} from "./SearchHit.jsx";
 import {ResultPager,SortableTable} from "./Table.jsx";
