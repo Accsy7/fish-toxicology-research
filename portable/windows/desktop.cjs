@@ -338,8 +338,8 @@ async function main(){
     await screenshot("restore");
     await click("ws-restore-start");
     await page.locator(".task").first().locator(".badge.green").waitFor();
-    await click("goto","settings");
-    await click("verify-library");await click("run-verification");
+    await page.locator('.task').first().locator('[data-act="verify-library"]').click();
+    await click("run-verification");
     await page.locator('.task [data-act="receipt"]').first().click();
     await visible("请完全退出程序，重新打开后再核验。");
     await screenshot("reception");
@@ -351,6 +351,8 @@ async function main(){
     assert(record.files>0&&record.bytes>0);
     assert(!/虚构同义词|资料库接收区|合成替代原件|[a-z]:\\/i.test(proof));
     await click("close");
+    await click("goto","library");await click("goto","settings");
+    await page.locator('[data-act="verify-library"]').waitFor();
     await click("goto","library");await click("look","names");
     await page.fill("#term","ExampleName");
     await page.locator("#search-form button").click();

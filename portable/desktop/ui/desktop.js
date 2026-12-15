@@ -339,7 +339,7 @@ function taskRow(j){
     ${ok&&r.file&&j.kind==="export_library"?`<p class="path">${r.backup_folder?esc(r.backup_folder)+"<br>":""}${bytes(r.bytes)}　·　SHA-256　${esc(r.sha256)}</p>`:""}
     ${checks?`<ul class="checks">${checks}</ul>`:""}
     <div class="task-footer"><small>${esc(j.id.slice(0,8))} ${j.parent_id?" · 接续任务":""}</small>
-    ${actions(ok&&r.file&&j.kind==="export_library"?btn("ws-digest","复制摘要","link",j.id,"copy"):"",ok&&r.file&&j.kind==="export_library"?r.backup_folder?btn("open-backup","打开备份目录","secondary",j.id,"library"):btn("open","打开导出目录","secondary","exports","library"):"",ok&&r.verification?btn("receipt","核验回执","secondary",j.id):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
+    ${actions(ok&&r.file&&j.kind==="export_library"?btn("ws-digest","复制摘要","link",j.id,"copy"):"",ok&&r.file&&j.kind==="export_library"?r.backup_folder?btn("open-backup","打开备份目录","secondary",j.id,"library"):btn("open","打开导出目录","secondary","exports","library"):"",!offset&&ok&&j.kind==="restore_library"&&state.jobs.items.find(t=>t.kind==="restore_library"&&t.status==="complete")?.id===j.id?btn("verify-library","核验当前库","secondary"):"",ok&&r.verification?btn("receipt","核验回执","secondary",j.id):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
         b&&j.batch&&j.status!=="cancelling"?btn("ws-end-group","停止整批","link",j.batch):"",
         issues&&!sample()&&j.kind!=="verify_library"?btn("goto","前往资料库","secondary","library"):"",
         retry?recoveryAction(j):"")}</div>
