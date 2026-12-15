@@ -1,4 +1,4 @@
-import {DataSet,Network} from '../../../vis-network.js';
+import {DataSet,Network} from '../../vis-network.js';
 const vis={DataSet,Network};
 
 // Deterministic, linear-space display layout. Grouping here never changes the data scope.
