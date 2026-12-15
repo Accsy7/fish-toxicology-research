@@ -1,7 +1,7 @@
 "use strict";
 // Only local, verified relationships are drawn. Space, degree and motion carry no scientific meaning.
-const graphColors={toxicity:"#137da3",properties:"#bd7030",environment:"#50925d",bioactivity:"#6157ac",
-  record:"#266689",chemical:"#0a8a90",species:"#9f588e",source:"#806036",endpoint:"#b85664",other:"#5a71a7"};
+const graphColors={toxicity:"#398ba0",properties:"#b89266",environment:"#58937e",bioactivity:"#9282ad",
+  record:"#628599",chemical:"#27868f",species:"#548f77",source:"#66879b",endpoint:"#b99162",other:"#8f82aa"};
 const graphTypes={record_key:"记录编号",identifier:"来源标识",category:"家族",dtxsid:"物质",chemical:"物质",cid:"物质",cas:"CAS",aid:"测定",sid:"物质",species:"物种",taxon:"物种",taxid:"物种",
   endpoint:"指标",target:"靶点",record:"记录",source:"来源",protein:"蛋白",gene:"基因",pathway:"通路",document:"文档",term:"GO",name:"名称"};
 const domains={toxicity:"毒性",properties:"理化性质",environment:"环境与体内过程",bioactivity:"生物作用"};
@@ -17,14 +17,75 @@ function networkView(){
   return targetView("network","从一条记录开始","接入资料后可查看来源和关联对象。也可以先体验示例库。")
 }
 const graphTool=(act,title,symbol)=>`<button type="button" title="${esc(title)}" aria-label="${esc(title)}" class="icon quiet" data-act="ws-graph-${act}">${icon(symbol)}</button>`;
-function graphToolbar(indexed){
+// The form is shared by both progressive canvases. Park it outside #graph-content
+// before an asynchronous redraw so an empty result still offers a way to search.
+function detachLayerTools(dst){
+  const form=$("#graph-form");
+  if(form&&dst.contains(form))dst.before(form)
+}
+function mountLayerTools(dst){
+  const box=$(".graph-box",dst),aside=$(".graph-inspector",box);
+  aside.id="layer-inspector";
+  const tools=document.createElement("div");
+  tools.className="layer-reader";
+  tools.append(...aside.childNodes);
+  const query=document.createElement("details");
+  query.className="layer-query";
+  query.innerHTML="<summary>范围与筛选</summary>";
+  const form=$("#graph-form"),q=work.graphQuery;
+  $(".layer-restrictions",form)?.remove();
+  if(!work.atlas&&(q.filters?.length||q.facets||q.focus)){
+    const info=document.createElement("div");
+    info.className="layer-restrictions";
+    info.innerHTML='<p></p>'+btn("ws-graph-clear","重置范围","link");
+    $("p",info).textContent=q.focus?"已按对象定位，查找会在所选资料表重新检索。":"已保留从检索页带入的筛选条件。";
+    form.append(info)
+  }
+  query.append(form);
+  const settings=$(".canvas-options",box);
+  tools.prepend(query,settings);
+  tools.append($(".graph-note",dst));
+  aside.innerHTML='<h2>网络工具</h2>';
+  aside.append(tools);
+  const toggle=document.createElement("button");
+  toggle.type="button";
+  toggle.className="layer-toggle quiet icon";
+  toggle.setAttribute("aria-controls",aside.id);
+  toggle.innerHTML=icon("down");
+  const set=open=>{
+    aside.hidden=!open;
+    box.classList.toggle("is-wide",!open);
+    toggle.setAttribute("aria-expanded",String(open));
+    toggle.title=open?"收起网络工具":"展开网络工具";
+    toggle.setAttribute("aria-label",toggle.title)
+  };
+  toggle.onclick=()=>set(aside.hidden);
+  box.append(toggle);
+  const narrow=matchMedia("(max-width:820px)");
+  let compact=narrow.matches;
+  set(!compact);
+  const media=new ResizeObserver(()=>{
+    if(!box.isConnected){media.disconnect();return}
+    if(compact!==narrow.matches){compact=narrow.matches;set(!compact)}
+  });
+  media.observe(box)
+}
+function graphPreview(value){
+  const fields=typeof value==="string"&&value.startsWith("{")?parseFields(value):value;
+  if(fields&&typeof fields==="object"&&!Array.isArray(fields)){
+    const summary=[fields.medium,fields.life_stage,fields.duration,fields.concentration].filter(v=>v!=null&&v!=="");
+    if(summary.length)return summary.join(" · ")
+  }
+  return valueText(value).slice(0,128)
+}
+function parseFields(value){try{return JSON.parse(value)}catch{return null}}
+function graphToolbar(){
   return `<form id="graph-form" class="query-tools"><div class="query-line graph-line">
     <label>资料范围<select id="graph-table">${groupedTables(work.graphQuery.table)}</select></label>
     <label>查找对象<input id="graph-term" type="search" value="${esc(work.graphQuery.term||"")}" placeholder="名称或标识" maxlength="512"></label>
     <label>每次展开<select id="graph-limit">${options([1,5,10,20,40].map(n=>[n,n+" 条"]),work.graphQuery.limit)}</select></label>
     <button class="primary" type="submit">${icon("queries")}查找</button>
     ${(work.scopeFromReader?work.readerScope:work.result)?btn("ws-browse-graph","当前筛选","secondary","","filter"):""}
-    ${indexed?btn("ws-graph-atlas","全量总览","secondary","","network"):""}
   </div></form>`
 }
 function fullObservationNetwork(panel){
@@ -153,15 +214,18 @@ async function showNetwork(panel){
   if(work.graphPane==="observations")return fullObservationNetwork(panel);
   const q=work.graphQuery??={table:firstTable(false),term:"",offset:0,limit:5,token:work.cat.token};
   const index=work.cat.tables.find(t=>t.indexed);
-  panel.innerHTML=`<div class="network-back">${btn("ws-graph-catalog","← 返回全库资料关系","link")}${btn("ws-graph-scoped","分组画布","link")}</div>
-    <div class="network-secondary">${graphToolbar(index?.complete)}<div id="graph-content" aria-live="polite"></div></div>`;
+  panel.innerHTML=`<div class="network-back">${btn("ws-graph-catalog","← 返回全库资料关系","link")}${index?.complete?btn("ws-graph-atlas","兼容观测图","link"):""}${btn("ws-graph-scoped","分组画布","link")}</div>
+    <div class="network-secondary">${graphToolbar()}<div id="graph-content" aria-live="polite"></div></div>`;
   if(work.atlas&&index)return showAtlas(index);
   if(work.graph)return mountGraph();
   return fetchGraph(q)
 }
 async function runGraphForm(){
   const table=$("#graph-table").value,term=$("#graph-term").value.trim();
-  const q={table,term,token:work.cat.token,offset:0,limit:Number($("#graph-limit").value)};
+  const previous=work.graphQuery;
+  const same=!work.atlas&&previous.table===table&&!previous.focus;
+  const constraints=same?{filters:previous.filters,facets:previous.facets,sort:previous.sort,desc:previous.desc}:{};
+  const q={table,term,token:work.cat.token,offset:0,limit:Number($("#graph-limit").value),...constraints};
   await fetchGraph(q,"replace")
 }
 async function fetchGraph(q,mode="fresh"){
@@ -170,6 +234,7 @@ async function fetchGraph(q,mode="fresh"){
   w.destroyAtlas?.();
   const ticket=dst.dataset.run=crypto.randomUUID();
   const old=w.graph,previous=w.graphQuery;
+  detachLayerTools(dst);
   dst.innerHTML=staging("正在读取记录与关系索引…");
   try{
     const data=await readData(w.graphRead,"network",q);
@@ -290,7 +355,7 @@ function graphShell(data){
     <div class="graph-head"><div><h2>资料关系网络 ${data.example?badge("示例","amber"):""}</h2>
       <small>${nfmt(data.nodes.length)} 个节点　·　${nfmt(data.edges.length)} 条联系　·　${esc(currentTable(work.graphQuery.table).title)}</small></div>
       ${actions(work.trail.length?btn("ws-graph-back","收起","link","","back"):"",
-        btn("ws-graph-motion","启用动效","link"),btn("ws-graph-labels","标签","link"),btn("ws-graph-png","导出 PNG","link","","download"),graphTool("fullscreen","全屏","expand"))}</div>
+        btn("ws-graph-motion","启用动效","link","","play"),btn("ws-graph-labels","标签","link","","type"),btn("ws-graph-png","导出 PNG","link","","download"),graphTool("fullscreen","全屏","expand"))}</div>
     <div class="graph-workspace">
       <div class="canvas-column"><div class="canvas-viewport">
         <canvas id="network-canvas" tabindex="0" aria-label="可拖动关系图，方向键切换节点，回车展开，正负键缩放"></canvas>
@@ -315,7 +380,7 @@ function showNode(p,g){
   $("#node-detail").innerHTML=`<h3><i class="swatch ${p.c}"></i>${esc(n.label)}</h3>
     <p>${esc(graphType(n))}　·　${esc(labels[t?.component]||n.field||"来源")} ${t?.title?"　·　"+esc(t.title):""}</p>
     ${data.support_type?`<p class="support-mark" title="${esc(data.support_type)}">${badge(supportNames[data.support_type]||data.support_type,data.support_type==="pending_verification"?"amber":"blue")}</p>`:""}
-    ${summary.length?`<dl>${summary.map(k=>`<dt>${esc(fieldName(k))}</dt><dd>${esc(k==="domain"&&domains[data[k]]||valueText(data[k]).slice(0,128))}</dd>`).join("")}</dl>`:""}
+    ${summary.length?`<dl>${summary.map(k=>`<dt>${esc(fieldName(k))}</dt><dd>${esc(k==="domain"&&domains[data[k]]||graphPreview(data[k]))}</dd>`).join("")}</dl>`:""}
     <div class="actions">${scope?btn("ws-graph-expand","展开关系","primary",n.id):""}${btn("ws-graph-details","资料详情","secondary",n.id)}
     ${scope?btn("ws-graph-focus","单独查看","link",n.id):""}${btn("ws-graph-fix",p.fixed?"解除固定":"固定位置","link",n.id)}</div>
     ${related.length?`<div class="related-title">已显示关联对象 <small>${related.length}</small></div>
@@ -329,7 +394,9 @@ function mountGraph(){
       (work.trail.length?btn("ws-graph-back","回到上一步","secondary"):"");
     return
   }
+  detachLayerTools(dst);
   dst.innerHTML=graphShell(data);
+  mountLayerTools(dst);
   const g=layoutGraph(data),canvas=$("#network-canvas"),viewport=canvas.parentElement;
   let width,height,camera={x:0,y:0,k:1},fitScale=1,drag=null,hover=null;
   let motion=false,showLabels=true,nodeSize=1,edgeWeight=1,spring=.5,animation=0;
@@ -346,16 +413,20 @@ function mountGraph(){
   function fit(){
     const xs=g.nodes.map(p=>p.x),ys=g.nodes.map(p=>p.y);
     const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y;
-    fitScale=Math.max(.02,Math.min(1.65,(width-Math.min(width*.33,134))/Math.max(1,w),(height-134)/Math.max(1,h)));
-    camera={x:x+w/2,y:y+h/2,k:fitScale};
+    const inset=Math.min(44,height*.11);
+    fitScale=Math.max(.02,Math.min(1.65,(width-Math.min(width*.33,134))/Math.max(1,w),
+      (height-Math.min(height*.42,106+inset))/Math.max(1,h)));
+    camera={x:x+w/2,y:y+h/2+inset*.65/fitScale,k:fitScale};
   }
   function draw(ctx=canvas.getContext("2d"),capture=false){
     if(!canvas.isConnected)return;
     const dpi=ctx.canvas.width/width;
     ctx.setTransform(dpi,0,0,dpi,0,0);
-    ctx.fillStyle="#fbfdfe";ctx.fillRect(0,0,width,height);
-    ctx.fillStyle="#dce8ef";
-    for(let x=14;x<width;x+=22)for(let y=14;y<height;y+=22)ctx.fillRect(x,y,1.05,1.05);
+    if(capture){
+      const bg=ctx.createLinearGradient(0,height,width,0);
+      bg.addColorStop(0,"#eff2f8");bg.addColorStop(.52,"#f6f9fb");bg.addColorStop(1,"#eaf5f8");
+      ctx.fillStyle=bg;ctx.fillRect(0,0,width,height)
+    }else ctx.clearRect(0,0,width,height);
     const scale=Math.min(1.45,Math.sqrt(camera.k)),active=hover||selected;
     const glyph=p=>Math.max(2,p.r*scale*nodeSize);
     const at=new Map(g.nodes.map(p=>[p,point(p)]));
@@ -483,6 +554,7 @@ function mountGraph(){
   });
   if(data.layout&&data.layout.table===work.graphQuery.table&&g.nodes.every(p=>data.layout.points[p.id]))restore(data.layout);
   select(selected);
+  $('[data-act="ws-graph-labels"]',dst).setAttribute("aria-pressed",String(showLabels));
   canvas.addEventListener("wheel",e=>{e.preventDefault();zoom(Math.exp(-Math.max(-100,Math.min(100,e.deltaY))*.0035),e.offsetX,e.offsetY)},{passive:false});
   canvas.addEventListener("pointerdown",e=>{
     if(e.button!==0)return;
@@ -566,7 +638,7 @@ function mountGraph(){
         snapshot(list);for(const p of list)p.fixed=to;
         select(selected);save();break
       }
-      case "motion":motion=!motion;b.textContent=motion?"停止动效":"启用动效";if(motion)tick();else save();break;
+      case "motion":motion=!motion;b.innerHTML=icon(motion?"pause":"play")+(motion?"暂停动效":"启用动效");b.setAttribute("aria-pressed",String(motion));if(motion)tick();else save();break;
       case "undo":undo();break;
       case "reset":delete data.layout;mountGraph();break;
       case "save":save();await api("layout",{args:{...viewKey,layout:data.layout}});message("已保存本库的节点布局，重新打开相同版本和节点后可恢复。");break;
@@ -644,6 +716,7 @@ async function graphAction(action,id,b){
     return graphHref({table:t.id,filters,limit:1})
   }
   const a=action.slice(6),d=work.graph,q=work.graphQuery;
+  if(a==="clear")return fetchGraph({table:q.table,offset:0,token:q.token,limit:q.limit,term:""},"replace");
   if(a==="advanced"){
     work.graphPane="table";work.atlas=false;work.graph=null;work.trail=[];
     const {single,...params}=work.scopedQuery;

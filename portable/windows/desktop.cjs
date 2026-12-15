@@ -565,6 +565,14 @@ async function main(){
     await page.locator("#network-canvas").waitFor();
     await page.locator('#node-detail [data-act="ws-graph-node"]').first().waitFor();
     assert(await page.locator("#node-picker option").count()>8);
+    await page.locator(".graph-inspector .layer-query summary").click();
+    await page.locator("#graph-form button[type=submit]").waitFor();
+    await page.locator(".graph-inspector .layer-query summary").click();
+    const localSize=await page.locator("#network-canvas").boundingBox();
+    await page.getByRole("button",{name:"收起网络工具",exact:true}).click();
+    assert((await page.locator("#network-canvas").boundingBox()).width>localSize.width+200);
+    await page.getByRole("button",{name:"展开网络工具",exact:true}).click();
+    await page.locator("#node-picker").waitFor();
     await screenshot("network-local",false);
     const [graph]=await Promise.all([page.waitForEvent("download"),click("ws-graph-png")]);
     const png=fs.readFileSync(await graph.path());
@@ -627,7 +635,11 @@ async function main(){
     await click("ws-graph-return");
     await page.locator("#network-canvas").waitFor();
     await page.setViewportSize({width:390,height:840});
-    await screenshot("network-local-mobile");
+    await page.locator(".graph-inspector").waitFor({state:"hidden"});
+    await screenshot("network-local-mobile",false);
+    await page.locator(".layer-toggle").click();
+    await page.locator("#node-picker").waitFor();
+    await page.locator(".layer-toggle").click();
     await page.setViewportSize({width:1440,height:960});
     await click("goto","queries");
     await click("goto","browse");

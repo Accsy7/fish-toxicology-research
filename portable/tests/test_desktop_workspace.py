@@ -146,6 +146,14 @@ class Workspace(unittest.TestCase):
         relation=get("expand",id=match["matches"][0]["id"])
         self.assertEqual(len([n for n in relation["nodes"] if n["kind"]=="observation"]),8)
         self.assertFalse(relation["hasMore"])
+        identity=get("expand",id="identity:D01")
+        observations=[n for n in identity["nodes"] if n["kind"]=="observation"]
+        self.assertEqual(len(observations),8)
+        self.assertTrue(all("recordIndex" in r for r in observations))
+        self.assertEqual(sum(e["target"]=="identity:D01" for e in identity["edges"]),8)
+        by_source=get("expand",id="source:S01")
+        self.assertTrue(any(n["kind"]=="observation" and n["key"]=="EX-001" for n in by_source["nodes"]))
+        self.assertNotIn("observation:EX-004",{n["id"] for n in by_source["nodes"]})
         taxon=get("search",kind="taxa",q="Oryzias melastigma")["matches"][0]["id"]
         first=get("expand",id=taxon)
         self.assertTrue(first["hasMore"])
@@ -450,6 +458,10 @@ class Workspace(unittest.TestCase):
                     CREATE TABLE identifiers(record_id TEXT,namespace TEXT,identifier TEXT);
                     INSERT INTO observations VALUES('R1','toxicity','S1','experimental'),('R2','environment','S2','predicted');
                     INSERT INTO identifiers VALUES('R1','CAS','X'),('R1','DTXSID','Z'),('R2','other','X');
+                    ALTER TABLE observations ADD COLUMN asset_path TEXT;
+                    ALTER TABLE observations ADD COLUMN provider TEXT;
+                    UPDATE observations SET provider='demo';
+                    UPDATE observations SET asset_path='part-a.tsv' WHERE record_id='R1';
                 """)
             snap=Snapshot(self.app,self.key)
             snap._catalogued=True
@@ -468,6 +480,12 @@ class Workspace(unittest.TestCase):
                     self.assertEqual(snap.query(q)["total"],count)
                 p=profile(snap,dict(table=ids["chemicals"],key="test-key"))
                 self.assertEqual([r["record_id"] for r in p["observations"]],["R1"])
+                from catalog_graph_v2 import catalog_graph
+                for uid,expected in (("identity:test-key","R1"),("source:file:part-a.tsv","R1"),("source:file:demo","R2")):
+                    answer=catalog_graph(snap,dict(op="expand",id=uid))
+                    self.assertEqual([v["key"] for v in answer["nodes"] if v["kind"]=="observation"],[expected])
+                    self.assertEqual(sum(e["source"]=="observation:"+expected and e["target"]==uid
+                                         for e in answer["edges"]),1)
                 for domain,expected in [("toxicity",["R1"]),("environment",[])]:
                     criteria=dict(filters=[dict(field="domain",op="eq",value=domain)])
                     matched=profile(snap,dict(table=ids["chemicals"],key="test-key",criteria=criteria))

@@ -36,7 +36,7 @@ RELATIONS={
     "pathway-protein":"通路成员注释","protein-gene":"同一分类编号的来源对应",
     "activity-assay":"结果所属测定","activity-cid":"结果中的 CID",
     "exact-id":"来源标识一致","exact-species":"学名精确对应",
-    "observation-taxa":"记录中的物种目录编号",
+    "observation-taxa":"记录中的物种目录编号","observation-identity":"来源物质标识对应",
 }
 DIRECT={
     "identity":("chemicals","chemical_id",("name","preferred_name","cas","name_zh","source_id")),
@@ -140,10 +140,10 @@ class CatalogGraph:
         return self.node(kind,r[key],label,r,table=t["id"],domain=r.get("domain"))
 
     def source(self,r):
-        if r.get("source_id") is not None:
+        if r.get("source_id") not in (None,""):
             return self.node("source",r["source_id"],r.get("provider"),{"source_id":r["source_id"]})
-        key=r.get("asset_path") or r.get("source_asset_id") or r.get("provider")
-        if key:
+        key=next((r[k] for k in ("asset_path","source_asset_id","provider") if r.get(k) not in (None,"")),None)
+        if key is not None:
             return self.node("source","file:"+str(key),r.get("provider") or PurePosixPath(str(key)).name,
                              dict(source_file=key,provider=r.get("provider")))
 
@@ -465,6 +465,67 @@ class CatalogGraph:
         return dict(matches=[n for n in self.nodes.values() if n["kind"]==kind],hasMore=len(rows)>limit,
                     scope="已接入的"+MODULES[kind][0]+"目录",module=kind)
 
+    def observation_slice(self,rows):
+        """Reference the same indexed nodes as the overview, even from a file or identity."""
+        pending={r["record_id"]:r for r in rows}
+        if self.indexed and pending:
+            refs=self.sql(self.index,"SELECT idx,record_id FROM records WHERE record_id IN "
+                          "(SELECT value FROM json_each(?))",[pack(list(pending))])
+            self.indexed_rows([r["idx"] for r in refs],True)
+            for r in refs:
+                pending.pop(r["record_id"],None)
+        if pending:
+            self.raw_observations(pending.values())
+
+    def expand_observations(self,origin,kind,key,offset,limit):
+        t,_=self.direct["observation"]
+        col={"chemical":"chemical_id","identity":"chemical_id","source":"source_id",
+             "observation":"record_id","species":"species","endpoint":"property_name"}[kind]
+        absent="当前来源只提供已加载的直接关系。可在详情核对标识和原始记录。"
+        if kind=="identity" and col not in t["columns"]:
+            if not ("identity" in self.direct and self.table("chemical_identifiers","chemical_id","namespace","identifier")
+                    and self.table("identifiers","record_id","namespace","identifier")):
+                return False,absent
+            # Reuse the reader's two-key join. A bare identifier may be shared
+            # by an unrelated registry, and several matching keys still mean one row.
+            params=dict(facets={"chemical":[key]},sort="record_id")
+            with self.snap.stream(t,params,limit+1,offset) as stream:
+                rows=[{k:r[k] for k in COLUMNS if k in r} for r in stream]
+        else:
+            args=[key]
+            if kind=="source" and key.startswith("file:"):
+                fields=["nullif(CAST("+ident(name)+" AS TEXT),'')" for name in
+                        ("asset_path","source_asset_id","provider") if name in t["columns"]]
+                if not fields:
+                    return False,absent
+                where="coalesce("+",".join(fields+["NULL"])+")=?"
+                if "source_id" in t["columns"]:
+                    where+=" AND nullif(source_id,'') IS NULL"
+                args=[key[5:]]
+            elif col not in t["columns"]:
+                return False,absent
+            else:
+                where=ident(col)+"=?"
+                if kind=="endpoint":
+                    try:
+                        domain,term=json.loads(key)
+                    except (ValueError,TypeError):
+                        raise Fault("invalid_request") from None
+                    if not isinstance(term,str) or not (domain is None or isinstance(domain,str)):
+                        raise Fault("invalid_request")
+                    args=[term]
+                    if "domain" in t["columns"]:
+                        args.append(domain)
+                        where+=" AND domain IS ?"
+            rows=self.read(t,where,args+[limit+1,offset]," ORDER BY record_id LIMIT ? OFFSET ?")
+        self.observation_slice(rows[:limit])
+        if kind=="identity":
+            for r in rows[:limit]:
+                self.edge("observation:"+str(r["record_id"]),origin,"observation-identity")
+            if "chemical:"+key in self.nodes and "chemical_id" in t["columns"]:
+                self.edge(origin,"chemical:"+key,"exact-id")
+        return len(rows)>limit,""
+
     def expand(self,kind,key,offset,limit):
         more=False
         notice=""
@@ -526,30 +587,7 @@ class CatalogGraph:
                     if cid.isdecimal() and 0<len(cid)<=12 and int(cid)>0:
                         self.edge(item,self.node("identity","PubChemCID:"+cid),"activity-cid")
         elif "observation" in self.direct and kind in ("chemical","identity","source","observation","species","endpoint"):
-            t,_=self.direct["observation"]
-            col={"chemical":"chemical_id","identity":"chemical_id","source":"source_id",
-                 "observation":"record_id","species":"species","endpoint":"property_name"}[kind]
-            if col in t["columns"]:
-                args=[key]
-                where=ident(col)+"=?"
-                if kind=="endpoint":
-                    try:
-                        domain,term=json.loads(key)
-                    except (ValueError,TypeError):
-                        raise Fault("invalid_request") from None
-                    if not isinstance(term,str) or not (domain is None or isinstance(domain,str)):
-                        raise Fault("invalid_request")
-                    args=[term]
-                    if "domain" in t["columns"]:
-                        args.append(domain)
-                        where+=" AND domain IS ?"
-                rows=self.read(t,where,args+[limit+1,offset]," ORDER BY record_id LIMIT ? OFFSET ?")
-                self.raw_observations(rows[:limit])
-                more=len(rows)>limit
-                if kind=="identity" and "chemical:"+key in self.nodes:
-                    self.edge(origin,"chemical:"+key,"exact-id")
-            else:
-                notice="当前来源只提供已加载的直接关系。可在详情核对标识和原始记录。"
+            more,notice=self.expand_observations(origin,kind,key,offset,limit)
         else:
             notice="此类别保留当前已加载的直接关系。"
         self.complete()

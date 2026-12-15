@@ -92,6 +92,7 @@ function overviewTools(){
 async function showAtlas(t,focus=null){
   const w=work,dst=$("#graph-content"),ticket=dst.dataset.run=crypto.randomUUID();
   w.destroyAtlas?.();
+  detachLayerTools(dst);
   if(!t?.complete){
     dst.innerHTML=detail(new Error("原始关系索引尚未接入完整。请重新核验基础库。"));
     return
@@ -119,7 +120,7 @@ async function showAtlas(t,focus=null){
     dst.innerHTML=`<div class="graph-box" id="graph-box"><div class="graph-head">
         <div><h2>${restricted?"全部关联":"完整观测网络"} ${sample()?badge("示例","amber"):""}</h2>
         <small>${nfmt(visibleCount)} 个节点　·　${restricted?nfmt(degree[focus])+" 条直接关联":nfmt(e)+" 条联系"}</small></div>
-        ${actions(w.graph?btn("ws-graph-return","回到局部图","link","","back"):"",btn("ws-graph-labels","标签","link"),btn("ws-graph-png","导出 PNG","link","","download"),graphTool("fullscreen","全屏","expand"))}</div>
+        ${actions(w.graph?btn("ws-graph-return","回到局部图","link","","back"):"",btn("ws-graph-labels","标签","link","","type"),btn("ws-graph-png","导出 PNG","link","","download"),graphTool("fullscreen","全屏","expand"))}</div>
       <div class="graph-workspace">
         <div class="canvas-column"><div class="canvas-viewport"><canvas id="atlas-canvas" aria-label="完整观测图，点击节点查看详情，滚轮缩放" tabindex="0"></canvas>
           <div class="graph-tools">${graphTool("down","缩小","minus")}<output id="graph-zoom">100%</output>${graphTool("up","放大","plus")}${graphTool("fit","适应画布","fit")}</div>
@@ -132,6 +133,7 @@ async function showAtlas(t,focus=null){
           <p>颜色按资料类别区分。位置仅为阅读布局。分层时抽取部分点和线，全量大图中连线越密，底色越深。</p>
         </aside></div>${overviewTools()}</div>
       <p class="graph-note">仅包括当前观测索引覆盖的资料。其他组件可从「来源与筛选」单独打开。联系不代表因果。</p>`;
+    mountLayerTools(dst);
     const canvas=$("#atlas-canvas"),viewport=canvas.parentElement;
     let width,height,k=1,dx=0,dy=0,drag=null,all=false,queued=false;
     const source={...a,restricted,relevant,focus,visibleCount};
@@ -380,5 +382,10 @@ async function showAtlas(t,focus=null){
       if(a==="fit"){dx=dy=0;k=1;redraw()}
       if(a==="png")return graphPng(width,height,capture)
     }
-  }catch(err){if(dst.isConnected&&dst.dataset.run===ticket)dst.innerHTML=detail(err)+(work.graph?btn("ws-graph-return","回到局部图","secondary"):"")}
+  }catch(err){
+    if(dst.isConnected&&dst.dataset.run===ticket){
+      detachLayerTools(dst);
+      dst.innerHTML=detail(err)+(work.graph?btn("ws-graph-return","回到局部图","secondary"):"")
+    }
+  }
 }

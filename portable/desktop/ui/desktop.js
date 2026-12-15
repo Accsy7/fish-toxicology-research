@@ -7,6 +7,7 @@ const icons={
   minus:'<path d="M5 12h14"/>',back:'<path d="M20 12H4m6-6-6 6 6 6"/>',
   fit:'<path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/><circle cx="12" cy="12" r="2.5"/>',
   list:'<path d="M8 6h13M8 12h13M8 18h13M3 6h.5M3 12h.5M3 18h.5"/>',
+  play:'<path d="M6 3.5v17L20 12Z"/>',pause:'<path d="M7 4v16M17 4v16"/>',type:'<path d="M4 7V4h16v3M12 4v16M8 20h8"/>',
   filter:'<path d="M3 4h18l-7 8v6l-4 2v-8Z"/>',
   copy:'<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M16 5V3H4v13h1"/>',
   up:'<path d="m6 15 6-6 6 6"/>',
