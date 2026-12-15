@@ -39,7 +39,8 @@ def populate(db):
            ("CCOC","C3H8O",60.1),("CC(O)CO","C3H8O3",92.09),("C1CCCCC1","C6H12",84.16)]
     chemicals=[(f"D{i+1:02d}","示例物质 "+chr(65+i),"Family "+"ABACBAC"[i],
                 *(forms[i] if i<len(forms) else (None,None,None)),"Demo") for i in range(7)]
-    chemicals.extend((f"X{i:04d}",f"样本物质 {i:04d}",f"Group {i%24+1:02d}",None,None,None,"Demo")
+    long_name="样本物质 0020 · 2,4-bis[3-(2-hydroxyethyl)-5-isopropylphenyl]-6-methyl-1,3,5-triazine · 长名称演示"
+    chemicals.extend((f"X{i:04d}",long_name if i==20 else f"样本物质 {i:04d}",f"Group {i%24+1:02d}",None,None,None,"Demo")
                      for i in range(1,1840))
     db.executemany("INSERT INTO chemicals VALUES(?,?,?,?,?,?,?)",chemicals)
     observed=taxa+[f"Specimen sp. {i:02d}" for i in range(1,11)]

@@ -1,5 +1,5 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from "react";
-import {useRead,Problem,contents,measurement,readValue,rowName,rawValue,domainNames,saveRecord,csv} from "./model.jsx";
+import {useRead,useNarrow,Problem,contents,measurement,readValue,rowName,rawValue,domainNames,saveRecord,csv} from "./model.jsx";
 
 import {support,review,present,first,join,exposure,exposureText,evidenceCounts,evidenceGroup,withUnit} from "../evidence.mjs";
 import {LinkedRecords} from "./LinkedRecords.jsx";
@@ -102,8 +102,25 @@ function Evidence({row,network,open,ctx,table}){
   </div>
  </article>
 }
+function BriefList({label,children,loading}){
+ return <div className="live-table-scroll reader-brief" tabIndex={0} role="region" aria-label={label} aria-busy={!!loading}>
+   {loading?<p className="reader-note">正在读取记录与条件…</p>:<ul>{children}</ul>}
+ </div>
+}
 function Records({items,onOpen,comparison=false,loading=false}){
- return <div className="live-table-scroll reader-results" tabIndex={0} role="region" aria-label={comparison?"已读记录与条件":"记录与条件"} aria-busy={loading}>
+ const narrow=useNarrow(740),label=comparison?"已读记录与条件":"记录与条件";
+ if(narrow)return <BriefList label={label} loading={loading}>{items.map((r,i)=>{
+    const name=first(r.substance,r.chemical_name,r.chemical_id,r.record_id);
+    return <li key={i}>
+      <div>{comparison?<strong>{name}</strong>:<button className="ws-name" onClick={()=>onOpen(r)}>{name}</button>}
+        <span>{measurement(r)}</span></div>
+      <p>{join(first(r.property_name,r.endpoint,"指标未报告"),first(exposure(r).species,"物种未报告"))}</p>
+      <p>{exposureText(r)||"暴露条件未报告"}</p>
+      <p>{support(r)} · {review(r)==="未标注"?"复核状态未标注":review(r)}</p>
+      <small>{join(r.record_id,r.source_id)}</small>
+    </li>
+ })}</BriefList>;
+ return <div className="live-table-scroll reader-results" tabIndex={0} role="region" aria-label={label} aria-busy={loading}>
   <table className="live-sortable-table">
   <thead><tr>{["Substance","Species","Exposure","Endpoint","Result","Time","Support · 资料类型","Review · 复核"].map(x=><th key={x}>{x}</th>)}</tr></thead>
   {loading?<tbody aria-hidden="true" className="compare-placeholder">
@@ -285,6 +302,7 @@ export function Comparison({ctx,picked,facets,close}){
    return ()=>ctl.abort()
  },[revision]);
  const {pages,busy,errors}=data;
+ const narrow=useNarrow(740);
  const all=picked.flatMap(item=>{
    const p=pages.get(item.id);
    return p?p.observations.map(o=>({...o,substance:rowName(p.record),substance_key:p.key,identity_table:item.table,observation_table:p.source,original:o})):[]
@@ -331,7 +349,11 @@ export function Comparison({ctx,picked,facets,close}){
        {groups.map(([id,title])=><option key={id} value={id}>{title} · {id==="all"?all.length:all.filter(r=>evidenceGroup(r)===id).length}</option>)}
      </select>}
     </div>
-    {coverage?<div className="live-table-scroll" tabIndex={0} role="region" aria-label="资料概览"><table className="live-sortable-table"><thead><tr>
+    {coverage&&narrow?<BriefList label="资料概览">{shown.map((item,i)=><li key={i}>
+      <div><strong>{item.name}</strong><span>{item.reading}</span></div>
+      <p>{join(item.key,item.families,item.formula)}</p>
+      <p>{join(present(item.records)?"已读 "+item.records+" 条":null,item.link)}</p>
+    </li>)}</BriefList>:coverage?<div className="live-table-scroll" tabIndex={0} role="region" aria-label="资料概览"><table className="live-sortable-table"><thead><tr>
       {["物质","来源编号","类别","分子式","已读记录","读取状态","标识关联"].map(k=><th key={k}>{k}</th>)}
      </tr></thead><tbody>{shown.map((item,i)=><tr key={i}><td>{item.name}</td><td>{item.key}</td><td>{item.families||"—"}</td>
        <td>{item.formula||"—"}</td><td>{item.records??"—"}</td><td>{item.reading}</td><td>{item.link}</td></tr>)}</tbody></table></div>:

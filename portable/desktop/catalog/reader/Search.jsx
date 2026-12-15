@@ -4,7 +4,7 @@ import {SearchHit} from "./SearchHit.jsx";
 import {ResultPager,SortableTable} from "./Table.jsx";
 import {Reader,Comparison} from "./Reader.jsx";
 import {exposureText,support as supportName} from "../evidence.mjs";
-import {groups,domains,molecular,labels,domainNames,contents,csv,measurement,tablesFor,findField,queryFor,useRead,Problem,rowName,rawValue} from "./model.jsx";
+import {groups,domains,molecular,labels,domainNames,contents,csv,measurement,tablesFor,findField,queryFor,useRead,useNarrow,Problem,rowName,rawValue} from "./model.jsx";
 
 function KindChoices({options,selected,onChange,label,current}){
  const all=options.every(([id])=>selected.includes(id));
@@ -164,12 +164,7 @@ export function Search(ctx){
  const change=value=>update(prev=>({...prev,...value}));
  const filter=value=>{memory.listScroll=0;change({...value,pages:{}})};
  const [detail,setDetail]=useState(memory.detail||null);
- const [compact,setCompact]=useState(()=>matchMedia("(max-width:580px)").matches);
- useEffect(()=>{
-   const media=matchMedia("(max-width:580px)"),resize=()=>setCompact(media.matches);
-   media.addEventListener("change",resize);
-   return ()=>media.removeEventListener("change",resize)
- },[]);
+ const compact=useNarrow(580);
  const visibilityKey=kind=>(compact?"narrow:":"")+kind;
  const hiddenColumns=kind=>hidden[visibilityKey(kind)]??(compact?
    kind==="chemicals"?["cas","formula","molecular_weight","provider"]:

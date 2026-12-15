@@ -361,3 +361,17 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
   .reader-root .workspace.workspace-search-frame .ws-compare .ws-actions button{min-width:0;white-space:nowrap;min-height:33px;font-size:13px}
   .reader-root .workspace.workspace-search-frame .ws-compare .ws-subtabs button{padding:4px 0}
 }
+/* On small screens the result, source and review travel together. */
+.reader-root .workspace .reader-brief{min-width:0;max-height:none;overflow:auto;overscroll-behavior:contain}
+.reader-root .workspace .reader-brief ul{padding:0;margin:0;list-style:none}
+.reader-root .workspace .reader-brief li{
+  padding:13px 2px;border-top:1px solid var(--border);line-height:1.5;overflow-wrap:anywhere;text-align:left;
+  font-size:13px;font-variant-numeric:tabular-nums
+}
+.reader-root .workspace .reader-brief li>div{
+  display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:2px 12px;font-size:14px
+}
+.reader-root .workspace .reader-brief li :is(strong,.ws-name){min-width:0;max-width:100%;font-weight:600;white-space:normal}
+.reader-root .workspace .reader-brief :is(p,small){display:block;margin:3px 0 0;color:#425f72;font-size:13px;line-height:1.55}
+.reader-root .workspace .reader-brief small{font-size:12px;color:#536d7d}
+.reader-root .workspace .live-table-scroll:focus-visible{outline:2px solid #127792;outline-offset:-2px}

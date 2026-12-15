@@ -95,6 +95,19 @@ class Adapters(unittest.TestCase):
             self.assertGreater(n,0)
             self.wait(self.app.enqueue(self.key,kind,{},uid()))
             self.assertEqual(self.web.calls,n,"Same generation downloaded a second time")
+            if kind=="pubchem":
+                estimate=dict(estimated_bytes=sum(map(len,self.web.data.values())),files=len(plan["entries"]),
+                              listing_id=plan["listing_id"])
+                with patch.object(sdf,"preview",return_value=estimate):
+                    quote=self.app.estimate(self.key,kind)
+            else:
+                quote=self.app.estimate(self.key,kind)
+            self.assertEqual(quote["transfer_bytes"],0,kind)
+            self.assertEqual(quote["budget"],0)
+            self.assertEqual(quote["reusable_bytes"],quote["bytes"])
+            args={k:quote[k] for k in ("source_version","reuse_generation")}
+            self.wait(self.app.enqueue(self.key,kind,args,uid()))
+            self.assertEqual(self.web.calls,n,"Local verification consulted a download URL")
 
     def query(self,kind,term):
         return self.reader.query(self.key,dict(kind=kind,term=term))["rows"]
@@ -141,11 +154,11 @@ class Adapters(unittest.TestCase):
     def test_estimation_is_explicit_and_does_not_create_jobs_or_downloads(self):
         gib=1024**3
         cases=[
-            ("pubchem",sdf,"preview",dict(estimated_bytes=9*gib,files=12),24*gib),
-            ("names_online",syn,"inspect",dict(bytes=3*gib,files=1),36*gib),
-            ("bioassay",bio,"inspect",dict(bytes=2*gib,files=3),27*gib),
-            ("pathways",pathways,"inspect",dict(estimated_bytes=3*1024**2,files=3),16*gib),
-            ("ecotox",eco,"inspect",dict(estimated_bytes=gib),25*gib)]
+            ("pubchem",sdf,"preview",dict(estimated_bytes=9*gib,files=12,listing_id="a"*64),24*gib),
+            ("names_online",syn,"inspect",dict(bytes=3*gib,files=1,md5="b"*32),36*gib),
+            ("bioassay",bio,"inspect",dict(bytes=2*gib,files=3,snapshot_id="c"*64),27*gib),
+            ("pathways",pathways,"inspect",dict(estimated_bytes=3*1024**2,files=3,snapshot_id="d"*64),16*gib),
+            ("ecotox",eco,"inspect",dict(estimated_bytes=gib,name="ecotox_ascii_01_01_2025.zip",validator='"demo"'),25*gib)]
         initial=list(self.root.rglob("*"))
         for kind,mod,method,estimate,budget in cases:
             with patch.object(mod,method,return_value=estimate) as endpoints:
@@ -154,6 +167,14 @@ class Adapters(unittest.TestCase):
                 self.assertEqual(item["budget"],budget)
                 self.assertEqual(item["indexes_extra"],kind=="pubchem")
                 self.assertGreater(item["free"],0)
+                self.assertRegex(item["source_version"],r"^[0-9a-f]{64}$")
+                self.assertEqual(item["transfer_bytes"],item["bytes"])
+                self.assertEqual(item["reusable_bytes"],0)
+                self.assertEqual(item["reserve"],15*gib)
+            for bad in [dict(estimated_bytes=gib,files=3),dict(estimate,estimated_bytes=0),dict(estimate,files=-1)]:
+                with patch.object(mod,method,return_value=bad), self.assertRaises(Fault) as err:
+                    self.app.estimate(self.key,kind)
+                self.assertEqual(err.exception.code,"source_invalid")
         self.assertFalse(self.web.calls)
         self.assertEqual(self.app.state()["jobs"]["total"],0)
         self.assertEqual(list(self.root.rglob("*")),initial)
@@ -197,7 +218,8 @@ class Adapters(unittest.TestCase):
         name="Compound_000000001_000500000.sdf.gz"
         self.web.data[sdf.BASE+name]=body
         entries=[dict(name=name,md5=hashlib.md5(body).hexdigest())]
-        self.build("pubchem",sdf,dict(entries=entries,snapshot_id=sdf._identity(entries)))
+        self.build("pubchem",sdf,dict(entries=entries,snapshot_id=sdf._identity(entries),
+                                     listing_id=sdf._identity({name:len(body)})))
         self.assertEqual(self.query("pubchem","4539")[0]["formula"],"C2H4")
         key=self.app.store.current(self.key,"pubchem")["id"]
         rec=self.reader.sdf(self.key,dict(term="4539",generation=key))
@@ -230,7 +252,7 @@ class Adapters(unittest.TestCase):
                        f"> <PUBCHEM_IUPAC_NAME>\n{name}\n\n"+"$"*4+"\n")
                 self.web.data[sdf.BASE+filename]=raw
                 entries.append(dict(name=filename,md5=hashlib.md5(raw).hexdigest()))
-            plan=dict(entries=entries,snapshot_id=sdf._identity(entries))
+            plan=dict(entries=entries,snapshot_id=sdf._identity(entries),listing_id=sdf._identity({"demo":label}))
             self.build("pubchem",sdf,plan)
             return self.app.store.current(self.key,"pubchem")
         a=update("old")
@@ -285,7 +307,8 @@ class Adapters(unittest.TestCase):
             url=pathways.GO_URL if key=="goa" else "https://download.reactome.org/97/"+name
             self.web.data[url]=body
             inputs[key]=dict(url=url,bytes=len(body),etag='"sample"',modified=None)
-        plan=dict(release="97",inputs=inputs,snapshot_id=assets.signature(inputs))
+        plan=dict(release="97",inputs=inputs,snapshot_id=assets.signature(inputs),
+                  estimated_bytes=sum(v["bytes"] for v in inputs.values()),files=len(inputs))
         self.build("pathways",pathways,plan)
         self.assertEqual(self.query("reactome","One")[0]["pathway_id"],"R-DRE-1")
         self.assertEqual(self.query("hierarchy","R-DRE-1")[0]["child_id"],"R-DRE-2")

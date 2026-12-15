@@ -14,11 +14,21 @@ from transport import allowed, digests, GIB, check_room
 
 def source_version(kind,info):
     """Use exactly the publication identity that the installer will freeze."""
+    invalid="清单缺少有效的版本标识。请重新核对来源，原有文件和断点已保留。"
+    if not isinstance(info,dict):
+        raise Fault("source_invalid",invalid)
     if kind=="names_online":
+        if not re.fullmatch("[a-f0-9]{32}",str(info.get("md5",""))) or type(info.get("bytes")) is not int:
+            raise Fault("source_invalid",invalid)
         return signature([kind,info["md5"],info["bytes"]])
     if kind=="ecotox":
+        if not info.get("name") or not info.get("validator"):
+            raise Fault("source_invalid",invalid)
         return hashlib.sha256(json.dumps(info,sort_keys=True).encode()).hexdigest()
-    return info["listing_id" if kind=="pubchem" else "snapshot_id"]
+    value=info.get("listing_id" if kind=="pubchem" else "snapshot_id")
+    if not isinstance(value,str) or not re.fullmatch("[a-f0-9]{64}",value):
+        raise Fault("source_invalid",invalid)
+    return value
 
 
 def reusable_version(kind,info,root,current,store,cancel):
@@ -81,16 +91,18 @@ def estimate(kind,cancel,*,root=None,current=None,store=None):
     if kind not in inspectors:
         raise Fault("invalid_request")
     info=inspectors[kind](cancel)
-    size=int(info.get("estimated_bytes") or info["bytes"])
-    if not 0<size<2**55:
-        raise Fault("source_invalid")
+    version=source_version(kind,info)
+    size=info.get("estimated_bytes",info.get("bytes"))
+    count=info.get("files",1)
+    if type(size) is not int or not 0<size<2**55 or type(count) is not int or count<1:
+        raise Fault("source_invalid","清单没有提供有效的文件数量或大小。请重新核对来源。")
     # Follow the installers' free-space checks. For SDF the listing is rounded,
     # and building/retaining projections and locators needs additional space.
     work={"names_online":size*7,"bioassay":size*6,"ecotox":size*10,
           "pathways":GIB,"pubchem":size}[kind]
     reuse=reusable_version(kind,info,root,current,store,cancel)
-    return dict(bytes=size,files=int(info.get("files",1)),budget=0 if reuse else work+15*GIB,reserve=0 if reuse else 15*GIB,
-                reusable_bytes=size if reuse else 0,transfer_bytes=0 if reuse else size,source_version=source_version(kind,info),
+    return dict(bytes=size,files=count,budget=0 if reuse else work+15*GIB,reserve=0 if reuse else 15*GIB,
+                reusable_bytes=size if reuse else 0,transfer_bytes=0 if reuse else size,source_version=version,
                 reuse_generation=reuse,indexes_extra=kind=="pubchem" and not reuse,rounded=kind=="pubchem")
 
 

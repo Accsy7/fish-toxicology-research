@@ -36,6 +36,27 @@ async function main(){
     const overflow=await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth);
     assert(overflow<=1,"Layout overflow "+name+" "+overflow);
   }
+  // Equivalent CSS layout widths and pixel ratios on a 1440 x 960 display.
+  // This is Chromium emulation, not a system DPI or screen-reader certification.
+  async function scaledLayouts(section,check){
+    const original=page.viewportSize(),debug=await ctx.newCDPSession(page);
+    try{
+      for(const ratio of [1.25,1.5,2]){
+        const width=Math.floor(1440/ratio),height=Math.floor(960/ratio);
+        await debug.send("Emulation.setDeviceMetricsOverride",{width,height,deviceScaleFactor:ratio,mobile:false});
+        await page.waitForFunction(({width,ratio})=>innerWidth===width&&devicePixelRatio===ratio,{width,ratio});
+        await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
+        const layout=await check(width,height);
+        console.log("SCALED_VIEW",JSON.stringify({section,width,height,ratio,layout}));
+        await screenshot(section+"-scale-"+Math.round(ratio*100),false);
+      }
+    }finally{
+      await debug.send("Emulation.clearDeviceMetricsOverride");
+      await debug.detach();
+      await page.setViewportSize(original);
+      await page.waitForFunction(width=>innerWidth===width,original.width);
+    }
+  }
   try{
     await page.goto(base+"/?view=1&tab=data");
     await visible("接入已有资料库");
@@ -58,6 +79,13 @@ async function main(){
       ["sqlite3","gz","zip","tsv.gz","sdf.gz","txt · gaf","多格式"]);
     await screenshot("home",false);
     await screenshot("start");
+    await scaledLayouts("home",async(width)=>{
+      const controls=await page.locator(".welcome button").evaluateAll(nodes=>nodes.map(n=>({
+        w:n.clientWidth,content:n.scrollWidth,right:n.getBoundingClientRect().right
+      })));
+      assert(controls.length>=4&&controls.every(c=>c.w>0&&c.content<=c.w+1&&c.right<=width+1),JSON.stringify(controls));
+      return controls.length;
+    });
     await click("ws-references","dictionary");
     assert.equal(await page.locator("#release-name").inputValue(),"data-dictionary.csv");
     await page.selectOption("#release-name","schema.sql");
@@ -89,6 +117,20 @@ async function main(){
     }
     await page.setViewportSize({width:320,height:720});
     await screenshot("start-small");
+    const attachButton=page.locator('.welcome [data-act="attach"]');
+    await attachButton.focus();
+    await page.keyboard.press("Enter");
+    const longPath=location+"\\个人研究资料和协作记录".repeat(9)+"\\接收区";
+    const locationInput=page.locator("#location");
+    await locationInput.fill(longPath);
+    await page.keyboard.press("End");
+    assert.equal(await locationInput.inputValue(),longPath);
+    assert(await locationInput.evaluate(el=>el.getBoundingClientRect().right<=innerWidth&&el.scrollWidth>el.clientWidth));
+    await screenshot("long-path",false);
+    await page.keyboard.press("Escape");
+    await page.locator("#modal[open]").waitFor({state:"hidden"});
+    assert(await attachButton.evaluate(el=>el===document.activeElement));
+    console.log("PASS: long Chinese target stays editable, keyboard dialog returns to the original action");
     await page.setViewportSize({width:390,height:840});
     await screenshot("start-mobile");
     await click("attach");
@@ -332,6 +374,11 @@ async function main(){
     const searchSize=await search.locator(".live-table-scroll").first().boundingBox();
     console.log("READER_METRICS",JSON.stringify({searchSize,first:await records.first().innerText()}));
     await screenshot("catalog-search",false);
+    await scaledLayouts("catalog",async(width)=>{
+      const box=await search.locator(".live-table-scroll").first().boundingBox();
+      assert(box.x>=0&&box.x+box.width<=width+1&&box.height>=90,JSON.stringify(box));
+      return box;
+    });
     assert((await search.locator(".reader-range").first().innerText()).includes("chemicals"));
     assert((await search.locator(".picker-value").first().innerText()).includes("搜索类别"));
     await search.locator(".reader-tools summary").focus();
@@ -362,6 +409,21 @@ async function main(){
     console.log("PASS: source scope, optional columns, alias-only hit, two names one CID, cross-table search and return");
     await search.getByRole("button",{name:"下一页",exact:true}).click();
     await search.locator(".result-page-status").filter({hasText:"26–50"}).waitFor();
+    const longSubstance=records.filter({hasText:"长名称演示"});
+    await longSubstance.waitFor();
+    await page.setViewportSize({width:320,height:820});
+    await search.locator('th[data-field="formula"]').waitFor({state:"hidden"});
+    const readerRoot=search.locator(".reader-root").first();
+    const fallback=await readerRoot.evaluate(el=>{
+      const old=el.style.getPropertyValue("--font-sans");
+      el.style.setProperty("--font-sans","Arial, sans-serif");return old
+    });
+    await longSubstance.focus();
+    await longSubstance.scrollIntoViewIfNeeded();
+    assert(await longSubstance.evaluate(el=>el.scrollWidth<=el.clientWidth+1&&el.clientHeight>30&&el.getBoundingClientRect().right<=innerWidth+1));
+    await screenshot("catalog-long-name",false);
+    await readerRoot.evaluate((el,old)=>old?el.style.setProperty("--font-sans",old):el.style.removeProperty("--font-sans"),fallback);
+    await page.setViewportSize({width:1672,height:816});
     await search.getByRole("button",{name:"上一页",exact:true}).click();
     await catalogReady();
     await records.first().filter({hasText:"示例物质 A"}).waitFor();
@@ -395,6 +457,26 @@ async function main(){
     assert.equal(await dialog.locator("tbody tr").count(),14);
     assert.deepEqual(await dialog.boundingBox(),initialComparison);
     await screenshot("catalog-comparison",false);
+    for(const width of [320,390]){
+      await page.setViewportSize({width,height:840});
+      const list=dialog.getByRole("region",{name:"已读记录与条件"});
+      await list.locator("li").first().waitFor();
+      assert.equal(await list.locator("li").count(),14);
+      const row=await list.locator("li").first().innerText();
+      for(const label of ["EX-001","0 mg/L","0 °C","待核对记录","尚未复核"])assert(row.includes(label),row);
+      const bounded=await dialog.locator(".ws-compare,.reader-brief").evaluateAll(els=>els.map(el=>[el.clientWidth,el.scrollWidth,el.clientHeight]));
+      assert(bounded.every(([w,s,h])=>s<=w+1&&h>=120),JSON.stringify(bounded));
+      await screenshot("catalog-comparison-"+width,false);
+      await list.focus();
+      await page.keyboard.press("PageDown");
+      await page.waitForFunction(([el])=>el.scrollTop>0,[await list.elementHandle()]);
+      await researchButton("资料概览").click();
+      await dialog.getByRole("region",{name:"资料概览"}).locator("li").first().waitFor();
+      await researchButton("记录与条件").click();
+    }
+    await page.setViewportSize({width:1672,height:816});
+    await dialog.locator("tbody tr").first().waitFor();
+    console.log("PASS: zoom-equivalent layouts, long name with fallback font, compact evidence and keyboard scrolling");
     async function readComparison(button){
       const [download]=await Promise.all([page.waitForEvent("download"),researchButton(button).click()]);
       const contents=fs.readFileSync(await download.path(),"utf8");
@@ -428,6 +510,7 @@ async function main(){
     await screenshot("catalog-predictions",false);
     await page.keyboard.press("Escape");
     await dialog.waitFor({state:"hidden"});
+    assert(await researchButton("Compare · 比较所选物质").evaluate(el=>el===el.getRootNode().activeElement));
     await records.first().click();
     await search.locator(".reader-structure img").waitFor();
     await search.locator(".reader-evidence button").first().waitFor();

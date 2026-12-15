@@ -8,6 +8,17 @@ export {labels,conditions} from "../evidence.mjs";
 import {provenance,provenanceFields,fileName} from "../provenance.mjs";
 export const domainNames=Object.fromEntries(domains);
 export const findField=(t,...names)=>names.map(k=>t.columns.find(c=>c.toLowerCase()===k)).find(Boolean);
+export function useNarrow(width){
+ const query="(max-width:"+width+"px)";
+ const [matches,setMatches]=useState(()=>matchMedia(query).matches);
+ useEffect(()=>{
+   const media=matchMedia(query),update=()=>setMatches(media.matches);
+   media.addEventListener("change",update);
+   update();
+   return ()=>media.removeEventListener("change",update)
+ },[query]);
+ return matches
+}
 export function tablesFor(tables){
  const map={};
  for(const [kind,choices] of Object.entries(categories)){
