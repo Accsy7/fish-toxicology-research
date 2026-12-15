@@ -6,7 +6,7 @@
 
 ## 获取、升级与退出
 
-在通过检查的 [GitHub Actions 构建](https://github.com/Accsy7/fish-toxicology-research/actions/workflows/portable.yml) 中，取 `desktop-installer` 产物，解压并核对安装程序的 SHA-256 与同次 Windows 作业的 `APPROVED_TESTED_BYTES` 记录。不要把 GitHub 的产物 ZIP 摘要当成里面 EXE 的摘要。托管构建产物有保留期限，候选安装程序未签名。
+在通过检查的 [GitHub Actions 构建](https://github.com/Accsy7/fish-toxicology-research/actions/workflows/portable.yml) 中，取 `desktop-installer` 产物，解压并核对安装程序的 SHA-256 与同次 Windows 作业的 `APPROVED_TESTED_BYTES` 记录。不要把 GitHub 的产物 ZIP 摘要当成里面 EXE 的摘要。托管构建产物有保留期限。默认构建没有 Windows 发布者签名。完成大规模验证的构建另有 [GitHub 产物证明和核验方法](../windows/验证与签名.md)。
 
 - 从开始菜单打开 FishToxicology。浏览器访问本机服务。关闭标签页后任务仍可继续。要完全退出，选择页头或通知区域的「退出软件」。
 - 升级前先备份管理记录和资料库。相同版本可重装，不同版本在独立目录并存，共用管理记录。一次只打开一个版本。若旧版无法识别新数据库结构，使用匹配版本或在恢复原备份后打开。
@@ -56,6 +56,14 @@
 5. 点击「检查并补齐」选择公开来源，先联网估算，再按顺序获取和建索引。大型来源需要主动选择。可停止整批或单项。中断后从 Tasks 继续，原件损坏时重选文件，来源换版时重新核对清单。独立归档只核验摘要，需按对应来源建库后才可查询。
 6. 退出重开后分别核对物种标识、同义词和 CID、结构原件、图上对应记录、文献和导出。管理记录与资料库分别备份。软件显示「已检查」或示例查询成功无法证明整库已经验收。
 
+## 换机后怎样核验
+
+1. 在发送端保留完整 ZIP 和独立保存的 SHA-256。接收端建议选择一个空库。恢复时检查哪些组件会切换、哪些会保留。
+2. 成功后完全退出桌面程序，移走备份介质，再打开接收库。在最近一次成功恢复的任务旁，或在「本地维护」的「当前资料库」行，点「核验当前库」。全程离线，可从任务页停止。
+3. 程序逐份读取已启用文件并计算 SHA-256，同时核对组件版本、数量、重启状态和上次恢复范围。抽查 Oryzias melastigma 的 Excel 与 SQL、Norfloxacin 的 CID 4539 与 CSV。已启用结构和文献时还会试读 SDF 与一份 PDF。
+4. 在「核验回执」中核对结果和原 ZIP 摘要。启用范围有差异、清单有缺项、未重启或回读未通过时，回执会列出原因。旧版记录没有恢复基准时只能核对当前文件。回执可选保存到接收端，含摘要、数量和检查状态，不含绝对路径和文档正文。
+5. 再核对发送前约定的资料范围、实际文献、关系图和常用导出。未接入的资料、历史版本和未登记的附件需要另行点验。验收前保留发送端原件和备份。
+
 ## 怎样选导出格式
 
 | 用途 | 入口和结果 |
@@ -96,6 +104,6 @@
 
 ## English
 
-Windows x64 release candidate for local data management, cross-table search, substance comparison, interactive networks, versioned exports and whole-library backup. Download the `desktop-installer` artifact from a passing workflow. Match the executable SHA-256 with the job log. This build is unsigned. A private library and a legacy application archive are unnecessary for building or trying the sample. Access to research materials depends on the selected version, permission and source availability.
+Windows x64 release candidate for local data management, cross-table search, substance comparison, interactive networks, versioned exports and whole-library backup. Download the `desktop-installer` artifact from a passing workflow. Match the executable SHA-256 with the job log. The default build has no Windows publisher signature. Full qualification runs include GitHub provenance and separate evidence for synthetic recovery and any requested publisher checks. A private library and a legacy application archive are unnecessary for building or trying the sample. Access to research materials depends on the selected version, permission and source availability.
 
 Exit via the application or notification area before upgrading. The Start menu includes removal and management recovery shortcuts. Back up the actual library separately. The installed `Uninstall.exe` removes the selected application version. Legacy portable editions have a separate, manifest-pinned tool. This candidate has been exercised on synthetic fixtures. Full recipient-side data acceptance is outstanding.

@@ -10,6 +10,7 @@ import stat
 import threading
 import time
 import uuid
+from types import SimpleNamespace
 
 from diagnostics import Fault, classify
 
@@ -154,6 +155,8 @@ class Store:
         for suffix in ("-wal","-shm","-journal"):
             safe(str(self.db)+suffix)
         self._last={}
+        self._digests=threading.local()
+        self._cache_epoch=0
         new=not self.db.exists()
         with self.connection() as con:
             rev=con.execute("PRAGMA user_version").fetchone()[0]
@@ -498,11 +501,50 @@ class Store:
             items.append(data)
         return dict(total=total,active=active,elsewhere=pending,legacy=old,items=items)
 
+    @contextmanager
+    def digest_batch(self):
+        """Amortize rebuildable hints only. Never hold a write lock over file I/O."""
+        if getattr(self._digests,"batch",None) is not None:
+            yield
+            return
+        with self.connection() as reader:
+            batch=SimpleNamespace(reader=reader,pending={},epoch=self._cache_epoch)
+            self._digests.batch=batch
+            try:
+                yield
+                self._flush_digests(batch)
+            finally:
+                del self._digests.batch
+
+    def _flush_digests(self,batch):
+        if not batch.pending:
+            return
+        with self.connection(write=True) as con:
+            # clear_cache() advances the epoch while holding the same SQLite
+            # writer lock. Do not resurrect buffered entries across a clear.
+            if batch.epoch==self._cache_epoch:
+                con.executemany("INSERT OR REPLACE INTO verified VALUES(?,?,?,?)",batch.pending.values())
+            batch.epoch=self._cache_epoch
+            batch.pending.clear()
+
     def hash(self,path,cancel=lambda:None,*,force=False,report=None,md5=None):
         path=safe(path,file=True)
         before=identity(path)
+        batch=getattr(self._digests,"batch",None)
+        if batch:
+            if batch.epoch!=self._cache_epoch:
+                batch.pending.clear()
+                batch.epoch=self._cache_epoch
+            if md5:
+                # Keep publisher digests paired with SHA-256 in a single transaction.
+                self._flush_digests(batch)
+                batch=None
+            elif not force:
+                row=batch.pending.get(str(path))
+                if row and row[1]==before:
+                    return row[2]
         if not force:
-            with self.connection() as con:
+            with (nullcontext(batch.reader) if batch else self.connection()) as con:
                 cached=con.execute("SELECT sha FROM verified WHERE path=? AND identity=?",(str(path),before)).fetchone()
                 if cached and md5:
                     original=con.execute("SELECT md5 FROM source_digest WHERE path=? AND identity=?",
@@ -522,17 +564,23 @@ class Store:
                 sha.update(data)
                 if publisher:
                     publisher.update(data)
-                if report:
+                if report and (not batch or total>4*1024**2):
                     report("核对文件摘要",label=path.name,done=src.tell(),total=total,unit="bytes")
         if identity(path)!=before:
             raise Fault("source_changed",path.name)
         value=sha.hexdigest()
         if publisher and publisher.hexdigest()!=md5:
             raise Fault("hash_mismatch",path.name)
-        with self.connection(write=True) as con:
-            if publisher:
-                con.execute("INSERT OR REPLACE INTO source_digest VALUES(?,?,?)",(str(path),before,md5))
-            con.execute("INSERT OR REPLACE INTO verified VALUES(?,?,?,?)",(str(path),before,value,tick()))
+        row=(str(path),before,value,tick())
+        if batch:
+            batch.pending[str(path)]=row
+            if len(batch.pending)>=128:
+                self._flush_digests(batch)
+        else:
+            with self.connection(write=True) as con:
+                if publisher:
+                    con.execute("INSERT OR REPLACE INTO source_digest VALUES(?,?,?)",(str(path),before,md5))
+                con.execute("INSERT OR REPLACE INTO verified VALUES(?,?,?,?)",row)
         return value
 
     def count_cache(self):
@@ -541,6 +589,7 @@ class Store:
 
     def clear_cache(self):
         with self.connection(write=True) as con:
+            self._cache_epoch+=1
             con.execute("DELETE FROM source_digest")
             count=con.execute("DELETE FROM verified").rowcount
         return count

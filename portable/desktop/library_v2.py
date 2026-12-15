@@ -434,7 +434,11 @@ class LibraryService:
             with ExitStack() as publishing, lease(ctx.root/".fish-intake.lock"):
                 scoped(self,ctx.library)
                 ctx.cancel()
-                receipt,changes=ctx.work()
+                if ctx.kind in ("adopt_legacy","base_media","restore_library","export_library","audit","base","verify","rollback"):
+                    with self.store.digest_batch():
+                        receipt,changes=ctx.work()
+                else:
+                    receipt,changes=ctx.work()
                 publishing.enter_context(self.control)
                 ctx.cancel()
                 self.store.finish(job,"complete",receipt,changes=changes)

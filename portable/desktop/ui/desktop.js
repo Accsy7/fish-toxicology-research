@@ -311,7 +311,8 @@ function taskRow(j){
   const percent=p.total&&p.done!=null?Math.min(100,100*p.done/p.total):null;
   const unit=n=>p.unit==="bytes"?bytes(n):nfmt(n);
   let extra="";
-  if(b||!ok)extra=`<div class="progressinfo"><span>${esc(p.label||"")}</span>
+  if(b||!ok)extra=`<div class="progressinfo"><span>${esc(j.kind==="verify_library"?labels[p.label]||p.label||j.stage:p.label||"")}</span>
+      ${j.kind==="verify_library"&&p.received?`<span>已读取 ${bytes(p.received)}</span>`:""}
       ${p.total&&p.done!=null?`<span>${unit(p.done)} / ${unit(p.total)}　${percent.toFixed(1)}%</span>`:""}
       ${p.rate?`<span>${bytes(p.rate)}/s</span>`:""}${p.reused?`<span>复用 ${bytes(p.reused)}</span>`:""}
       ${p.connections?`<span>${esc(p.connections)} 个连接</span>`:""}${p.wait?`<span>等待 ${esc(p.wait)} 秒</span>`:""}</div>`;
@@ -784,7 +785,7 @@ async function action(b){
   }
   if(a==="accept"){
     const r=await api("acceptance");
-    show(r.passed?"查询与导出回读通过":"查询与导出仍有缺项",`<p>${r.example?"当前为示例数据，仅用于体验。":"本次核对仅覆盖两项查询与对应导出。逐份核验请前往本机设置。"}</p>
+    show(r.passed?"查询与导出回读通过":"查询与导出仍有缺项",`<p>${r.example?"当前为示例数据，仅用于体验。":"本次核对仅覆盖两项查询与对应导出。逐份核验请前往「本地维护」。"}</p>
       ${r.checks.map(c=>`<h3>${c.kind==="species"?"Oryzias melastigma":"Norfloxacin"}</h3>${c.ok?`<p>${icon("ok")} ${c.kind==="species"?"物种标识":"CID"} ${esc(c.identifier)}　${c.formats.join("、").toUpperCase()} 回读一致</p>`:detail(c.error)}`).join("")}`,
       btn("close","完成","primary"));return
   }

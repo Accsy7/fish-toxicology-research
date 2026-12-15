@@ -1,5 +1,12 @@
 # Release notes / 版本说明
 
+## Windows Desktop 2.0.0-rc.6 · candidate / 桌面候选版
+
+- 新增离线接收核验。恢复后重新打开，逐份核对启用文件和版本，并回读查询、导出及可用原件。回执注明范围差异与未完成项。
+- 以 rc.5 为升级和回退基线。跨两台托管 Windows 主机传递合成备份，检查断点、单块损坏、错误摘要、移除介质及重开后的可用性。
+- 大规模核验通过后，由 GitHub 为实际程序和核验清单生成[产物证明](portable/windows/验证与签名.md)。公开文件流可选，Windows 可信签名需要单独配置。无自动发布。
+- Adds offline receiver verification and a scoped receipt. Full qualification signs GitHub provenance for the tested files. Authenticode rehearsal uses a disposable untrusted certificate in an isolated build. The default installer remains unsigned.
+
 ## Windows Desktop 2.0.0-rc.5 · candidate / 桌面候选版
 
 - Start with a sample, new library, existing data or a complete backup. Verify a separately supplied base release manifest and archives independently of legacy software.

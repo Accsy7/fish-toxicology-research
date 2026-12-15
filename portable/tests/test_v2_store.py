@@ -89,6 +89,41 @@ os._exit(17)
         finally:
             db.close()
 
+    def test_batch_hints_never_cover_missing_or_changed_files(self):
+        reports=[]
+        sample=self.root/"note.txt"
+        with self.store.digest_batch():
+            for i in range(127):
+                file=self.root/f"{i}.txt"
+                file.write_text("sample","utf8")
+                self.store.hash(file,report=lambda *a,**k:reports.append(a))
+            self.assertEqual(self.store.count_cache(),0)
+            self.assertFalse(reports)
+            sample.write_bytes(b"A")
+            self.store.hash(sample)
+            self.assertEqual(self.store.count_cache(),128)
+            with self.store.digest_batch():
+                sample.write_bytes(b"changed")
+                actual=hashlib.sha256(b"changed").hexdigest()
+                self.assertEqual(self.store.hash(sample),actual)
+                self.assertEqual(self.store.hash(sample),actual)
+            self.assertEqual(self.store.clear_cache(),128)
+        self.assertEqual(self.store.count_cache(),0)
+        with self.assertRaises(TimeoutError):
+            with self.store.digest_batch():
+                self.store.hash(sample)
+                raise TimeoutError()
+        self.assertEqual(self.store.count_cache(),0)
+        with self.store.digest_batch():
+            self.store.hash(sample)
+            with self.assertRaises(Fault):
+                self.store.hash(sample,md5="0"*32)
+            actual=hashlib.md5(sample.read_bytes()).hexdigest()
+            self.store.hash(sample,md5=actual)
+            sample.unlink()
+            with self.assertRaises((Fault,OSError)):
+                self.store.hash(sample)
+
     def test_legacy_import_scoped_readonly_and_hash_cache(self):
         history=self.top/"runtime/data-preparation/state.json"
         raw=pack({"jobs":{uid():{"spec":{"directories":{"target":str(p)}},"status":"failed"}

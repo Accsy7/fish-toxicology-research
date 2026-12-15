@@ -173,7 +173,8 @@ try {
         rehearsal=$test
         trusted=(-not $test)
         timestamp_required=(-not $test)
-        provider='Microsoft.ArtifactSigning.Client/1.0.151'
+        sdk='Microsoft.ArtifactSigning.Client/1.0.151'
+        signer=$(if ($test) { 'disposable-untrusted' } else { 'microsoft-artifact-signing' })
         digest='SHA256'
         setup=(Get-FileHash -LiteralPath $setup -Algorithm SHA256).Hash.ToLowerInvariant()
         legacy=(Get-FileHash -LiteralPath $legacy -Algorithm SHA256).Hash.ToLowerInvariant()
