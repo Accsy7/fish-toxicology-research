@@ -172,7 +172,7 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
  .reader-root .workspace.workspace-search-frame .ws-scope-actions{width:100%;margin-left:0;justify-content:space-between}
  .reader-root .workspace.workspace-search-frame .ws-scope-actions .ws-export-menu{margin-left:auto}
 }
-.reader-root .chemical-profile .reader-linked{margin-top:32px;padding:28px 0 18px;border-top:1px solid var(--border);width:100%;min-width:0}
+.reader-root .chemical-profile .reader-linked{max-width:none;margin-top:32px;padding:28px 0 18px;border-top:1px solid var(--border);width:100%;min-width:0}
 .reader-root .reader-linked h2{font-size:21px;line-height:1.35;margin:0 0 18px}
 .reader-root .reader-linked .ws-subtabs{display:flex;flex-wrap:wrap;gap:8px 15px;margin:0 0 12px}
 .reader-root .reader-linked .ws-subtabs button{font-size:14px;padding:6px 0;border-bottom:2px solid transparent}
@@ -188,3 +188,8 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
 .reader-root .reader-linked dt{color:var(--secondary);font-size:11px}
 .reader-root .reader-linked dd{margin:0 0 10px;white-space:pre-wrap}
 .reader-root .reader-linked .result-pagination{font-size:13px}
+
+@media(max-width:600px){
+ .reader-root .workspace.workspace-search-frame .live-sortable-table th[data-field=name]{min-width:155px;width:170px}
+ .reader-root .workspace.workspace-search-frame .live-sortable-table th[data-field=source_id]{min-width:94px;width:108px}
+}

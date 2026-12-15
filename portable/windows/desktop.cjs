@@ -580,8 +580,22 @@ async function main(){
     await screenshot("network-scope-record",false);
     const [scopePng]=await Promise.all([page.waitForEvent("download"),scopeButton("导出 PNG").click()]);
     assert(fs.readFileSync(await scopePng.path()).length>5000);
+    async function resizeGraph(width,height,compact){
+      const previous=await scopeCanvas.locator("[data-network-metrics]").evaluate(el=>JSON.parse(el.dataset.networkMetrics).fit_count);
+      await page.setViewportSize({width,height});
+      await page.waitForFunction(({previous,width,height,compact})=>{
+        const el=document.querySelector(".scoped-host").shadowRoot.querySelector(".graph-workspace");
+        const m=JSON.parse(el.dataset.networkMetrics||"{}");
+        return m.fit_count>previous&&m.view_transition&&!m.view_transition.active&&
+          el.getBoundingClientRect().width<=width+1&&m.position_samples.length===5&&
+          m.position_samples.every(p=>p.screen_x>=0&&p.screen_x<width-m.viewport_right+1&&p.screen_y>0&&p.screen_y<height)&&
+          (compact?m.viewport_right<100:m.viewport_right>200)
+      },{previous,width,height,compact});
+    }
+    await resizeGraph(1280,720,false);
+    await screenshot("network-scope-1280",false);
     await scopeButton("收起右侧工具栏").click();
-    await page.setViewportSize({width:390,height:840});
+    await resizeGraph(390,840,true);
     await scopeButton("展开右侧工具栏").waitFor();
     await screenshot("network-scope-mobile",false);
     await page.setViewportSize({width:1672,height:816});

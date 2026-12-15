@@ -15,7 +15,7 @@ export function NetworkCanvas({nodes,edges,selected,onNode,onEdge,onExpand,label
  function viewport(){
   const canvas=surface.current?.getBoundingClientRect(),panel=wrap.current?.closest('.sn-workbench')?.querySelector('.sn-drawer')?.getBoundingClientRect();
   if(!canvas)return {};
-  const overlap=wrap.current?.getRootNode().fullscreenElement!==wrap.current&&panel&&canvas.width>760?Math.max(0,canvas.right-panel.left):0;
+  const overlap=wrap.current?.getRootNode().fullscreenElement!==wrap.current&&panel&&(canvas.width>760||panel.width<100)?Math.max(0,canvas.right-panel.left):0;
   return {width:canvas.width,height:canvas.height,right:Math.min(overlap,canvas.width*.48)};
  }
  useEffect(()=>{

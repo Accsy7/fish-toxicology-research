@@ -108,7 +108,7 @@ export function ScopedNetwork({initialQuery,tables,onOpen,read,onQuery,example})
  const requestKey=JSON.stringify(query),request=useCollection(query,tables,read),data=request.data;
  const scopeTitle=titles[table?.domain||table?.name]||(table?.title||"资料")+"关系";
  function change(value){onQuery(value);setQuery(value);}
- const [mode,setMode]=useState('overview'),[expanded,setExpanded]=useState(new Set()),[selected,setSelected]=useState(null),[drawer,setDrawer]=useState(true),[tool,setTool]=useState('filters'),[edge,setEdge]=useState(null),[hiddenTypes,setHiddenTypes]=useState([]),[checked,setChecked]=useState([]),[selectionSearch,setSelectionSearch]=useState(''),[displayLimit,setDisplayLimit]=useState(''),[draftLimit,setDraftLimit]=useState('');
+ const [mode,setMode]=useState('overview'),[expanded,setExpanded]=useState(new Set()),[selected,setSelected]=useState(null),[drawer,setDrawer]=useState(()=>window.innerWidth>760),[tool,setTool]=useState('filters'),[edge,setEdge]=useState(null),[hiddenTypes,setHiddenTypes]=useState([]),[checked,setChecked]=useState([]),[selectionSearch,setSelectionSearch]=useState(''),[displayLimit,setDisplayLimit]=useState(''),[draftLimit,setDraftLimit]=useState('');
  useEffect(()=>{setSelected(null);setEdge(null);setExpanded(new Set());setChecked([]);},[requestKey]);
  const filtered=useMemo(()=>{
   if(!hiddenTypes.length&&!checked.length)return {nodes:data.nodes,edges:data.edges};

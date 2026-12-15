@@ -21,14 +21,14 @@ const assets={"chevron-right":asset_chevron_right,"download":asset_download,"max
 const palette={identity:'#6b91b0',chemical:'#3c8e9b',observation:'#3c8e9b',gene:'#9386ad',protein:'#9386ad',pathway:'#9386ad',species:'#599780',taxa:'#599780',endpoint:'#b48e60',assay:'#b48e60',activity:'#b48e60',source:'#577f8e'};
 const number=n=>Number(n||0).toLocaleString('en-US');
 const Icon=({name})=><img className="icon" src={assets[name]} alt=""/>;
-const fieldNames={source_identifier:'来源标识',source_degree:'观测关系数',record_id:'来源记录',provider:'提供方',domain:'资料领域',property_name:'指标',value:'结果数值',value_text:'原始结果',unit:'单位',temperature_c:'温度（°C）',species:'来源物种',support_type:'支持类型',source_url:'来源网址',asset_path:'来源文件',source_file:'来源文件',source_row:'来源行号',reference:'引用',exposure_conditions:'实验条件',gene_id:'基因编号',protein_id:'蛋白编号',pathway_id:'通路编号',taxon_id:'库内物种编号',ncbi_taxid:'NCBI TaxID',scientific_name:'科学名称',name:'名称',description:'来源描述',gene_label:'基因标签',sequence_length:'序列长度',raw_id:'原始编号',source_version:'来源版本',cid:'PubChem CID',title:'名称',identity_basis:'身份依据',source_id:'来源编号'};
+const fieldNames={chemical_id:"物质编号",entity_key:"对象标识",node_id:"节点编号",degree:"关联数",label:"名称",kind:"索引类型",source_identifier:'来源标识',source_degree:'观测关系数',record_id:'来源记录',provider:'提供方',domain:'资料领域',property_name:'指标',value:'结果数值',value_text:'原始结果',unit:'单位',temperature_c:'温度（°C）',species:'来源物种',support_type:'支持类型',source_url:'来源网址',asset_path:'来源文件',source_file:'来源文件',source_row:'来源行号',reference:'引用',exposure_conditions:'实验条件',gene_id:'基因编号',protein_id:'蛋白编号',pathway_id:'通路编号',taxon_id:'库内物种编号',ncbi_taxid:'NCBI TaxID',scientific_name:'科学名称',name:'名称',description:'来源描述',gene_label:'基因标签',sequence_length:'序列长度',raw_id:'原始编号',source_version:'来源版本',cid:'PubChem CID',title:'名称',identity_basis:'身份依据',source_id:'来源编号'};
 const values={experimental:'实验结果',pending_verification:'尚待核对',inferred_annotation:'推定注释',model_prediction:'模型预测',toxicity:'毒性',properties:'理化性质',environment:'环境与体内过程',bioactivity:'生物作用'};
 const prefersReducedMotion=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
 // The drawer omits fields repeating the heading or object id, shows each label and value once,
 // and shortens local paths and long text; "查看来源记录" (all) keeps every field verbatim.
 const pathFields=new Set(['asset_path','source_file']);
 const fieldText=v=>Object.hasOwn(values,v)?values[v]:(typeof v==='object'?JSON.stringify(v):String(v));
-function RecordFields({node,all=false}){const seen=new Set(),list=Object.entries(node?.detail||{}).filter(([k,v])=>{if(all)return true;if(v===null||v===''||v===undefined)return false;if(!fieldNames[k]||String(v)===node.key||String(v)===node.label)return false;const id=fieldNames[k]+'|'+fieldText(v);if(seen.has(id))return false;seen.add(id);return true;}).slice(0,all?undefined:14);return <dl className={all?'record-fields':'record-fields compact'}>{list.map(([k,v])=>{const text=all?(v==null?"—":v===""?"（空字符串）":typeof v==="object"?JSON.stringify(v):String(v)):fieldText(v),short=!all&&pathFields.has(k)?text.split(/[\\/]/).pop():text;return <React.Fragment key={k}><dt>{all||!Object.hasOwn(fieldNames,k)?k:fieldNames[k]}</dt><dd title={!all&&(short!==text||text.length>60)&&text.length<=600?text:undefined}>{k==='source_url'&&/^https?:\/\//.test(v)?<a href={v} target="_blank" rel="noreferrer">{all?text:"查看原始来源"}</a>:short}</dd></React.Fragment>;})}</dl>;}
+function RecordFields({node,all=false}){const seen=new Set(),list=Object.entries(node?.detail||{}).filter(([k,v])=>{if(all)return true;if(v===null||v===''||v===undefined)return false;if(!fieldNames[k]||String(v)===node.key||String(v)===node.label)return false;const id=fieldNames[k]+'|'+fieldText(v);if(seen.has(id))return false;seen.add(id);return true;}).slice(0,all?undefined:14);return <dl className={all?'record-fields':'record-fields compact'}>{list.map(([k,v])=>{const text=all?(v==null?"—":v===""?"（空字符串）":typeof v==="object"?JSON.stringify(v):String(v)):fieldText(v),short=!all&&pathFields.has(k)?text.split(/[\\/]/).pop():text;return <React.Fragment key={k}><dt>{Object.hasOwn(fieldNames,k)?<>{fieldNames[k]}{all&&<small>{k}</small>}</>:k}</dt><dd title={!all&&(short!==text||text.length>60)&&text.length<=600?text:undefined}>{k==='source_url'&&/^https?:\/\//.test(v)?<a href={v} target="_blank" rel="noreferrer">{all?text:"查看原始来源"}</a>:short}</dd></React.Fragment>;})}</dl>;}
 function SourceRecord({source,transport}){
  const [result,set]=useState(null),[attempt,retry]=useState(0);
  useEffect(()=>{
@@ -101,14 +101,14 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
  async function expand(node=selected){
   if(!node||handlers.current.expanding)return;const state=expansions.current.get(node.id);
   if(state&&!state.more){cancelPendingFocus();showNeighborhood(node.id);return;}
-  const focusVersion=handlers.current.focusVersion||0,cameraVersion=renderer.current?.userCameraVersion,job=begin('正在展开真实来源关系');
+  const focusVersion=handlers.current.focusVersion||0,cameraVersion=renderer.current?.userCameraVersion,job=begin('正在展开来源关系');
   handlers.current.expanding=true;setExpandingId(node.id);setError('');
   try{
    const value=await request("expand",{id:node.id,offset:state?.offset||0}),next={offset:value.nextOffset||0,more:Boolean(value.hasMore),count:value.nodes?.length||0,scopeNotice:value.scopeNotice};
    expansions.current.set(node.id,next);setExpanded(v=>({...v,[node.id]:next}));
    const focusHere=focusVersion===(handlers.current.focusVersion||0);if(focusHere)focusLater(node.id,true,cameraVersion);
    // Nothing new: refocus now, unless a pending layout still has to draw the object.
-   if(!materialize(value,{label:'正在展开真实来源关系'})&&focusHere&&!layoutJob.current){focusLater(null,false);showNeighborhood(node.id,cameraVersion);}
+   if(!materialize(value,{label:'正在展开来源关系'})&&focusHere&&!layoutJob.current){focusLater(null,false);showNeighborhood(node.id,cameraVersion);}
    if(value.scopeNotice)notify(value.scopeNotice);
   }catch(e){if(e.name!=='AbortError'&&alive.current)setError(e.message);}
   finally{handlers.current.expanding=false;if(alive.current)setExpandingId('');end(job);}

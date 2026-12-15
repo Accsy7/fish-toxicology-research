@@ -1,4 +1,4 @@
-FishToxicology 2.0.0-rc.3　Windows x64 候选版
+FishToxicology 2.0.0-rc.4　Windows x64 候选版
 
 从开始菜单打开 FishToxicology。浏览器连接本机服务。安装和启动均不会自动下载研究资料。
 关闭标签页后后台任务仍可运行。完全关闭时，请选择右上角或 Windows 通知区域的「退出软件」。
@@ -23,18 +23,23 @@ FishToxicology 2.0.0-rc.3　Windows x64 候选版
               ECOTOX 拒绝访问时，可从获准的原始日期 ZIP 和可信摘要接入。
 
 查询和关系图
-  Search → Quick search　按编号和名称查询，支持快速导出本页。
-  Search → Sources　　　跨表检索或按字段、范围筛选，点「详情」看原始行和关联资料。
-                          可跨页勾选物质。比较时默认每组 4 种，支持自选、停止、继续和调整条件。
-                          比较 CSV 只包含已读取的物质及记录。还有记录时可继续读取。
-  Network　　　　　　　点对象查来源。局部图支持拖动、固定、Shift 框选和双击展开。
-                          完整观测索引就绪后，可在总览切换分层或全量。连线表示资料对应关系。
-                          画布下方可保存视图、导入导出布局。PNG 保留当前视口和示例标记。
+  Search　　　　　　　从左侧六类目录进入。按名称、编号、类别或物种筛选。
+                        物质档案的 Read evidence 可追到实验条件、原值和出处。
+                        勾选两项后点 Compare。分栏比较默认每组 4 种。比较 CSV 只含已读结果。
+                        通路详情可查看成员。历史笔记、既有分析与实验结果分开。
+  快速查询　　　　　　按编号和名称查询，支持快速导出本页。
+  来源与筛选　　　　　跨表检索或按原始字段、范围筛选。点「详情」看来源行。
+  Network　　　　　　　首屏显示全库资料的分层切片。可查找对象、展开关系、固定位置与查看来源记录。
+                        「资料范围」里可以按表查关系，或在索引完整时打开完整观测关系图。
+                        从详情页进入 Network 可定位当前记录。双击分组展开，勾选对象后核对读取进度。
+                        「逐层展开与布局」可分批展开邻域、框选和撤销。画布设置支持恢复布局。
+                        PNG 只保存当前画面。连线只表示来源中的联系，不能凭距离判断效应。
   Personal documents　　可导入 PDF、TXT、MD、CSV、TSV 和 XLSX，每份至多 32 MiB。
                           关键词检索无需模型。扫描件不执行 OCR。结果请回到原件核对。
                           如需语义检索，要先配置并明确同意使用本机模型。备份 ZIP 和整库 ZIP 分开恢复。
 
 保存数据
+  Search → Export 可保存当前页、全部匹配、选择的物质、整库 ZIP 或整库 Excel。
   Downloads 的 Excel 和 SQL 默认选择全库可读记录，也可指定表、筛选结果和当前页。
   可按需要设置文件名、起始行和条数。留空上限时读取全部选中记录，大库建议按用途拆分。
   Excel 按表分工作表。SQL 写入 catalog_records，保留来源和逐条 JSON。单表 CSV 按源字段导出。
@@ -50,8 +55,8 @@ FishToxicology 2.0.0-rc.3　Windows x64 候选版
   保留 manager\backups 中同名的 management-*.sqlite 和 .json。恢复会保留原管理数据库。
 
 路径和卸载
-  程序　　　　%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.3
-  卸载　　　　%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.3\Uninstall.exe
+  程序　　　　%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.4
+  卸载　　　　%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.4\Uninstall.exe
   管理记录　　%LOCALAPPDATA%\FishToxicology\Desktop2
   新建资料库　所选目录下的 FishToxicology-Library。保留 .fish-v2，导出任务的文件在 .fish-v2\exports。
   升级前备份管理记录及资料库，再完全退出。不同版本独立安装，共用管理记录，一次只打开一个。

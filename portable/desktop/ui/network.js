@@ -398,11 +398,11 @@ function mountGraph(){
   dst.innerHTML=graphShell(data);
   mountLayerTools(dst);
   const g=layoutGraph(data),canvas=$("#network-canvas"),viewport=canvas.parentElement;
-  let width,height,camera={x:0,y:0,k:1},fitScale=1,drag=null,hover=null;
+  let width,height,yScale=1,camera={x:0,y:0,k:1},fitScale=1,drag=null,hover=null;
   let motion=false,showLabels=true,nodeSize=1,edgeWeight=1,spring=.5,animation=0;
   let selected=g.byId.get(data.selected)||g.nodes[0],group=new Set(),benchmark=null;
   const moves=[];
-  const point=p=>({x:width/2+(p.x-camera.x)*camera.k,y:height/2+(p.y-camera.y)*camera.k});
+  const point=p=>({x:width/2+(p.x-camera.x)*camera.k,y:height/2+(p.y-camera.y)*camera.k*yScale});
   const undo=()=>{if(moves.length){for(const [p,x,y,f] of moves.pop()){p.x=x;p.y=y;p.fixed=f}save();draw();select(selected)}};
   function snapshot(list){moves.push([...list].map(p=>[p,p.x,p.y,p.fixed]));if(moves.length>40)moves.shift()}
   function save(){
@@ -414,9 +414,12 @@ function mountGraph(){
     const xs=g.nodes.map(p=>p.x),ys=g.nodes.map(p=>p.y);
     const x=Math.min(...xs),y=Math.min(...ys),w=Math.max(...xs)-x,h=Math.max(...ys)-y;
     const inset=Math.min(44,height*.11);
-    fitScale=Math.max(.02,Math.min(1.65,(width-Math.min(width*.33,134))/Math.max(1,w),
-      (height-Math.min(height*.42,106+inset))/Math.max(1,h)));
-    camera={x:x+w/2,y:y+h/2+inset*.65/fitScale,k:fitScale};
+    const fitX=(width-Math.min(width*.33,134))/Math.max(1,w);
+    const fitY=(height-Math.min(height*.42,106+inset))/Math.max(1,h);
+    // Space sparse rows in portrait view without changing saved world positions.
+    yScale=height>width&&g.nodes.length<80?Math.max(1,Math.min(2.1,fitY/fitX)):1;
+    fitScale=Math.max(.02,Math.min(1.65,fitX,fitY/yScale));
+    camera={x:x+w/2,y:y+h/2+inset*.65/(fitScale*yScale),k:fitScale};
   }
   function draw(ctx=canvas.getContext("2d"),capture=false){
     if(!canvas.isConnected)return;
@@ -503,7 +506,7 @@ function mountGraph(){
     animation++;
     const k=Math.max(fitScale/4,Math.min(fitScale*24,camera.k*f));
     camera.x+=(x-width/2)*(1/camera.k-1/k);
-    camera.y+=(y-height/2)*(1/camera.k-1/k);
+    camera.y+=(y-height/2)*(1/camera.k-1/k)/yScale;
     camera.k=k;draw();save()
   }
   function locate(p){
@@ -576,7 +579,7 @@ function mountGraph(){
       if(hit!==hover){hover=hit;canvas.title=hit?.node.label||"";canvas.classList.toggle("over",!!hit);draw()}
       return
     }
-    const dx=(x-drag.x)/camera.k,dy=(y-drag.y)/camera.k;
+    const dx=(x-drag.x)/camera.k,dy=(y-drag.y)/(camera.k*yScale);
     drag.px=x;drag.py=y;
     if(drag.box){
       group.clear();

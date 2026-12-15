@@ -12,7 +12,7 @@
 
 An AI plugin for studying **the toxicity of organic pollutants in fish**. It combines a SQLite database, a database frontend, AI analysis and computational tools to compare risks and select compounds for experiments.
 
-The [Windows Desktop 2 candidate](portable/desktop/README.md) builds from this repository. It includes a per-user installer, a program-only uninstaller, resumable downloads and backup recovery. Search across local sources, compare substances, explore the Network view, export selected or complete tables and transfer the active library as a verified ZIP. See the [migration checklist](portable/desktop/原版功能核对.md) for coverage and data prerequisites. It ships without personal materials or a research database. See also the [offline synonym tool](portable/SYNONYMS.md) and [legacy recovery notes](portable/README.md). These are separate from the plugin prerelease linked above.
+The [Windows Desktop 2 candidate](portable/desktop/README.md) builds from this repository. It includes a per-user installer, a program-only uninstaller, resumable downloads and backup recovery. Search six catalogs, compare substance profiles and follow records through three views in Network. The catalog overview uses a sample. Open the complete observation index or a filtered graph for a different scope. Export selected tables or transfer the active library as a verified ZIP. See the [migration checklist](portable/desktop/原版功能核对.md) for coverage and data prerequisites. It ships without personal materials or a research database. See also the [offline synonym tool](portable/SYNONYMS.md) and [legacy recovery notes](portable/README.md). These are separate from the plugin prerelease linked above.
 
 ## What is included
 
