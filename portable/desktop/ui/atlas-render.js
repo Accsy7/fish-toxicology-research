@@ -1,4 +1,58 @@
 "use strict";
+// Accumulate every visible link into a screen-space density image on large
+// networks. Rasterise along the longer axis, clipping before stepping so the
+// work per edge is bounded by the viewport even at 120x zoom. Pixel counts are
+// separate from the immutable index used for selection and source inspection.
+function atlasDensity(ctx,data,bw,bh,ox,oy,dpi){
+  const {n,N,off,rel,x,y,restricted,relevant}=data;
+  const w=ctx.canvas.width,h=ctx.canvas.height;
+  const density=new Uint32Array(w*h),xs=new Int32Array(N),ys=new Int32Array(N);
+  for(let i=0;i<N;i++){
+    xs[i]=Math.floor((x[i]*bw+ox)*dpi);ys[i]=Math.floor((y[i]*bh+oy)*dpi)
+  }
+  let lines=0;
+  for(let i=0;i<n;i++){
+    if(restricted&&!relevant[i])continue;
+    const ax=xs[i],ay=ys[i];
+    for(let j=off[i];j<off[i+1];j++){
+      const b=n+rel[j];
+      if(restricted&&!relevant[b])continue;
+      const bx=xs[b],by=ys[b];
+      if((ax<0&&bx<0)||(ay<0&&by<0)||(ax>=w&&bx>=w)||(ay>=h&&by>=h))continue;
+      const dx=bx-ax,dy=by-ay;
+      let hit=false;
+      if(!dx&&!dy){density[ay*w+ax]++;hit=true}
+      else if(Math.abs(dx)>=Math.abs(dy)){
+        const start=Math.max(0,Math.min(ax,bx)),end=Math.min(w-1,Math.max(ax,bx)),slope=dy/dx;
+        let v=ay+.5+(start-ax)*slope;
+        if(ay>=0&&ay<h&&by>=0&&by<h){
+          for(let u=start;u<=end;u++,v+=slope)density[(v|0)*w+u]++;
+          hit=true
+        }else{
+          for(let u=start;u<=end;u++,v+=slope)if(v>=0&&v<h){density[(v|0)*w+u]++;hit=true}
+        }
+      }else{
+        const start=Math.max(0,Math.min(ay,by)),end=Math.min(h-1,Math.max(ay,by)),slope=dx/dy;
+        let u=ax+.5+(start-ay)*slope;
+        if(ax>=0&&ax<w&&bx>=0&&bx<w){
+          for(let v=start;v<=end;v++,u+=slope)density[v*w+(u|0)]++;
+          hit=true
+        }else{
+          for(let v=start;v<=end;v++,u+=slope)if(u>=0&&u<w){density[v*w+(u|0)]++;hit=true}
+        }
+      }
+      if(hit)lines++
+    }
+  }
+  const img=ctx.createImageData(w,h),rgb=img.data;
+  for(let i=0;i<density.length;i++){
+    const ink=Math.min(.64,Math.log1p(density[i])*.057);
+    rgb[4*i]=249-130*ink;rgb[4*i+1]=252-100*ink;rgb[4*i+2]=253-81*ink;rgb[4*i+3]=255
+  }
+  ctx.putImageData(img,0,0);
+  return lines
+}
+
 // Shared drawing code for the UI fallback and the isolated full graph worker.
 function paintAtlas(ctx,data,view){
   const {n,e,off,rel,kind,N,areas,degree,x,y,colors,focus,relevant,restricted,visibleCount}=data;
@@ -12,21 +66,25 @@ function paintAtlas(ctx,data,view){
   // All nodes are kept for hit-testing. Edges are thinned only for the
   // overview, never when counting or selecting a neighbourhood.
   const stride=all||restricted?1:Math.max(1,Math.floor(e/(16000*Math.sqrt(k))));
-  ctx.lineWidth=N>2000?.55:1;
-  ctx.strokeStyle=N>2000?"#7798ac0d":"#7798ac52";
   let lines=0;
-  ctx.beginPath();
-  for(let i=0;i<n;i++){
-    if(restricted&&!relevant[i])continue;
-    for(let j=off[i];j<off[i+1];j+=stride){
-      const b=n+rel[j];
-      if(restricted&&!relevant[b])continue;
-      if((xx(i)<0&&xx(b)<0)||(yy(i)<0&&yy(b)<0)||(xx(i)>width&&xx(b)>width)||(yy(i)>height&&yy(b)>height))continue;
-      ctx.moveTo(xx(i),yy(i));ctx.lineTo(xx(b),yy(b));
-      if(++lines%4096===0){ctx.stroke();ctx.beginPath()}
+  const density=stride===1&&e>100000&&(!restricted||visibleCount>50000);
+  if(density)lines=atlasDensity(ctx,data,bw,bh,ox,oy,dpi);
+  else{
+    ctx.lineWidth=N>2000?.55:1;
+    ctx.strokeStyle=N>2000?"#7798ac0d":"#7798ac52";
+    ctx.beginPath();
+    for(let i=0;i<n;i++){
+      if(restricted&&!relevant[i])continue;
+      for(let j=off[i];j<off[i+1];j+=stride){
+        const b=n+rel[j];
+        if(restricted&&!relevant[b])continue;
+        if((xx(i)<0&&xx(b)<0)||(yy(i)<0&&yy(b)<0)||(xx(i)>width&&xx(b)>width)||(yy(i)>height&&yy(b)>height))continue;
+        ctx.moveTo(xx(i),yy(i));ctx.lineTo(xx(b),yy(b));
+        if(++lines%4096===0){ctx.stroke();ctx.beginPath()}
+      }
     }
+    ctx.stroke();
   }
-  ctx.stroke();
   let nodes=0;
   const step=all?1:Math.max(1,Math.floor(visibleCount/(35000*Math.sqrt(k))));
   for(let i=N-1;i>=0;i-=(i<=n||restricted?1:Math.min(step,i-n))){
@@ -44,7 +102,7 @@ function paintAtlas(ctx,data,view){
   if(restricted){
     ctx.beginPath();ctx.arc(xx(focus),yy(focus),13,0,Math.PI*2);ctx.strokeStyle="#10354d";ctx.lineWidth=2;ctx.stroke()
   }
-  return {nodes,lines}
+  return {nodes,lines,density}
 }
 
 if(typeof document==="undefined"){

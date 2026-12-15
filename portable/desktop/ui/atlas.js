@@ -93,7 +93,7 @@ async function showAtlas(t,focus=null){
           <label>显示范围<select id="atlas-mode"><option value="layer">总览 · 分层显示</option><option value="all">全量 · 全部观测对象</option></select></label>
           <h3>观测资料</h3><p>共 ${nfmt(m)} 条观测、${nfmt(n)} 个对象</p><ul class="atlas-domains">${domainsList}</ul>
           <div id="atlas-info"></div>
-          <p>颜色按资料类别区分。位置仅为阅读布局，分层时按缩放比例抽取部分观测点和连线。</p>
+          <p>颜色按资料类别区分。位置仅为阅读布局。分层时抽取部分点和线，全量大图中连线越密，底色越深。</p>
         </aside></div></div>
       <p class="graph-note">仅包括当前观测索引覆盖的资料。其他组件可从「来源与筛选」单独打开。联系不代表因果。</p>`;
     const canvas=$("#atlas-canvas"),viewport=canvas.parentElement;
@@ -121,7 +121,7 @@ async function showAtlas(t,focus=null){
       next=null
     }
     function status(counts){
-      info.textContent=(all||restricted?"全量":"分层")+" · 视口中绘制 "+nfmt(counts.nodes)+" 个节点";
+      info.textContent=(counts.density?"全量密度图":all||restricted?"全量":"分层")+" · "+nfmt(counts.nodes)+" 个节点 · "+nfmt(counts.lines)+" 条线";
       canvas.dataset.ready=all?"all":"layer"
     }
     function dispose(){
@@ -168,6 +168,7 @@ async function showAtlas(t,focus=null){
       next={id:++serial,view:current()};pump()
     }
     async function capture(out){
+      if(exporting)throw new Error("正在生成关系图，请稍候。");
       const v=current(out.canvas.width,out.canvas.height);
       if(worker){
         const bitmap=await new Promise((resolve,reject)=>{

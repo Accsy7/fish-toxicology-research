@@ -468,6 +468,14 @@ async function main(){
     // Deterministic invented topology matching the dimensions of the published index.
     // No source labels, data files or network traffic. Exercise the installed worker.
     const stress=await page.evaluate(async()=>{
+      // One horizontal, one vertical, one point and one completely off-screen link.
+      const tiny=document.createElement("canvas");tiny.width=7;tiny.height=7;
+      const gc=tiny.getContext("2d",{willReadFrequently:true});
+      const count=atlasDensity(gc,{n:4,N:8,off:[0,1,2,3,4],rel:[0,1,2,3],
+        x:[-8,3,6,9,10,3,6,15],y:[2,12,6,2,2,-1,6,3]},1,1,0,0,1);
+      const value=(x,y)=>gc.getImageData(x,y,1,1).data[0];
+      if(count!==3||value(0,2)>=value(0,0)||value(3,2)>=value(3,1)||value(6,6)>=value(0,0))
+        throw new Error("Atlas density clipping error");
       const n=47476,m=1011197,e=4356543;
       const raw=new ArrayBuffer(20+4*(n+e)+n+m);
       new Uint32Array(raw,0,4).set([0x31475446,n,m,e]);
@@ -482,7 +490,7 @@ async function main(){
       const source=decodeAtlas(raw);
       const layout=Math.round(performance.now()-start);
       const worker=new Worker("/atlas-render.js");
-      let heartbeat=0;
+      let heartbeat=0,preview;
       const pulse=setInterval(()=>heartbeat++,100);
       function paint(all){
         return new Promise((resolve,reject)=>{
@@ -491,6 +499,12 @@ async function main(){
             clearTimeout(timer);
             if(data.error)return reject(new Error(data.error));
             const {counts,elapsed,bitmap}=data;
+            if(all){
+              const canvas=document.createElement("canvas");canvas.width=bitmap.width;canvas.height=bitmap.height+26;
+              const g=canvas.getContext("2d");g.drawImage(bitmap,0,0);
+              graphWatermark(g,canvas.width,canvas.height,true,"合成负载检查  ·  1,058,673 nodes  ·  4,356,543 links");
+              preview=canvas.toDataURL("image/png").split(",")[1]
+            }
             bitmap.close();resolve({...counts,elapsed})
           };
           worker.onerror=e=>{clearTimeout(timer);reject(new Error(e.message))};
@@ -500,9 +514,12 @@ async function main(){
       try{
         worker.postMessage({source:{...source,restricted:false,visibleCount:n+m}});
         const layer=await paint(false),full=await paint(true);
-        return {layout,layer,full,heartbeat}
+        return {layout,layer,full,heartbeat,preview}
       }finally{worker.terminate();clearInterval(pulse)}
     });
+    fs.writeFileSync(path.join(folder,"atlas-density.png"),Buffer.from(stress.preview,"base64"));
+    delete stress.preview;
+    assert(stress.full.density&&!stress.layer.density);
     console.log("ATLAS_SYNTHETIC_RENDER_MS",JSON.stringify(stress));
     assert.equal(stress.full.nodes,1058673);
     assert.equal(stress.full.lines,4356543);
