@@ -112,6 +112,31 @@ class Workspace(unittest.TestCase):
         self.assertEqual(record["detail"]["value"],.25)
         self.assertFalse(any("prediction" in e["relation"] for e in result["edges"]))
 
+    def test_observation_workbench(self):
+        from catalog_graph_v2 import observation_graph
+        def read(op,**params):
+            return observation_graph(self.snap,dict(op=op,**params))
+        manifest=read("manifest")
+        self.assertEqual(manifest["nodeCount"],6183)
+        self.assertEqual(manifest["edgeCount"],10200)
+        self.assertEqual(manifest["overview"]["recordsByDomain"],
+                         dict(toxicity=1800,properties=1000,environment=600))
+        for key,info in manifest["buffers"].items():
+            self.assertEqual(len(read("buffer",name=key)[0]),info["bytes"])
+        hit=read("search",q="示例物质 A")
+        self.assertTrue(hit["exact"])
+        node=hit["nodes"][0]["node_id"]
+        self.assertEqual(node,0)
+        linked=read("neighbors",node=node)
+        self.assertEqual(linked["total"],8)
+        objects=read("nodes",ids=[0,linked["neighbors"][0]["node"]])["nodes"]
+        self.assertEqual([r["label"] for r in objects],["示例物质 A","演示指标 1"])
+        self.assertEqual(read("record",index=0)["record"]["record_id"],"EX-001")
+        for op,args in [("buffer",dict(name="../graph.sqlite3")),("record",dict(index=-1)),
+                        ("neighbors",dict(node=2783)),("nodes",dict(ids=[6183]))]:
+            with self.assertRaises(Fault):
+                read(op,**args)
+
     def test_catalog_search_and_expand(self):
         from catalog_graph_v2 import catalog_graph
         def get(op,**args):

@@ -329,6 +329,38 @@ async function main(){
     await cpu.screenshot({path:path.join(folder,"network-compat.png")});
     await cpu.close();
     console.log("PASS: original catalog workbench, four-domain sampling, all 12 modules, search, pin, export, layout restore and fallback");
+    await tool("资料范围").click();
+    await tool("打开完整观测关系图").click();
+    await page.waitForFunction(()=>document.querySelector("#interaction-state")?.textContent&&
+      JSON.parse(document.querySelector("#interaction-state").textContent).ready);
+    await page.locator("#points").waitFor();
+    assert((await page.locator("#graph-counts").innerText()).includes("6,183"));
+    await screenshot("observations",false);
+    await page.selectOption("#layout","expanded");
+    await page.waitForFunction(()=>JSON.parse(document.querySelector("#interaction-state").textContent).mode==="expanded");
+    await screenshot("observations-all",false);
+    await page.fill("#search","示例物质 A");
+    await page.locator('#search-results button[data-node="0"]').click();
+    await page.locator("#relation-detail button[data-record-node]").first().waitFor();
+    await page.locator("#expand-one").click();
+    await page.locator("#collapse").waitFor();
+    await screenshot("observations-focus",false);
+    await page.locator("#relation-detail button[data-record-node]").first().click();
+    await page.locator("#open-record").click();
+    await page.locator("dialog[open] .record-fields").getByText("EX-001",{exact:true}).waitFor();
+    await click("close");
+    const [imageNatural]=await Promise.all([page.waitForEvent("download"),page.locator("#export-png").click()]);
+    assert(fs.readFileSync(await imageNatural.path()).length>5000);
+    await page.locator("#layout-settings summary").click();
+    const [naturalLayout]=await Promise.all([page.waitForEvent("download"),page.locator("#download-view").click()]);
+    const naturalPath=await naturalLayout.path();
+    assert.equal(JSON.parse(fs.readFileSync(naturalPath,"utf8")).view.schema,"network-view-v2");
+    await page.setInputFiles("#import-view",naturalPath);
+    await page.locator("#notice").filter({hasText:"已恢复文件中的布局"}).waitFor();
+    await click("ws-graph-catalog");
+    await tool("探索关系").click();
+    await settled(page);
+    console.log("PASS: original observation viewer loaded all buffers, switched levels, traversed a source edge, opened the source and restored layout");
     await tool("按表查看关系").first().click();
     await page.locator("#network-canvas").waitFor();
     await page.locator('#node-detail [data-act="ws-graph-node"]').first().waitFor();
@@ -697,6 +729,7 @@ async function main(){
     console.log("PASS: installed Chrome UI on loopback, mobile and desktop layouts, query, exports, diagnostics");
   }catch(e){
     await screenshot("failure");
+    console.log("CANVAS",await page.locator(".qa-state").evaluateAll(list=>list.map(e=>e.dataset)).catch(()=>[]));
     console.log((await page.locator("body").innerText()).slice(-1700));
     throw e;
   }finally{await browser.close()}

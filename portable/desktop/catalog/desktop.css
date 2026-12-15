@@ -9,7 +9,12 @@
 .network-mode .catalog-network-root:fullscreen{width:100%;height:100%;background:#f6f9fb}
 .workspace .catalog-network-root{line-height:1.5}
 .workspace .catalog-network-root button{min-height:0}
-.workspace .catalog-network-root button:not(.picker-toggle,.picker-option,.module-card,.relation,.result,.fit):not(:has(img)){gap:0}
+.workspace .catalog-network-root .canvas-heading h1{line-height:1.13}
+.workspace .catalog-network-root .canvas-heading p{line-height:1.3}
+.workspace .catalog-network-root .drawer-heading{padding-top:21px;padding-bottom:14px}
+.workspace .catalog-network-root .module-compact button{justify-content:flex-start;line-height:1.65;gap:7px}
+.workspace .catalog-network-root .module-compact button small{margin-left:auto}
+.workspace .catalog-network-root .drawer-search .search-input input{font-family:inherit}
 .workspace .catalog-network-root :is(dt,dd){border:0;font-size:inherit;padding:0}
 .workspace .catalog-network-root :is(input,select){min-height:0}
 .workspace .catalog-network-root .range input{height:20px;padding:0}
@@ -59,3 +64,17 @@
  .workspace .catalog-network-root .canvas-heading .scope-line{flex-wrap:wrap;max-width:calc(100vw - 34px);gap:8px}
  .workspace .catalog-network-root .search-form{display:block}
 }
+
+.network-back{justify-content:space-between}
+.network-mode .native-network-shell{height:calc(100% - 40px)}
+.network-mode .natural-network-root button{min-height:0;line-height:1.45}
+.network-mode .natural-network-root .field input{min-height:0}
+.network-mode .natural-network-root button:has(img){align-items:center;justify-content:center}
+.network-mode .natural-network-root img{pointer-events:none}
+.network-mode .natural-network-root input[type=range]{min-height:20px;padding:0}
+.network-mode .natural-network-root :is(dt,dd){padding:0;border:0;font-size:inherit}
+.network-mode .natural-network-root #load-fish img{width:100%;height:auto}
+.network-mode .natural-network-root .legend{line-height:1.4}
+.network-mode .natural-network-root #drawer .drawer-header button{display:flex}
+.network-mode .natural-network-root #workbench:fullscreen{height:100dvh;width:100dvw}
+@media(max-width:570px){.network-back{padding:0 12px;gap:9px}}

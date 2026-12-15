@@ -1,3 +1,5 @@
+import {mountNaturalNetwork} from "./observation/controller.js";
+import {naturalNetworkTemplate} from "./observation/template.js";
 import React from "react";
 import {createRoot} from "react-dom/client";
 import {CatalogNetwork} from "./CatalogNetwork.jsx";
@@ -18,6 +20,11 @@ class CanvasBoundary extends React.Component {
 }
 window.CatalogWorkbench={
   clear(){saveNetworkSession(null)},
+  observations(element,props){
+    element.innerHTML=naturalNetworkTemplate;
+    const viewer=mountNaturalNetwork(element,props);
+    return ()=>viewer.dispose()
+  },
   mount(element,props){
     const root=createRoot(element);
     let sequence=0;

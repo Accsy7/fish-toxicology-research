@@ -27,6 +27,59 @@ function graphToolbar(indexed){
     ${indexed?btn("ws-graph-atlas","全量总览","secondary","","network"):""}
   </div></form>`
 }
+function fullObservationNetwork(panel){
+  const w=work,c=w.cat,version=c.token;
+  const context={available:!!w.result,summary:w.result&&currentTable(w.query.table)?.title};
+  const check=document.createElement("canvas").getContext("webgl2");
+  if(!check){
+    w.graphPane="atlas";w.atlas=true;
+    message("正在使用兼容绘制，资料范围保持不变。");
+    return showNetwork(panel)
+  }
+  check.getExtension("WEBGL_lose_context")?.loseContext();
+  panel.innerHTML=`<div class="network-back">${btn("ws-graph-catalog","← 返回全库资料关系","link")}
+     ${btn("ws-graph-compatible","兼容绘制","link")}</div>
+     <div class="native-network-shell"><div class="natural-network-root"></div></div>`;
+  const transport=async(url,{signal})=>{
+    const path=new URL(url,location.href),parts=path.pathname.split("/"),q=path.searchParams;
+    if(path.origin!==location.origin||parts[1]!=="api"||parts[2]!=="network"||work!==w||signal.aborted)
+      throw new DOMException("Closed","AbortError");
+    const blob=parts[3]==="data",args={token:version,op:blob?"buffer":parts[3]};
+    if(blob)args.name=parts[4];
+    if(args.op==="search")args.q=q.get("q")||q.get("id")||"";
+    if(args.op==="nodes")args.ids=q.get("ids").split(",").map(Number);
+    for(const k of ["offset","limit","index","node"])if(q.has(k))args[k]=Number(q.get(k));
+    const owner={},abort=()=>stopReading(owner);
+    signal.addEventListener("abort",abort,{once:true});
+    try{
+      const result=await readData(owner,"observation-graph",args,blob);
+      if(work!==w||signal.aborted)throw new DOMException("Closed","AbortError");
+      return blob?new Response(result):Response.json(result);
+    }catch(e){
+      if(signal.aborted)throw new DOMException("Closed","AbortError");
+      if(e?.title)throw new Error([e.title,e.detail,e.action].filter(Boolean).join(" "));
+      throw e
+    }finally{signal.removeEventListener("abort",abort)}
+  };
+  const dispose=CatalogWorkbench.observations($(".natural-network-root",panel),{version,context,transport,
+    onCurrentScope:()=>graphAction("browse-graph","",null).catch(failure),
+    onOpenRecord:async item=>{
+      if(w!==work)return;
+      const chemical=item.kind==="chemicals",name=chemical?"chemicals":"observations";
+      const t=c.tables.find(t=>t.name===name&&t.component==="base"&&!t.derived);
+      if(!t){message("此对象只有索引。请先接入相应的资料表。");return}
+      const field=chemical?"chemical_id":"record_id";
+      try{
+        const q={table:t.id,token:version,limit:1,offset:0,filters:[{field,op:"eq",value:String(item.id)}]};
+        const r=await readData(w.pageRead,"browse",q);
+        if(w!==work||!panel.isConnected)return;
+        if(!r.rows.length){message("此来源编号没有直接对应的资料行，可按标识查询。");return}
+        show("来源记录",rowDetails(r.rows[0]),btn("close","关闭"),true)
+      }catch(e){if(w===work&&panel.isConnected)failure(e)}
+    }
+  });
+  w.disposeCatalog=()=>{delete w.disposeCatalog;dispose()}
+}
 function mountCatalog(panel){
   const w=work,c=w.cat;
   const context={atlas:c.tables.some(t=>t.indexed&&t.complete),available:!!w.result,summary:w.result&&currentTable(w.query.table)?.title};
@@ -44,7 +97,7 @@ function mountCatalog(panel){
     }
   }
   const dispose=CatalogWorkbench.mount(panel.firstElementChild,{
-    context,catalogVersion:c.token,onTables:navigate("table"),onObservations:navigate("atlas"),onCurrentScope:navigate("query"),
+    context,catalogVersion:c.token,onTables:navigate("table"),onObservations:navigate("observations"),onCurrentScope:navigate("query"),
     async transport(args,signal){
       const owner={};
       const cancel=()=>stopReading(owner);
@@ -66,6 +119,7 @@ async function showNetwork(panel){
   work.disposeCatalog?.();
   work.destroyAtlas?.();
   if(!work.graphPane||work.graphPane==="catalog")return mountCatalog(panel);
+  if(work.graphPane==="observations")return fullObservationNetwork(panel);
   const q=work.graphQuery??={table:firstTable(false),term:"",offset:0,limit:5,token:work.cat.token};
   const index=work.cat.tables.find(t=>t.indexed);
   panel.innerHTML=`<div class="network-back">${btn("ws-graph-catalog","← 返回全库资料关系","link")}</div>
@@ -553,6 +607,7 @@ async function graphAction(action,id,b){
     return graphHref({table:t.id,filters,limit:1})
   }
   const a=action.slice(6),d=work.graph,q=work.graphQuery;
+  if(a==="compatible"){work.graphPane="atlas";work.atlas=true;return showNetwork($("#network-workspace"))}
   if(a==="catalog"){work.graphPane="catalog";work.atlas=false;return showNetwork($("#network-workspace"))}
   if(a==="fullscreen"){
     if(document.fullscreenElement)await document.exitFullscreen();

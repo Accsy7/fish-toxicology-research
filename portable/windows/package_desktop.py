@@ -141,7 +141,8 @@ def build_catalog(work,app):
     shutil.copy2(source/"assets/LICENSE-feather.txt",app/"licenses/Feather.txt")
     # No postinstall hooks. Resolve modules only in the temporary builder.
     shutil.copytree(source,staging/"src")
-    for entry,target in (("entry.jsx","catalog.js"),("layout-worker.js","catalog-worker.js")):
+    for entry,target in (("entry.jsx","catalog.js"),("layout-worker.js","catalog-worker.js"),
+                         ("observation/layout-worker.js","observation-worker.js")):
         run([staging/"esbuild.exe",staging/"src"/entry,"--bundle","--minify","--target=chrome100",
              "--loader:.svg=file","--asset-names=catalog-assets/[name]",
              "--outfile="+str(ui/target),"--legal-comments=inline"],cwd=staging,env={**os.environ,"NODE_PATH":""})

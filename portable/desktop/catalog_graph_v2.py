@@ -555,3 +555,145 @@ def catalog_graph(snap,args):
         if kind in MODULES and key:
             return graph.expand(kind,key,offset,100)
     raise Fault("invalid_request")
+
+# Logical names are fixed here; the client never supplies an on-disk path.
+BUFFERS={"entityKind":"u8","domain":"u8","provider":"u8","support":"u8",
+         "chemical":"u32","species":"u32","endpoint":"u32","target":"u32",
+         "extraChemicalRecord":"u32","extraChemicalNode":"u32"}
+
+
+def observation_graph(snap,args):
+    """Serve the original full-observation viewer through the authenticated desktop API."""
+    graph=CatalogGraph(snap)
+    op=request_text(args.get("op"),28)
+    if not graph.indexed:
+        raise Fault("missing","完整观测索引尚未接入。")
+    def buffer(name):
+        if name not in BUFFERS:
+            raise Fault("invalid_request")
+        return graph.binary(name+"."+BUFFERS[name])
+    def present(name):
+        return graph.folder+"/"+name+"."+BUFFERS[name] in graph.files
+    n=buffer("entityKind").stat().st_size
+    m=buffer("domain").stat().st_size
+    if not n or not m or n+m>32*1024**2:
+        raise Fault("bad_index","观测画布的对象总量超出了可用范围。")
+    if op=="buffer":
+        name=request_text(args.get("name"),40)
+        p=buffer(name)
+        if p.stat().st_size>128*1024**2:
+            raise Fault("bad_index","观测索引单列尺寸超出限制。")
+        data=p.read_bytes()
+        snap.ensure()
+        return data,"application/octet-stream","observations.bin"
+    if op=="manifest":
+        if n!=graph.sql(graph.index,"SELECT count(*) AS n FROM entities")[0]["n"] or (
+                m!=graph.sql(graph.index,"SELECT count(*) AS n FROM records")[0]["n"]):
+            raise Fault("bad_index","观测目录与索引对象数不符。")
+        domains=Counter(buffer("domain").read_bytes())
+        if not set(domains)<=set(range(4)):
+            raise Fault("bad_index","观测类别索引异常。")
+        buffers={}
+        extra=("extraChemicalRecord","extraChemicalNode")
+        if present(extra[0])!=present(extra[1]):
+            raise Fault("bad_index","附加标识关联缺少对应列。")
+        for key,typ in BUFFERS.items():
+            if key in (*extra,"provider","support") and not present(key):
+                continue
+            size=buffer(key).stat().st_size
+            if ((key not in extra and size!=(n if key=="entityKind" else m*(1 if typ=="u8" else 4)))
+                    or (key in extra and (size%4 or size>128*1024**2))):
+                raise Fault("bad_index","观测索引列长度与目录不符。")
+            buffers[key]=dict(url="/data/"+key,bytes=size,dtype="uint8" if typ=="u8" else "uint32")
+        if present(extra[0]) and buffers[extra[0]]["bytes"]!=buffers[extra[1]]["bytes"]:
+            raise Fault("bad_index")
+        if sum(f["bytes"] for f in buffers.values())>256*1024**2:
+            raise Fault("bad_index","当前索引超出交互画布的内存范围，请使用分层总览。")
+        adjacent=graph.binary("adjOffsets.u32")
+        if adjacent.stat().st_size!=4*(n+1) or words(adjacent,0)[0]!=0:
+            raise Fault("bad_index")
+        edges=words(adjacent,n)[0]
+        if graph.binary("adjRecords.u32").stat().st_size!=4*edges:
+            raise Fault("bad_index")
+        overview=dict(recordsByDomain={d:domains[i] for i,d in enumerate(DOMAIN) if domains[i]})
+        dictionaries=dict(nodeKind=list(GRAPH_KINDS)+["observation"])
+        for filename in ("manifest.json","network-manifest.json"):
+            if graph.folder+"/"+filename in graph.files:
+                source=graph.binary(filename)
+                if source.stat().st_size>4*1024**2:
+                    break
+                try:
+                    raw=json.loads(source.read_bytes())
+                except (ValueError,UnicodeError):
+                    break
+                # Only read data labels. Do not import URLs or buffer locations.
+                if isinstance(raw,dict) and raw.get("entityCount")==n and raw.get("recordCount")==m:
+                    names=raw.get("dictionaries",{})
+                    if isinstance(names,dict) and isinstance(names.get("provider"),list):
+                        dictionaries["provider"]=[str(s)[:180] for s in names["provider"][:256]]
+                break
+        result=dict(nodeCount=n+m,recordCount=m,entityCount=n,observationNodeStart=n,edgeCount=edges,
+                    catalogVersion="示例库" if snap.example else snap.pins["base"].g["revision"][:12],
+                    example=snap.example,buffers=buffers,scope=dict(sourceRecordIdSha256=snap.token),
+                    overview=overview,dictionaries=dictionaries)
+    elif op=="overview":
+        result=dict(catalogCollections=[dict(label="观测来源记录",count=m),dict(label="观测内对象",count=n)])
+    elif op=="neighbors":
+        node=request_int(args.get("node"),0,n-1)
+        offset=request_int(args.get("offset",0),0,m)
+        limit=request_int(args.get("limit",8),1,100)
+        a,b=words(graph.binary("adjOffsets.u32"),node,2)
+        if b<a or 4*b>graph.binary("adjRecords.u32").stat().st_size:
+            raise Fault("bad_index")
+        count=min(limit,max(0,b-a-offset))
+        values=words(graph.binary("adjRecords.u32"),a+offset,count) if count else []
+        if any(v>=m for v in values):
+            raise Fault("bad_index")
+        result=dict(total=b-a,neighbors=[dict(node=v+n,recordIndex=v) for v in values])
+    elif op in ("nodes","search","record"):
+        if op=="nodes":
+            ids=args.get("ids")
+            if not isinstance(ids,list) or not 1<=len(ids)<=100:
+                raise Fault("invalid_request")
+            indices=[request_int(i,0,n+m-1) for i in ids]
+        elif op=="record":
+            indices=[request_int(args.get("index"),0,m-1)+n]
+        else:
+            term=request_text(args.get("q"),512)
+            if not term:
+                return dict(nodes=[],exact=False)
+            indices=[v["idx"]+n for v in graph.sql(graph.index,"SELECT idx FROM records WHERE record_id=? LIMIT 10",[term])]
+            indices.extend(v["node_id"] for v in graph.sql(graph.index,
+                "SELECT node_id FROM entities WHERE entity_key=? OR label=? LIMIT 10",[term,term]))
+            exact=bool(indices)
+            if not indices:
+                indices=[r["node_id"] for r in graph.sql(graph.index,
+                         "SELECT node_id FROM entities WHERE instr(lower(label),lower(?)) OR "
+                         "instr(lower(entity_key),lower(?)) LIMIT 10",[term,term])]
+            indices=indices[:10]
+        lookup={}
+        if any(i<n for i in indices):
+            for r in graph.sql(graph.index,"SELECT * FROM entities WHERE node_id IN (SELECT value FROM json_each(?))",
+                               [pack([i for i in indices if i<n])]):
+                lookup[r["node_id"]]=r
+        if any(i>=n for i in indices):
+            rows=graph.sql(graph.index,"SELECT idx,record_id FROM records WHERE idx IN (SELECT value FROM json_each(?))",
+                           [pack([i-n for i in indices if i>=n])])
+            details={}
+            if "observation" in graph.direct:
+                details={r["record_id"]:r for r in graph.rows(*graph.direct["observation"],[r["record_id"] for r in rows])}
+            for r in rows:
+                row=details.get(r["record_id"],{"record_id":r["record_id"]})
+                lookup[n+r["idx"]]=dict(row,node_id=n+r["idx"],kind="observation",
+                    label=row.get("property_name") or row["record_id"])
+        if any(i not in lookup for i in indices):
+            raise Fault("bad_index","观测关系中的对象缺少对应记录。")
+        result=dict(nodes=[lookup[i] for i in indices])
+        if op=="search":
+            result.update(exact=exact)
+        if op=="record":
+            result=dict(record=lookup[indices[0]])
+    else:
+        raise Fault("invalid_request")
+    snap.ensure()
+    return result

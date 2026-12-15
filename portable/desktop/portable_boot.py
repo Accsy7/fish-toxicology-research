@@ -30,6 +30,7 @@ STATIC={"/":("index.html","text/html; charset=utf-8"),
         "/atlas-render.js":("atlas-render.js","text/javascript; charset=utf-8"),
         "/catalog.css":("catalog.css","text/css; charset=utf-8"),
         "/catalog.js":("catalog.js","text/javascript; charset=utf-8"),
+        "/observation-worker.js":("observation-worker.js","text/javascript; charset=utf-8"),
         "/catalog-worker.js":("catalog-worker.js","text/javascript; charset=utf-8"),
         "/atlas.js":("atlas.js","text/javascript; charset=utf-8"),
         "/papers.js":("papers.js","text/javascript; charset=utf-8"),
@@ -94,7 +95,7 @@ def read_request(s,action,data):
     library=data.get("library")
     if (not isinstance(library,str) or not isinstance(request,str) or
             not re.fullmatch("[0-9a-f-]{32,36}",request) or
-            action not in ("stop-read","browse","profile","network","catalog-graph","atlas","catalogue","inventory")):
+            action not in ("stop-read","browse","profile","network","catalog-graph","observation-graph","atlas","catalogue","inventory")):
         raise Fault("invalid_request")
     key=(library,request)
     with READ_LOCK:
@@ -197,7 +198,7 @@ def api(s,action,data,cancel=lambda:None):
         if job["library"]!=key:
             raise Fault("invalid_request")
         return dict(events=store.events(job["id"]))
-    if action in ("catalogue","browse","network","catalog-graph","atlas","atlas-labels","layout","profile","attachment","inventory","export-plan"):
+    if action in ("catalogue","browse","network","catalog-graph","observation-graph","atlas","atlas-labels","layout","profile","attachment","inventory","export-plan"):
         from catalogue_v2 import Snapshot
         from network_v2 import network
         from exports_v2 import metadata
@@ -221,6 +222,9 @@ def api(s,action,data,cancel=lambda:None):
         if action=="atlas":
             from network_v2 import atlas
             return atlas(snap,args),"application/octet-stream","network.bin"
+        if action=="observation-graph":
+            from catalog_graph_v2 import observation_graph
+            return observation_graph(snap,args)
         if action=="catalog-graph":
             from catalog_graph_v2 import catalog_graph
             return catalog_graph(snap,args)
