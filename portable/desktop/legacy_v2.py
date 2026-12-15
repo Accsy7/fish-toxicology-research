@@ -3,7 +3,6 @@ from contextlib import closing
 import gzip
 import json
 from pathlib import Path,PurePosixPath
-import shutil
 import sqlite3
 import tempfile
 
@@ -12,7 +11,7 @@ from assets_v2 import member,verify,relative,generation,copy_verified
 from diagnostics import Fault
 from library_v2 import scoped
 from queries_v2 import rdonly
-from store_v2 import safe,identity
+from store_v2 import safe
 from transport import MIB,check_room,publish
 
 # Group names do not resolve to executable adapters or external URLs.
@@ -59,7 +58,7 @@ def entries(service,key,args,cancel=lambda:None):
     listing,rows=manifest(service,root,record.get("owner"),args.get("owner"),cancel)
     # Inspect only exact paths declared by the pinned list. Never walk a whole disk.
     roots=[src]+[p for prefix in ("current","public-base-data","base-data","prepared-materials","software/app")
-                 if (p=member(src,prefix)).is_dir()]
+                 if (p:=member(src,prefix)).is_dir()]
     sources={name:[] for name in GROUPS}
     skipped={name:0 for name in GROUPS}
     for i,row in enumerate(rows):
