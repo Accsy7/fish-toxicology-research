@@ -213,6 +213,45 @@ class Workspace(unittest.TestCase):
         with self.assertRaises(Fault):
             atlas(self.snap,dict(table=self.tables["taxa"]))
 
+    def test_domain_sample_preserves_original_ranks(self):
+        from catalog_graph_v2 import CatalogGraph
+        domain=bytes((i*i+3*i+i//4)%4 for i in range(76921))
+        counts=[domain.count(i) for i in range(4)]
+        totals=[min(a,b) for a,b in zip(counts,(1800,1000,600,600))]
+        seen=[0]*4
+        expected=[]
+        for i,d in enumerate(domain):
+            seen[d]+=1
+            if seen[d]*totals[d]//counts[d]!=(seen[d]-1)*totals[d]//counts[d]:
+                expected.append(i)
+        graph=CatalogGraph(self.snap)
+        path=self.folder/"domains.u8"
+        path.write_bytes(domain)
+        def sql(table,query):
+            return [] if "GROUP BY" in query else [{"n":len(domain)}]
+        with patch.object(graph,"binary",return_value=path),patch.object(graph,"sql",side_effect=sql):
+            self.assertEqual(graph.overview_ids(),expected)
+            path.write_bytes(domain+b"\x04")
+            with self.assertRaises(Fault):
+                graph.overview_ids()
+
+    def test_explicit_stop_is_not_a_validation_error(self):
+        import portable_boot as boot
+        from types import SimpleNamespace
+        from threading import Event
+        server=SimpleNamespace(closing=Event())
+        key=dict(library=self.key,read_id="a"*32)
+        def cancel_running(server,action,data,cancel):
+            self.assertTrue(boot.read_request(server,"stop-read",key)["stopped"])
+            cancel()
+        with patch.object(boot,"api",side_effect=cancel_running):
+            self.assertIs(boot.read_request(server,"browse",key),boot.STOPPED_READ)
+        self.assertFalse(boot.read_request(server,"stop-read",key)["stopped"])
+        for code in ("invalid_request","cancelled","version_conflict"):
+            with patch.object(boot,"api",side_effect=Fault(code)),self.assertRaises(Fault) as fault:
+                boot.read_request(server,"browse",key)
+            self.assertEqual(fault.exception.code,code)
+
     def test_research_reader(self):
         from research_v2 import menus
         t=self.tables["chemicals"]
@@ -314,6 +353,35 @@ class Workspace(unittest.TestCase):
         for bad in ("../file","CON","lpt1.xlsx","abc:xyz",r"bad\file","...","abc."):
             with self.assertRaises(Fault):
                 output_name("xlsx",dict(filename=bad),False,"abc")
+
+    def test_official_bioassay_headers(self):
+        from catalog_graph_v2 import catalog_graph
+        import duckdb
+        snap=Snapshot(self.app,self.key)
+        snap._catalogued=True
+        with tempfile.TemporaryDirectory(dir=self.folder) as td:
+            samples={
+                "assays":(["AID","BioAssay Name"],[("11","Sample assay"),("110","Other assay")]),
+                "activities":(["AID","CID","Activity Outcome"],[("11","72","Recorded"),("11","","No CID"),("110","73","Other")]),
+                "revoked":(["AID"],[("11",)]),
+            }
+            with duckdb.connect() as db:
+                for name,(columns,rows) in samples.items():
+                    db.execute("CREATE TABLE "+name+"("+",".join('"'+k+'" VARCHAR' for k in columns)+")")
+                    db.executemany("INSERT INTO "+name+" VALUES ("+",".join("?" for _ in columns)+")",rows)
+                    path=Path(td)/(name+".parquet")
+                    db.table(name).write_parquet(str(path))
+                    snap.add("bioassay",[str(path)],name,"parquet",columns,["VARCHAR"]*len(columns),[])
+            with patch.object(snap,"verified_parts",side_effect=lambda table,parts:parts):
+                found=catalog_graph(snap,dict(op="search",kind="assay",q="11"))["matches"]
+                self.assertEqual([x["label"] for x in found],["Sample assay"])
+                self.assertTrue(found[0]["detail"]["revoked"])
+                self.assertEqual(catalog_graph(snap,dict(op="search",kind="assay",q="Other"))["matches"][0]["key"],"110")
+                graph=catalog_graph(snap,dict(op="expand",id="assay:11"))
+                self.assertIn("撤销",graph["scopeNotice"])
+                self.assertEqual([n["label"] for n in graph["nodes"] if n["kind"]=="activity"],["Recorded","No CID"])
+                self.assertEqual([n["key"] for n in graph["nodes"] if n["kind"]=="identity"],["PubChemCID:72"])
+                self.assertEqual(len(graph["edges"]),3)
 
     def test_partition_paging(self):
         snap=Snapshot(self.app,self.key)

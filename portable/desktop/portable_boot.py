@@ -87,6 +87,7 @@ def request_exit(args):
 
 
 READS={}
+STOPPED_READ=object()
 READ_LOCK=threading.Lock()
 
 
@@ -114,6 +115,12 @@ def read_request(s,action,data):
             raise Fault("cancelled")
     try:
         return api(s,action,data,cancel)
+    except Fault as exc:
+        # Intentional navigation/stop has no remaining response body. Never
+        # turn a validation error or a failed read into a successful result.
+        if exc.code=="cancelled" and event.is_set():
+            return STOPPED_READ
+        raise
     finally:
         with READ_LOCK:
             READS.pop(key,None)
@@ -275,7 +282,8 @@ class Handler(BaseHTTPRequestHandler):
     def send_bytes(self,code,content,mime="application/json; charset=utf-8",filename=None):
         self.send_response(code)
         self.send_header("Content-Type",mime)
-        self.send_header("Content-Length",str(len(content)))
+        if code!=204:
+            self.send_header("Content-Length",str(len(content)))
         self.send_header("Cache-Control","no-store")
         self.send_header("X-Content-Type-Options","nosniff")
         self.send_header("Referrer-Policy","no-referrer")
@@ -335,6 +343,8 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(data,dict):
             raise Fault("invalid_request")
         result=read_request(s,path[5:],data)
+        if result is STOPPED_READ:
+            return self.send_bytes(204,b"")
         if isinstance(result,tuple):
             return self.send_bytes(200,*result)
         return self.reply(200,result)

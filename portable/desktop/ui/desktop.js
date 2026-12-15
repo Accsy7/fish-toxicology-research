@@ -78,6 +78,7 @@ async function api(action,data={},file=false){
   const res=await fetch("/api/"+action,{method:"POST",cache:"no-store",
     headers:{"Content-Type":"application/json","X-Fish-Session":token},
     body:JSON.stringify({library:state?.library,...data})});
+  if(res.status===204)throw {code:"cancelled",title:"已停止读取",action:"可以重新查询。"};
   if(!res.ok)throw (await res.json()).error;
   return file?res.blob():res.json();
 }

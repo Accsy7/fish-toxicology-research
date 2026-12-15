@@ -45,7 +45,7 @@ ID_FIELDS=("record_id","observation_id","taxon_id","ncbi_taxid","chemical_id","s
            "gene_id","protein_id","pathway_id","entity_id","id","test_id","result_id","document_id")
 NAME_FIELDS=("scientific_name","common_name","name","name_zh","chemical_name","preferred_name","label","synonym","chemical","title",
              "species","formula","molecular_formula","smiles","inchikey","dtxsid","source_url","reference","external_id",
-             "symbol","property_name","endpoint","key","term","text","passage","description")
+             "symbol","bioassay name","activity name","activity outcome","property_name","endpoint","key","term","text","passage","description")
 MAX_RECORD=16*1024*1024
 
 

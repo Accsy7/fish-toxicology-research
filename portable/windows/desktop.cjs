@@ -13,7 +13,15 @@ async function main(){
   page.setDefaultTimeout(18000);
   page.on("pageerror",e=>{errors.push(e.message);console.error(e.message)});
   const failures=[];
-  page.on("response",r=>{if(r.status()>=400)failures.push([new URL(r.url()).pathname,r.status()])});
+  page.on("response",async r=>{
+    const endpoint=new URL(r.url()).pathname;
+    if(r.status()>=400){
+      failures.push([endpoint,r.status()]);
+      const code=await r.json().then(v=>v.error?.code,()=>"invalid response");
+      console.log("HTTP_FAILURE",endpoint,r.status(),code);
+    }
+    if(r.status()===204)console.log("STOPPED_READ",endpoint);
+  });
   page.on("request",req=>{if(!req.url().startsWith(base+"/")&&!req.url().startsWith("blob:"))errors.push("Unexpected request")});
   const click=(a,id)=>page.locator('[data-act="'+a+'"]'+(id==null?"":'[data-id="'+id+'"]')).first().click();
   const visible=text=>page.getByText(text,{exact:true}).first().waitFor({state:"visible"});

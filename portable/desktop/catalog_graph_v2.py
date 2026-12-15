@@ -46,7 +46,7 @@ DIRECT={
     "protein":("proteins","protein_id",("name","accession","gene_label")),
     "pathway":("pathways","pathway_id",("name","label")),
     "source":("sources","source_id",("title","name","provider")),
-    "assay":("assays","aid",("title","name")),
+    "assay":("assays","aid",("BioAssay Name","title","name")),
 }
 COLUMNS=("record_id","provider","domain","property_name","value","value_text","unit",
          "temperature_c","species","support_type","source_url","asset_path","source_row",
@@ -78,10 +78,17 @@ class CatalogGraph:
         self.files=snap.pins["base"].data["files"] if "base" in snap.pins else {}
         self.indexed=bool(self.index and all(self.folder+"/"+name in self.files for name in (
             "domain.u8","chemical.u32","species.u32","endpoint.u32","adjOffsets.u32","adjRecords.u32")))
-        self.activities=self.table("activities","aid",component="bioassay",engine="parquet")
-        assays=self.table("assays","aid",component="bioassay",engine="parquet")
+        # Keep the spelling of the registered Parquet columns. Source exports
+        # use AID, CID, BioAssay Name and Activity Outcome, including spaces.
+        def source(name):
+            t=self.table(name,component="bioassay",engine="parquet")
+            aid=next((k for k in t["columns"] if k.casefold()=="aid"),None) if t else None
+            return (t,aid) if aid else (None,None)
+        self.activities,self.activity_aid=source("activities")
+        self.revoked,self.revoked_aid=source("revoked")
+        assays,aid=source("assays")
         if assays:
-            self.direct["assay"]=(assays,"aid")
+            self.direct["assay"]=(assays,aid)
         self.entity_counts={}
 
     def table(self,name,*required,component="base",engine="sqlite"):
@@ -160,8 +167,8 @@ class CatalogGraph:
         if path.stat().st_size>64*1024**2:
             raise Fault("bad_index","观测关系索引过大。")
         domain=path.read_bytes()
-        counts=Counter(domain)
-        if not domain or not set(counts)<=set(range(4)):
+        counts=[domain.count(k) for k in range(4)]
+        if not domain or sum(counts)!=len(domain):
             raise Fault("bad_index","观测分类索引不完整。")
         self.n_records=len(domain)
         self.entity_counts={r["kind"]:r["n"] for r in self.sql(self.index,
@@ -172,14 +179,16 @@ class CatalogGraph:
         # each entire stratum, independent of the on-disk record order.
         quotas=(1800,1000,600,600)
         totals=[min(counts[d],cap) for d,cap in enumerate(quotas)]
-        seen=[0]*4
+        # Accumulate the numerator instead of doing two divisions for every row.
+        remainder=[0]*4
         result=[]
-        for i,d in enumerate(domain):
-            if not i%65536:
-                self.snap.cancel()
-            seen[d]+=1
-            if (seen[d]*totals[d])//counts[d]!=((seen[d]-1)*totals[d])//counts[d]:
-                result.append(i)
+        for start in range(0,len(domain),65536):
+            self.snap.cancel()
+            for i,d in enumerate(domain[start:start+65536],start):
+                remainder[d]+=totals[d]
+                if remainder[d]>=counts[d]:
+                    remainder[d]-=counts[d]
+                    result.append(i)
         return result
 
     def indexed_rows(self,ids,aliases=False):
@@ -413,8 +422,18 @@ class CatalogGraph:
     def direct_search(self,kind,term,offset,limit):
         t,key=self.direct[kind]
         if t["engine"]=="parquet":
-            with self.snap.stream(t,dict(term=term),limit,offset) as rows:
-                return list(rows)
+            params=dict(term=term)
+            if kind=="assay" and term.isdecimal():
+                params=dict(filters=[dict(field=key,op="eq",value=term)])
+            with self.snap.stream(t,params,limit,offset) as rows:
+                items=list(rows)
+            if kind=="assay" and items and self.revoked:
+                # These are the small, current revoked-ID lists, not the activity partitions.
+                with self.snap.stream(self.revoked,{}) as rows:
+                    withdrawn={str(row[self.revoked_aid]) for row in rows}
+                for row in items:
+                    row["revoked"]=str(row[key]) in withdrawn
+            return items
         fields=[k for k in DIRECT[kind][2] if k in t["columns"]]
         if not term:
             return self.read(t,tail=" LIMIT ? OFFSET ?",args=[limit,offset])
@@ -486,17 +505,26 @@ class CatalogGraph:
                     self.direct_node(other,r)
                 more=more or len(rows)>limit
         elif kind=="assay" and self.activities:
-            with self.snap.stream(self.activities,dict(filters=[dict(field="aid",op="eq",value=key)]),
+            if self.revoked:
+                check=dict(filters=[dict(field=self.revoked_aid,value=key)])
+                with self.snap.stream(self.revoked,check,1) as rows:
+                    retired=next(rows,None) is not None
+                self.nodes[origin]["detail"]["revoked"]=retired
+                if retired:
+                    notice="来源已撤销该测定编号，以下只保留来源历史关系。"
+            with self.snap.stream(self.activities,dict(filters=[dict(field=self.activity_aid,op="eq",value=key)]),
                                   limit+1,offset) as rows:
                 for i,r in enumerate(rows):
                     if i==limit:
                         more=True
                         break
-                    item=self.node("activity",key+":"+str(offset+i),r.get("activity_outcome") or r.get("outcome"),
+                    fields={k.casefold().replace(" ","_"):v for k,v in r.items()}
+                    item=self.node("activity",key+":"+str(offset+i),fields.get("activity_outcome") or fields.get("outcome"),
                                    {k:v for k,v in r.items() if k!="original_record"})
                     self.edge(item,origin,"activity-assay")
-                    if r.get("cid") is not None:
-                        self.edge(item,self.node("identity","PubChemCID:"+str(r["cid"])),"activity-cid")
+                    cid=str(fields.get("cid") or "")
+                    if cid.isdecimal() and 0<len(cid)<=12 and int(cid)>0:
+                        self.edge(item,self.node("identity","PubChemCID:"+cid),"activity-cid")
         elif "observation" in self.direct and kind in ("chemical","identity","source","observation","species","endpoint"):
             t,_=self.direct["observation"]
             col={"chemical":"chemical_id","identity":"chemical_id","source":"source_id",
