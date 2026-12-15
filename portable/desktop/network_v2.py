@@ -336,3 +336,52 @@ def network(snap,params):
                     break
                 graph.data(t,row,i+begin)
     return graph.result(begin,t["id"])
+
+
+def layout(snap,args):
+    """Key positions by actual node set and generation, never write to source data."""
+    import json
+    import re
+    import math
+    t=snap.table(args.get("table"))
+    ids=args.get("nodes")
+    if (not isinstance(ids,list) or not 1<=len(ids)<=1800 or
+            any(not isinstance(k,str) or not re.fullmatch("[a-f0-9]{20}",k) for k in ids) or len(set(ids))!=len(ids)):
+        raise Fault("invalid_request")
+    key="network-layout:"+signature([snap.token,t["id"],sorted(ids)])
+    payload=args.get("layout")
+    if payload is None:
+        with snap.service.store.connection() as db:
+            saved=db.execute("SELECT value FROM settings WHERE key=?",(key,)).fetchone()
+        if not saved:
+            return dict(layout=None)
+        payload=json.loads(saved[0])
+    def number(x):
+        return type(x) in (int,float) and abs(x)<1e7 and math.isfinite(x)
+    def invalid():
+        raise Fault("invalid_request","布局与当前版本或已显示节点不匹配。")
+    if (not isinstance(payload,dict) or payload.get("schema")!=1 or
+            payload.get("token")!=snap.token or payload.get("table")!=t["id"] or
+            payload.get("selected") not in ids):
+        invalid()
+    points=payload.get("points")
+    camera=payload.get("camera")
+    options=payload.get("options")
+    if (not isinstance(points,dict) or set(points)!=set(ids) or
+            any(not isinstance(p,list) or len(p)!=3 or not number(p[0]) or not number(p[1])
+                or type(p[2]) is not bool for p in points.values())):
+        invalid()
+    if (not isinstance(camera,dict) or set(camera)!={"x","y","k"} or
+            not all(number(v) for v in camera.values()) or not 0<camera["k"]<=100):
+        invalid()
+    if (not isinstance(options,dict) or set(options)!={"showLabels","nodeSize","edgeWeight","spring"}
+            or type(options["showLabels"]) is not bool or
+            any(not number(options[k]) or not .1<=options[k]<=2 for k in ("nodeSize","edgeWeight","spring"))):
+        invalid()
+    clean=dict(schema=1,token=snap.token,table=t["id"],points=points,camera=camera,selected=payload["selected"],options=options)
+    snap.ensure()
+    if args.get("layout") is None:
+        return dict(layout=clean)
+    with snap.service.store.connection(write=True) as db:
+        db.execute("INSERT OR REPLACE INTO settings VALUES(?,?)",(key,pack(clean)))
+    return dict(saved=True)

@@ -4,6 +4,7 @@ let work={};
 function syncWorkspace(){
   const stamp=JSON.stringify([state.library,state.online,state.versions.filter(v=>v.active).map(v=>v.id).sort()]);
   if(work.stamp===stamp)return;
+  work.destroyAtlas?.();
   for(const owner of [work.scan,work.compare,work.pageRead,work.graphRead])stopReading(owner);
   work={stamp,pageRead:{},graphRead:{},scopes:{},trail:[],selection:new Set(),chosen:new Map(),lookup:{},page:25};
   if(modal.open&&modal.querySelector("[data-workspace-confirm]"))modal.close();

@@ -227,6 +227,12 @@ async function main(){
     assert.equal(await page.locator("#graph-zoom").inputValue().catch(()=>page.locator("#graph-zoom").innerText()),"125%");
     await click("ws-graph-fit");
     await page.locator(".canvas-options summary").click();
+    await click("ws-graph-save");
+    await visible("已保存本库的节点布局，重新打开相同版本和节点后可恢复。");
+    await click("ws-graph-fix");
+    await click("ws-graph-load");
+    await visible("已恢复保存的视图。");
+    await visible("解除固定");
     const [layout]=await Promise.all([page.waitForEvent("download"),click("ws-graph-json")]);
     const layoutFile=await layout.path();
     assert(Object.values(JSON.parse(fs.readFileSync(layoutFile,"utf8")).points).some(p=>p[2]));
@@ -244,7 +250,10 @@ async function main(){
     await click("ws-graph-up");
     await click("ws-graph-fit");
     await page.waitForFunction(()=>document.querySelector("#graph-zoom").value==="100%");
+    await page.waitForFunction(()=>document.querySelector("#atlas-canvas")?.dataset.ready==="all");
     await screenshot("network-atlas",false);
+    const [allGraph]=await Promise.all([page.waitForEvent("download"),click("ws-graph-png")]);
+    assert(fs.readFileSync(await allGraph.path()).length>2500);
     await click("ws-graph-return");
     await page.locator("#network-canvas").waitFor();
     await page.setViewportSize({width:390,height:840});
@@ -456,6 +465,50 @@ async function main(){
     await visible("退出软件");
     await page.locator('#modal [data-act="confirm-exit"]').waitFor();
     await click("close");
+    // Deterministic invented topology matching the dimensions of the published index.
+    // No source labels, data files or network traffic. Exercise the installed worker.
+    const stress=await page.evaluate(async()=>{
+      const n=47476,m=1011197,e=4356543;
+      const raw=new ArrayBuffer(20+4*(n+e)+n+m);
+      new Uint32Array(raw,0,4).set([0x31475446,n,m,e]);
+      const offsets=new Uint32Array(raw,16,n+1);
+      const rel=new Uint32Array(raw,20+n*4,e);
+      const kinds=new Uint8Array(raw,20+4*(n+e),n),areas=new Uint8Array(raw,20+4*(n+e)+n,m);
+      for(let i=0;i<=n;i++)offsets[i]=Math.floor(e*i/n);
+      for(let i=0;i<e;i++)rel[i]=(i*31337)%m;
+      for(let i=0;i<n;i++)kinds[i]=i%4;
+      for(let i=0;i<m;i++)areas[i]=i%4;
+      const start=performance.now();
+      const source=decodeAtlas(raw);
+      const layout=Math.round(performance.now()-start);
+      const worker=new Worker("/atlas-render.js");
+      let heartbeat=0;
+      const pulse=setInterval(()=>heartbeat++,100);
+      function paint(all){
+        return new Promise((resolve,reject)=>{
+          const timer=setTimeout(()=>reject(new Error("Rendering timed out")),120000);
+          worker.onmessage=({data})=>{
+            clearTimeout(timer);
+            if(data.error)return reject(new Error(data.error));
+            const {counts,elapsed,bitmap}=data;
+            bitmap.close();resolve({...counts,elapsed})
+          };
+          worker.onerror=e=>{clearTimeout(timer);reject(new Error(e.message))};
+          worker.postMessage({id:1,view:{width:900,height:470,pw:900,ph:470,all,k:1,dx:0,dy:0}})
+        })
+      }
+      try{
+        worker.postMessage({source:{...source,restricted:false,visibleCount:n+m}});
+        const layer=await paint(false),full=await paint(true);
+        return {layout,layer,full,heartbeat}
+      }finally{worker.terminate();clearInterval(pulse)}
+    });
+    console.log("ATLAS_SYNTHETIC_RENDER_MS",JSON.stringify(stress));
+    assert.equal(stress.full.nodes,1058673);
+    assert.equal(stress.full.lines,4356543);
+    assert(stress.layer.nodes>0&&stress.layer.nodes<stress.full.nodes);
+    assert(stress.layer.lines>0&&stress.layer.lines<stress.full.lines);
+    assert(stress.heartbeat>0);
     console.log("PASS: original header and download layout, aligned components, stale and cross-library exports cleared, space estimate and navigation");
     assert.deepEqual(errors,[]);
     // Only the first deliberate attempt to attach a non-library should fail.

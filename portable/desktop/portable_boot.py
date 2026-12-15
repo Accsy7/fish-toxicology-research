@@ -27,6 +27,7 @@ STATIC={"/":("index.html","text/html; charset=utf-8"),
         "/desktop.css":("desktop.css","text/css; charset=utf-8"),
         "/workspace.css":("workspace.css","text/css; charset=utf-8"),
         "/workspace.js":("workspace.js","text/javascript; charset=utf-8"),
+        "/atlas-render.js":("atlas-render.js","text/javascript; charset=utf-8"),
         "/atlas.js":("atlas.js","text/javascript; charset=utf-8"),
         "/papers.js":("papers.js","text/javascript; charset=utf-8"),
         "/depict.js":("depict.js","text/javascript; charset=utf-8"),
@@ -184,7 +185,7 @@ def api(s,action,data,cancel=lambda:None):
         if job["library"]!=key:
             raise Fault("invalid_request")
         return dict(events=store.events(job["id"]))
-    if action in ("catalogue","browse","network","atlas","profile","attachment","inventory","export-plan"):
+    if action in ("catalogue","browse","network","atlas","layout","profile","attachment","inventory","export-plan"):
         from catalogue_v2 import Snapshot
         from network_v2 import network
         from exports_v2 import metadata
@@ -196,6 +197,9 @@ def api(s,action,data,cancel=lambda:None):
             return snap.info()
         if action=="browse":
             return snap.query(args)
+        if action=="layout":
+            from network_v2 import layout
+            return layout(snap,args)
         if action in ("profile","attachment"):
             from profiles_v2 import profile,attachment
             return (profile if action=="profile" else attachment)(snap,args)
@@ -298,7 +302,7 @@ class Handler(BaseHTTPRequestHandler):
                 or self.headers.get("Transfer-Encoding") or len(self.headers.get_all("Content-Length",[]))!=1):
             return self.reject()
         size=int(self.headers["Content-Length"])
-        if not 2<=size<=65536:
+        if not 2<=size<=(512*1024 if path=="/api/layout" else 65536):
             raise Fault("invalid_request")
         data=json.loads(self.rfile.read(size))
         if not isinstance(data,dict):

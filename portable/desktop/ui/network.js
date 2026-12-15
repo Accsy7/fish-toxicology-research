@@ -28,6 +28,7 @@ function graphToolbar(indexed){
   </div></form>`
 }
 async function showNetwork(panel){
+  work.destroyAtlas?.();
   const q=work.graphQuery??={table:firstTable(true),term:"",offset:0,limit:5,token:work.cat.token};
   const index=work.cat.tables.find(t=>t.indexed);
   panel.innerHTML=graphToolbar(index?.complete)+`<div id="graph-content" aria-live="polite"></div>`;
@@ -44,6 +45,7 @@ async function runGraphForm(){
 async function fetchGraph(q,mode="fresh"){
   const dst=$("#graph-content"),w=work;
   if(!dst)return;
+  w.destroyAtlas?.();
   const ticket=dst.dataset.run=crypto.randomUUID();
   const old=w.graph,previous=w.graphQuery;
   dst.innerHTML=staging("正在读取记录与关系索引…");
@@ -428,7 +430,7 @@ function mountGraph(){
     for(let i=0;i<Math.ceil(spring*3);i++)g.settle();
     draw();requestAnimationFrame(tick)
   }
-  const viewKey="fish:layout:"+work.cat.token+":"+work.graphQuery.table;
+  const viewKey={token:work.cat.token,table:work.graphQuery.table,nodes:g.nodes.map(p=>p.id)};
   work.graphControls=async(a,id,b)=>{
     switch(a){
       case "node":return locate(g.byId.get(id));
@@ -444,11 +446,12 @@ function mountGraph(){
       case "motion":motion=!motion;b.textContent=motion?"停止动效":"启用动效";if(motion)tick();else save();break;
       case "undo":undo();break;
       case "reset":delete data.layout;mountGraph();break;
-      case "save":save();localStorage.setItem(viewKey,JSON.stringify(data.layout));message("已保存到当前浏览器。跨会话使用建议下载布局文件。");break;
+      case "save":save();await api("layout",{args:{...viewKey,layout:data.layout}});message("已保存本库的节点布局，重新打开相同版本和节点后可恢复。");break;
       case "load":{
-        const stored=localStorage.getItem(viewKey);
-        if(!stored)throw new Error("该资料版本在当前浏览器中没有保存的布局。");
-        restore(JSON.parse(stored));break
+        const stored=await api("layout",{args:viewKey});
+        if(!canvas.isConnected)return;
+        if(!stored.layout)throw new Error("当前资料版本和节点组合还没有保存的布局。");
+        restore(stored.layout);message("已恢复保存的视图。");break
       }
       case "json":save();file(new Blob([JSON.stringify(data.layout)],{type:"application/json"}),"FishToxicology-layout.json");break;
       case "import":$("#graph-upload").click();break;
@@ -481,7 +484,7 @@ async function graphPng(width,height,draw){
   const out=document.createElement("canvas");
   const scale=Math.min(3,6400/Math.max(width,height));
   out.width=Math.round(width*scale);out.height=Math.round(height*scale);
-  draw(out.getContext("2d"),true);
+  await draw(out.getContext("2d"),true);
   const blob=await new Promise(resolve=>out.toBlob(resolve,"image/png"));
   if(!blob)throw new Error("当前画布无法保存，请尝试退出全屏。");
   file(blob,(sample()?"Sample-":"")+"FishToxicology-network.png")

@@ -212,7 +212,7 @@ def main():
         duplicate=subprocess.run([OLDER,"--headless"],timeout=12)
         assert duplicate.returncode==2 and api("state")["version"]==VERSION
         subprocess.run(["node",str(HERE/"desktop.cjs"),host,str(LIBRARY),str(VENUE)],
-                       check=True,timeout=155)
+                       check=True,timeout=370)
         state=api("state")
         assert state["jobs"]["active"]==0 and len(state["libraries"])==2
         key=state["library"]

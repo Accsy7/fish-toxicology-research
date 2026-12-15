@@ -56,6 +56,7 @@ function decodeAtlas(raw){
 }
 async function showAtlas(t,focus=null){
   const w=work,dst=$("#graph-content"),ticket=dst.dataset.run=crypto.randomUUID();
+  w.destroyAtlas?.();
   if(!t?.complete){
     dst.innerHTML=detail(new Error("原始关系索引尚未接入完整。请重新核验基础库。"));
     return
@@ -92,72 +93,120 @@ async function showAtlas(t,focus=null){
           <label>显示范围<select id="atlas-mode"><option value="layer">总览 · 分层显示</option><option value="all">全量 · 全部观测对象</option></select></label>
           <h3>观测资料</h3><p>共 ${nfmt(m)} 条观测、${nfmt(n)} 个对象</p><ul class="atlas-domains">${domainsList}</ul>
           <div id="atlas-info"></div>
-          <p>颜色按资料类别区分。位置仅为阅读布局，分层显示会按缩放级别合并稠密点和连线。</p>
+          <p>颜色按资料类别区分。位置仅为阅读布局，分层时按缩放比例抽取部分观测点和连线。</p>
         </aside></div></div>
       <p class="graph-note">仅包括当前观测索引覆盖的资料。其他组件可从「来源与筛选」单独打开。联系不代表因果。</p>`;
     const canvas=$("#atlas-canvas"),viewport=canvas.parentElement;
     let width,height,k=1,dx=0,dy=0,drag=null,all=false,queued=false;
-    function render(ctx=canvas.getContext("2d"),capture=false){
-      if(!canvas.isConnected)return;
-      const dpi=ctx.canvas.width/width;
+    const source={...a,restricted,relevant,focus,visibleCount};
+    const ctx=canvas.getContext("2d");
+    const info=$("#atlas-info");
+    let worker=null,frame=null,serial=0,rendering=false,next=null,exporting=null,delay,closed=false;
+    function current(pw=canvas.width,ph=canvas.height){
+      return {width,height,dx,dy,k,all,pw,ph}
+    }
+    function preview(){
+      if(!frame?.bitmap)return;
+      const old=frame.view,dpi=canvas.width/width;
       ctx.setTransform(dpi,0,0,dpi,0,0);
       ctx.fillStyle="#f9fcfd";ctx.fillRect(0,0,width,height);
-      const bw=width*k,bh=height*k,ox=(width-bw)/2+dx,oy=(height-bh)/2+dy;
-      const xx=i=>x[i]*bw+ox,yy=i=>y[i]*bh+oy;
-      const inFrame=i=>xx(i)>-5&&xx(i)<width+5&&yy(i)>-5&&yy(i)<height+5;
-      // All nodes are kept for hit-testing. Edges are thinned only for the
-      // overview, never when counting or selecting a neighbourhood.
-      const stride=all?1:Math.max(1,Math.floor(e/(16000*Math.sqrt(k))));
-      ctx.lineWidth=N>2000?.55:1;
-      ctx.strokeStyle=N>2000?"#7798ac0d":"#7798ac52";
-      let lines=0;
-      ctx.beginPath();
-      for(let i=0;i<n;i++){
-        if(restricted&&!relevant[i])continue;
-        for(let j=off[i];j<off[i+1];j+=stride){
-          const b=n+rel[j];
-          if(restricted&&!relevant[b]||(!inFrame(i)&&!inFrame(b)))continue;
-          ctx.moveTo(xx(i),yy(i));ctx.lineTo(xx(b),yy(b));
-          if(++lines%4096===0){ctx.stroke();ctx.beginPath()}
-        }
-      }
-      ctx.stroke();
-      const step=all?1:Math.max(1,Math.floor(visibleCount/(35000*Math.sqrt(k))));
-      for(let i=N-1;i>=0;i-=(i<=n||restricted?1:Math.min(step,i-n))){
-        if((restricted&&!relevant[i])||!inFrame(i))continue;
-        const px=xx(i),py=yy(i),c=colors[areas[i]],r=i<n?Math.min(N>2000?4:11,1.5+Math.log2(1+degree[i])*.9):Math.min(3.8,N>2000?Math.sqrt(k)*.65:3.8);
-        ctx.fillStyle=c;
-        if(i>=n&&r<=1.3)ctx.fillRect(px,py,r,r);
-        else{
-          ctx.beginPath();ctx.arc(px,py,r,0,Math.PI*2);
-          if(i<n&&kind[i]===1){ctx.lineWidth=1.6;ctx.strokeStyle=c;ctx.fillStyle="#fff";ctx.fill();ctx.stroke()}
-          else ctx.fill();
-        }
-      }
-      if(restricted){
-        ctx.beginPath();ctx.arc(xx(focus),yy(focus),13,0,Math.PI*2);ctx.strokeStyle="#10354d";ctx.lineWidth=2;ctx.stroke()
-      }
-      if(capture)graphWatermark(ctx,width,height,sample(),nfmt(visibleCount)+" nodes");
-      $("#graph-zoom").value=Math.round(k*100)+"%"
+      const sx=width*k/(old.width*old.k),sy=height*k/(old.height*old.k);
+      ctx.drawImage(frame.bitmap,width/2+dx-sx*(old.width/2+old.dx),height/2+dy-sy*(old.height/2+old.dy),
+        old.width*sx,old.height*sy)
     }
-    function redraw(){
-      if(!queued){queued=true;requestAnimationFrame(()=>{queued=false;render()})}
+    function pump(){
+      if(!worker||rendering||!next||closed)return;
+      rendering=true;
+      worker.postMessage(next);
+      next=null
+    }
+    function status(counts){
+      info.textContent=(all||restricted?"全量":"分层")+" · 视口中绘制 "+nfmt(counts.nodes)+" 个节点";
+      canvas.dataset.ready=all?"all":"layer"
+    }
+    function dispose(){
+      closed=true;clearTimeout(delay);
+      frame?.bitmap.close();frame=null;
+      worker?.terminate();worker=null;
+      exporting?.reject(new Error("已离开关系图。"));exporting=null;
+      if(w.destroyAtlas===dispose)delete w.destroyAtlas
+    }
+    w.destroyAtlas=dispose;
+    if(typeof OffscreenCanvas!=="undefined"&&typeof Worker!=="undefined"){
+      try{
+        worker=new Worker("/atlas-render.js");
+        worker.onmessage=({data})=>{
+          if(closed||!canvas.isConnected){data.bitmap?.close();dispose();return}
+          if(exporting?.id===data.id){
+            if(data.error)exporting.reject(new Error(data.error));
+            else exporting.resolve(data.bitmap);
+            exporting=null;return
+          }
+          rendering=false;
+          if(data.error){info.textContent=data.error}
+          else{
+            frame?.bitmap.close();frame=data;
+            preview();
+            if(serial===data.id)status(data.counts)
+          }
+          pump()
+        };
+        worker.onerror=e=>{
+          e.preventDefault();
+          worker?.terminate();worker=null;
+          exporting?.reject(new Error("无法生成关系图，请重试。"));exporting=null;
+          if(!closed&&canvas.isConnected)drawFrame()
+        };
+        worker.postMessage({source})
+      }catch{worker?.terminate();worker=null}
+    }
+    function drawFrame(){
+      if(!canvas.isConnected||!width||!height||closed)return;
+      delete canvas.dataset.ready;
+      if(!worker){status(paintAtlas(ctx,source,current()));return}
+      info.textContent=all?"正在绘制全部可见联系…":"正在更新总览…";
+      next={id:++serial,view:current()};pump()
+    }
+    async function capture(out){
+      const v=current(out.canvas.width,out.canvas.height);
+      if(worker){
+        const bitmap=await new Promise((resolve,reject)=>{
+          const id=crypto.randomUUID();
+          exporting={id,resolve,reject};
+          worker.postMessage({id,view:v})
+        });
+        out.drawImage(bitmap,0,0);bitmap.close()
+      }else paintAtlas(out,source,v);
+      const dpi=out.canvas.width/v.width;
+      out.setTransform(dpi,0,0,dpi,0,0);
+      graphWatermark(out,v.width,v.height,sample(),nfmt(visibleCount)+" nodes · "+(v.all||restricted?"All":"Overview"))
+    }
+    function redraw(moving=false){
+      if(closed)return;
+      $("#graph-zoom").value=Math.round(k*100)+"%";
+      clearTimeout(delay);
+      if(moving&&frame&&N>2000){
+        if(!queued){
+          queued=true;requestAnimationFrame(()=>{queued=false;if(!closed)preview()})
+        }
+        delay=setTimeout(drawFrame,140)
+      }else drawFrame()
     }
     const resize=()=>{
       width=viewport.clientWidth;height=viewport.clientHeight;
       const dpr=Math.min(2,devicePixelRatio||1);
       canvas.width=Math.round(width*dpr);canvas.height=Math.round(height*dpr);redraw()
     };
-    const observer=new ResizeObserver(()=>{if(!canvas.isConnected)observer.disconnect();else resize()});
+    const observer=new ResizeObserver(()=>{if(!canvas.isConnected){observer.disconnect();dispose()}else resize()});
     observer.observe(viewport);resize();
     function zoom(scale,px=width/2,py=height/2){
       const nk=Math.max(.6,Math.min(120,k*scale));
       dx=dx*nk/k+(px-width/2)*(1-nk/k);dy=dy*nk/k+(py-height/2)*(1-nk/k);
-      k=nk;redraw()
+      k=nk;redraw(true)
     }
     canvas.addEventListener("wheel",e=>{e.preventDefault();zoom(e.deltaY<0?1.22:1/1.22,e.offsetX,e.offsetY)},{passive:false});
     canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);drag={px:e.offsetX,py:e.offsetY,dx,dy}};
-    canvas.onpointermove=e=>{if(drag){dx=drag.dx+e.offsetX-drag.px;dy=drag.dy+e.offsetY-drag.py;redraw()}};
+    canvas.onpointermove=e=>{if(drag){dx=drag.dx+e.offsetX-drag.px;dy=drag.dy+e.offsetY-drag.py;redraw(true)}};
     canvas.onpointercancel=()=>{drag=null};
     canvas.onpointerup=e=>{
       if(!drag)return;
@@ -180,7 +229,7 @@ async function showAtlas(t,focus=null){
       if(a==="up")zoom(1.3);
       if(a==="down")zoom(1/1.3);
       if(a==="fit"){dx=dy=0;k=1;redraw()}
-      if(a==="png")return graphPng(width,height,render)
+      if(a==="png")return graphPng(width,height,capture)
     }
   }catch(err){if(dst.isConnected&&dst.dataset.run===ticket)dst.innerHTML=detail(err)+(work.graph?btn("ws-graph-return","回到局部图","secondary"):"")}
 }
