@@ -148,7 +148,7 @@ function Result({kind,table,term,query,ctx,settings,active,hidden,toggle,selecte
    {!active&&<h3>{domainNames[kind]||table.title}<Scope ctx={ctx} table={table}/></h3>}
    <Problem result={result}/>
    {ready&&!rows.length&&!query.offset?
-     <div className="reader-none" role="status"><p>{table.title||table.name} 中没有符合当前条件的记录。</p>
+     <div className="reader-none" role="status"><p>在{table.title||table.name}中没有找到符合条件的记录。</p>
       {active&&<SearchLinks ctx={ctx} term={term} kind={kind}/>}</div>:
      <CatalogTable {...{kind,table,term,hidden,rows,toggle,selected,onSort,identity:ctx.identity,sort:settings.sort}}
      open={index=>open({kind,table,rows,index,query})} stale={!ready}/>}
@@ -164,6 +164,16 @@ export function Search(ctx){
  const change=value=>update(prev=>({...prev,...value}));
  const filter=value=>{memory.listScroll=0;change({...value,pages:{}})};
  const [detail,setDetail]=useState(memory.detail||null);
+ const [compact,setCompact]=useState(()=>matchMedia("(max-width:580px)").matches);
+ useEffect(()=>{
+   const media=matchMedia("(max-width:580px)"),resize=()=>setCompact(media.matches);
+   media.addEventListener("change",resize);
+   return ()=>media.removeEventListener("change",resize)
+ },[]);
+ const visibilityKey=kind=>(compact?"narrow:":"")+kind;
+ const hiddenColumns=kind=>hidden[visibilityKey(kind)]??(compact?
+   kind==="chemicals"?["cas","formula","molecular_weight","provider"]:
+   domainNames[kind]?["property_name","species","exposure_conditions","source_id"]:[]:[]);
  const [selected,setSelected]=useState(()=>new Map(ctx.chosen));
  const [compare,setCompare]=useState(false);
  const [loaded,setLoaded]=useState({});
@@ -270,11 +280,11 @@ export function Search(ctx){
         <div>{visible.length===1&&<>
            <p className="reader-field-note">{first.source} · {first.name}<br/>关键词字段　{first.search_fields?.join("、")}</p>
            <SearchLinks ctx={ctx} kind={visible[0]} term={term}/>
-           <Columns kind={visible[0]} hidden={hidden[visible[0]]} change={value=>{
+           <Columns kind={visible[0]} hidden={hiddenColumns(visible[0])} change={value=>{
              const k=visible[0],config=pages[k]||{};
              const activeSort=config.sort?.field;
              const reset=activeSort&&value.some(field=>contents({},field).fields.includes(activeSort.toLowerCase()));
-             change({hidden:{...hidden,[k]:value},pages:reset?{...pages,[k]:{...config,sort:null,offset:0}}:pages})
+             change({hidden:{...hidden,[visibilityKey(k)]:value},pages:reset?{...pages,[k]:{...config,sort:null,offset:0}}:pages})
            }}/>
          </>}
          {combined&&<button disabled={!ready} onClick={()=>openGraph(combined)}>Network · 全部所选类别</button>}{current.map(({k,q,data})=><button key={k} disabled={!data?.rows.length} onClick={()=>openGraph(q)}>Network · {current.length===1?"当前条件关系图":domainNames[k]||map[k].title}</button>)}
@@ -287,7 +297,7 @@ export function Search(ctx){
       <div className={"catalog-result-list"+(visible.length===1?" is-single":"")}>
        {visible.map(k=><Result key={k} kind={k} table={map[k]} query={queries[k]} active={visible.length===1}
          settings={pages[k]||{}} onPage={page=>configure(k,page)} onSort={sort=>configure(k,{sort,offset:0})}
-         {...{term,ctx,toggle,selected,saveResult}} hidden={hidden[k]} open={openDetail}/>)}
+         {...{term,ctx,toggle,selected,saveResult}} hidden={hiddenColumns(k)} open={openDetail}/>)}
       </div>
      </div>
     </section>

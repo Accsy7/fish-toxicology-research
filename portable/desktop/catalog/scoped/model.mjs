@@ -34,8 +34,11 @@ export function groupNetwork(model,mode='overview',expanded=new Set()){
 export function canvasNode(node,displayName){
  const row=node.record;
  const id=node.value??row?.record_id??row?.chemical_id??row?.source_id??row?.taxon_id;
- const main=String(node.kind==="observation"&&row?.property_name?row.property_name:displayName(node));
- const caption=!node.isGroup&&id!=null&&String(id)!==main?String(id):"";
+ const value=row?.value??row?.value_text??row?.result;
+ const result=value!=null&&value!==""?[row?.qualifier,value,row?.unit].filter(v=>v!=null&&v!=="").join(" "):null;
+ const main=String(node.kind==="observation"&&row?(result||row.property_name||displayName(node)):displayName(node));
+ const kind=({chemical:"物质",organism:"物种",source:"来源",observation:"观测",endpoint:"指标"})[node.kind];
+ const caption=node.isGroup?"":[kind,id!=null&&String(id)!==main?id:null].filter(v=>v!=null&&v!=="").join(" · ");
  return {id:node.id,kind:node.kind,label:node.label||node.id,display_name:main,caption,isGroup:!!node.isGroup,count:node.count||0};
 }
 export function canvasEdge(edge){

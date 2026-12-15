@@ -18,6 +18,18 @@ function planNetworkLayout(records){
   anchors.forEach((n,i)=>{const angle=i*Math.PI*2/anchors.length-Math.PI/2,r=radius*(1.03+.015*Math.sin(i*2.4));positions[n.id]={x:Math.cos(angle)*r,y:Math.sin(angle)*r};});
   return {positions,zones:[],style:'sphere',ms:performance.now()-started};
  }
+ // A single source with direct attachments has one unambiguous hub.
+ const [hub,...leaves]=[...records.nodes].sort((a,b)=>Number(b.kind==="observation")-Number(a.kind==="observation")||a.kind.localeCompare(b.kind));
+ if(leaves.length>=3&&leaves.length<=8&&hub.kind==="observation"&&!hub.isGroup&&
+    records.edges.length===leaves.length&&records.edges.every(e=>e.source===hub.id)&&
+    new Set(records.edges.map(e=>e.target)).size===leaves.length){
+   const positions={[hub.id]:{x:0,y:0}};
+   leaves.forEach((n,i)=>{
+     const angle=(i+.5)*2*Math.PI/leaves.length-Math.PI;
+     positions[n.id]={x:Math.cos(angle)*320,y:Math.sin(angle)*180}
+   });
+   return {positions,zones:[],style:"observation",ms:performance.now()-started}
+ }
  const names={chemical:'物质',family:'物质家族',study:'研究',organism:'物种与实验体系',endpoint:'效应指标',gene:'通路基因',protein:'参考蛋白',role:'通路功能组',generation:'喹诺酮代际',chemical_group:'物质大类',domain:'指标类别',assay:'活性检测',docking:'对接计算',mechanism:'机制记录'};
  const byId=new Map(records.nodes.map(n=>[n.id,n])),parents=new Map();
  if(large)for(const e of records.edges){
@@ -79,7 +91,7 @@ function planNetworkLayout(records){
 // Each view owns its camera, simulation and subscriptions. No iframe or page-wide message bus.
 export function createNetworkCanvas(element,send){
 const listeners=new AbortController();
-const palette={root:'#294c60',hub:'#34596c',chemical_group:'#6c87a0',family:'#6685a0',generation:'#87a1b4',chemical:'#3b8d9b',organism:'#58907b',domain:'#b39067',endpoint:'#b39067',study:'#8f84a8',assay:'#8f84a8',role:'#718e75',gene:'#718e75',protein:'#6c9387',mechanism:'#b48967',docking:'#9692a5'};
+const palette={observation:"#285f79",source:"#8978a1",root:'#294c60',hub:'#34596c',chemical_group:'#6c87a0',family:'#6685a0',generation:'#87a1b4',chemical:'#3b8d9b',organism:'#58907b',domain:'#b39067',endpoint:'#b39067',study:'#8f84a8',assay:'#8f84a8',role:'#718e75',gene:'#718e75',protein:'#6c9387',mechanism:'#b48967',docking:'#9692a5'};
 const major=n=>['root','hub','chemical_group','family','generation','domain','role'].includes(n.kind)||n.isGroup;
 const trim=(s,n=22)=>s?.length>n?s.slice(0,n-1)+'…':s||'';
 const fullLabel=n=>trim(n.display_name||n.label||n.name_en||n.id,n.kind==='study'?28:22)+(n.isGroup?'\n'+n.count+' 个成员':n.caption?'\n'+trim(n.caption,22):'');
@@ -100,8 +112,9 @@ const graph=new vis.Network(element,{nodes,edges},{
  interaction:{hover:true,hoverConnectedEdges:false,tooltipDelay:350,dragNodes:true,dragView:true,zoomView:true,zoomSpeed:.7,keyboard:{enabled:true,bindToWindow:false,autoFocus:false},selectConnectedEdges:false},
  physics:{enabled:false},manipulation:false
 });
-function toNode(n,p){const isMajor=major(n);return {id:n.id,label:'',title:safeText(n.label||n.name_en||n.id),shape:n.kind==='root'?'diamond':'dot',size:n.isGroup?22:large?5.5:isMajor?14:9,borderWidth:n.isGroup?2:0,borderWidthSelected:2,color:{background:palette[n.kind]||'#648598',border:'#fff',highlight:{background:palette[n.kind]||'#648598',border:'#1c576f'},hover:{background:palette[n.kind]||'#648598',border:'#a0c8d6'}},shadow:false,physics:true,x:p.x,y:p.y};}
-function toEdge(e){const a=restPositions[e.source],b=restPositions[e.target];return {id:e.id,from:e.source,to:e.target,length:a&&b?Math.max(24,Math.hypot(a.x-b.x,a.y-b.y)):170,title:safeText(e.relation||'关联'),width:large?.55:1.15,color:{color:large?'rgba(122,150,166,.19)':'rgba(125,155,170,.48)',highlight:'#397c91',hover:'#649bae',inherit:false},dashes:['calculation','similarity','inference'].includes(e.basis),smooth:false,selectionWidth:2,hoverWidth:1};}
+function nodeRadius(n){return n.isGroup?22:large?5.5:layoutStyle==="observation"?n.kind==="observation"?18:13:major(n)?14:9}
+function toNode(n,p){return {id:n.id,label:'',title:safeText(n.label||n.name_en||n.id),shape:n.kind==='root'?'diamond':'dot',size:nodeRadius(n),borderWidth:n.isGroup?2:0,borderWidthSelected:2,color:{background:palette[n.kind]||'#648598',border:'#fff',highlight:{background:palette[n.kind]||'#648598',border:'#1c576f'},hover:{background:palette[n.kind]||'#648598',border:'#a0c8d6'}},shadow:false,physics:true,x:p.x,y:p.y};}
+function toEdge(e){const a=restPositions[e.source],b=restPositions[e.target];return {id:e.id,from:e.source,to:e.target,length:a&&b?Math.max(24,Math.hypot(a.x-b.x,a.y-b.y)):170,title:safeText(e.relation||'关联'),width:large?.55:layoutStyle==="observation"?1.6:1.15,color:{color:large?'rgba(122,150,166,.19)':layoutStyle==="observation"?"rgba(91,134,153,.63)":"rgba(125,155,170,.48)",highlight:'#397c91',hover:'#649bae',inherit:false},dashes:['calculation','similarity','inference'].includes(e.basis),smooth:false,selectionWidth:2,hoverWidth:1};}
 function adjacency(){
  neighbors=new Map();connectedEdges=new Map();
  for(const e of records.edges){for(const [a,b] of [[e.source,e.target],[e.target,e.source]]){if(!neighbors.has(a))neighbors.set(a,new Set());neighbors.get(a).add(b);if(!connectedEdges.has(a))connectedEdges.set(a,[]);connectedEdges.get(a).push(e.id);}}
@@ -137,8 +150,10 @@ function drawLabels(ctx){
  if(labelsDirty||lastLabelView!==view){
   labelsDirty=false;lastLabelView=view;labelPlacements=[];
   const occupied=new Map(),step=55;
+  const compact=element.closest(".graph-workspace")?.querySelector(".graph-toolbar")?.offsetHeight===0;
+  const top=compact?4:56,bottom=compact?5:62;
   function reserve(box,force=false){
-   if(box.x<3||box.y<52||box.x+box.w>w-3||box.y+box.h>h-64)return false;
+   if(box.x<3||box.y<top||box.x+box.w>w-3||box.y+box.h>h-bottom)return false;
    const cells=[];for(let x=Math.floor(box.x/step);x<=Math.floor((box.x+box.w)/step);x++)for(let y=Math.floor(box.y/step);y<=Math.floor((box.y+box.h)/step);y++)cells.push(x+','+y);
    if(!force&&cells.some(k=>(occupied.get(k)||[]).some(c=>box.x<c.x+c.w+5&&box.x+box.w>c.x-5&&box.y<c.y+c.h+3&&box.y+box.h>c.y-3)))return false;
    for(const k of cells){if(!occupied.has(k))occupied.set(k,[]);occupied.get(k).push(box);}return true;
@@ -159,8 +174,10 @@ function drawLabels(ctx){
    if(!large&&!major(n)&&records.nodes.length>85&&!isFocus)continue;
    if(!positions[n.id])continue;
    const p=screenPoint(positions[n.id]);if(p.x<0||p.y<0||p.x>w||p.y>h)continue;
-   const s=labelSize(ctx,fullLabel(n),isFocus?600:400),r=(n.isGroup?22:large?5.5:9)*scale+5;
-   const choices=[{x:p.x-s.w/2,y:p.y+r},{x:p.x-s.w/2,y:p.y-r-s.h},{x:p.x+r,y:p.y-s.h/2}];
+   const s=labelSize(ctx,fullLabel(n),isFocus?600:400),r=nodeRadius(n)*scale+5;
+   const x=Math.max(4,Math.min(p.x-s.w/2,w-s.w-4));
+   const choices=[{x,y:p.y+r},{x,y:p.y-r-s.h},{x:p.x+r,y:p.y-s.h/2},{x:p.x-r-s.w,y:p.y-s.h/2}];
+   if(layoutStyle==="observation"&&p.y<h*.42)[choices[0],choices[1]]=[choices[1],choices[0]];
    let box=choices.map(c=>({...c,w:s.w,h:s.h})).find(c=>reserve(c,n.id===selected||n.id===hovered));
    if(box)labelPlacements.push({...box,...s,weight:isFocus?600:400,color:'#2e5163',dim:!!selected&&!isFocus});
   }
@@ -211,7 +228,9 @@ function fit(animated=true,reason='fit'){
  let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
  for(const p of ps){minX=Math.min(minX,p.x);maxX=Math.max(maxX,p.x);minY=Math.min(minY,p.y);maxY=Math.max(maxY,p.y);}
  if(large)for(const z of zones){minX=Math.min(minX,z.x);maxX=Math.max(maxX,z.x+z.w);minY=Math.min(minY,z.y);maxY=Math.max(maxY,z.y+z.h);}
- const scale=Math.max(.02,Math.min(1.35,(el.clientWidth-viewportRight-90)/(maxX-minX+70),(el.clientHeight-145)/(maxY-minY+70)));
+ const compact=element.closest(".graph-workspace")?.querySelector(".graph-toolbar")?.offsetHeight===0;
+ const paddingY=compact?42:layoutStyle==="observation"?184:145;
+ const scale=Math.max(.02,Math.min(1.35,(el.clientWidth-viewportRight-90)/(maxX-minX+70),(el.clientHeight-paddingY)/(maxY-minY+70)));
  fitCount++;
  // Express the inset as a world-space center, so an interrupted transition resumes
  // from the actual camera, rather than reapplying vis-network's previous offset.

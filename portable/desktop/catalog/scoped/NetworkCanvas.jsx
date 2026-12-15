@@ -15,7 +15,8 @@ export function NetworkCanvas({nodes,edges,selected,onNode,onEdge,onExpand,label
  function viewport(){
   const canvas=surface.current?.getBoundingClientRect(),panel=wrap.current?.closest('.sn-workbench')?.querySelector('.sn-drawer')?.getBoundingClientRect();
   if(!canvas)return {};
-  const overlap=wrap.current?.getRootNode().fullscreenElement!==wrap.current&&panel&&(canvas.width>760||panel.width<100)?Math.max(0,canvas.right-panel.left):0;
+  const overlap=wrap.current?.getRootNode().fullscreenElement!==wrap.current&&panel&&panel.top<canvas.bottom-1&&panel.bottom>canvas.top+1?
+     Math.max(0,canvas.right-panel.left):0;
   return {width:canvas.width,height:canvas.height,right:Math.min(overlap,canvas.width*.48)};
  }
  useEffect(()=>{
@@ -54,6 +55,14 @@ export function NetworkCanvas({nodes,edges,selected,onNode,onEdge,onExpand,label
    if(model.key!==layoutKey){
     model.key=layoutKey;model.nodes.clear();model.edges.clear();
     await patch({reset:true,nodes:[],edges:[]});if(!alive)return;
+   }
+   // Small diagrams need their edges on the first layout pass. Waiting until
+   // after the nodes are positioned loses the topology of a single record.
+   if(!model.nodes.size&&nodes.length&&nodes.length<=80&&edges.length<=400){
+     for(const n of nodes)model.nodes.set(n.id,n);
+     for(const e of edges)model.edges.set(e.id,e);
+     await patch({nodes:nodes.map(n=>canvasNode(n,displayName)),edges:edges.map(canvasEdge)});
+     return
    }
    const nodeIds=new Set(),edgeIds=new Set();let nodeBatch=[],edgeBatch=[],started=performance.now();
    async function flushNodes(){if(!nodeBatch.length)return;const batch=nodeBatch;nodeBatch=[];for(const n of batch)model.nodes.set(n.id,n);await patch({nodes:batch.map(n=>canvasNode(n,displayName)),edges:[]});}

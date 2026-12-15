@@ -27,10 +27,12 @@ function topics(t){
 function tableCell(field,v){
   const value=valueText(v);
   if(field==="domain"&&domains[value])return `<span class="domain-cell"><i class="swatch ${esc(value)}"></i>${esc(domains[value])}</span>`;
-  if(field==="support_type"&&supportNames[value])return esc(supportNames[value]);
+  if(field==="support_type")return esc(CatalogWorkbench.evidence.support({support_type:v}));
+  if(field==="review_status")return esc(CatalogWorkbench.evidence.review({review_status:v}));
   if(field==="scientific_name"&&v)return `<i>${esc(value.slice(0,100))}</i>`;
   if(field==="exposure_conditions"&&v){
-    try{const ctx=JSON.parse(value);if(ctx.life_stage)return esc("阶段 · "+ctx.life_stage)}catch{}
+    const text=CatalogWorkbench.evidence.exposureText({exposure_conditions:v});
+    if(text)return esc(text.length>100?text.slice(0,100)+"…":text);
   }
   return esc(value.length>100?value.slice(0,100)+"…":value)
 }

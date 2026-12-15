@@ -292,7 +292,7 @@ async function main(){
     await page.keyboard.press("Escape");
     assert.equal(await search.locator(".reader-tools[open]").count(),0);
     await catalogName.fill("Norfloxacin");
-    await search.locator(".reader-none").filter({hasText:"没有符合"}).waitFor();
+    await search.locator(".reader-none").filter({hasText:"没有找到符合"}).waitFor();
     await screenshot("catalog-no-hit",false);
     await researchButton("查同义词").click();
     await page.locator("#results h2").filter({hasText:"本页 1 个 CID"}).waitFor();
@@ -722,6 +722,12 @@ async function main(){
     const sheet=await scopeCanvas.locator(".sn-drawer").boundingBox();
     const chart=await scopeCanvas.locator(".graph-workspace").boundingBox();
     assert(sheet.height<360&&chart.height>138&&chart.y+chart.height<=sheet.y+1,JSON.stringify({sheet,chart}));
+    assert.equal(await scopeCanvas.locator(".graph-bottom:visible").count(),0);
+    await page.waitForFunction(()=>{
+      const host=document.querySelector(".scoped-host").shadowRoot.querySelector(".graph-workspace");
+      const data=JSON.parse(host.dataset.networkMetrics||"{}");
+      return data.fit_count>0&&!data.view_transition?.active&&data.labels_drawn>0&&data.layout_style==="observation"
+    });
     await screenshot("network-scope-mobile-tools",false);
     await scopeTab("节点与连线").focus();
     await page.keyboard.press("Escape");

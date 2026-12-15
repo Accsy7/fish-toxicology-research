@@ -293,3 +293,23 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
 @media(prefers-reduced-motion:reduce){
  .reader-root *, .reader-root *:before,.reader-root *:after{transition-duration:0s!important;animation-duration:0s!important;scroll-behavior:auto!important}
 }
+.reader-root .workspace-search-frame .ws-compare .ws-subtabs{background:none;border:0;padding:0;box-shadow:none;gap:14px}
+.reader-root .workspace-search-frame .ws-compare .ws-subtabs button{border-radius:0;box-shadow:none;background:transparent;padding:6px 4px}
+.reader-root .workspace-search-frame .ws-compare .ws-subtabs select{margin-inline-start:8px}
+.reader-root .er-record .er-source .ws-actions{margin-top:22px}
+@media(max-width:760px){
+ .reader-root .workspace .sn-live-network.is-drawer-open .graph-workspace:not(:fullscreen) :is(.graph-toolbar,.graph-bottom){display:none}
+ .reader-root .workspace .sn-live-network .sn-workbench-heading>div:first-child{width:100%}
+ .reader-root .workspace .sn-live-network .sn-drawer-content .sn-detail{padding-top:6px}
+}
+@media(max-width:580px){
+ .reader-root .workspace.workspace-search-frame .research-list .live-sortable-table[aria-label="chemicals"]:has(th:nth-child(3):last-child){
+   table-layout:fixed;width:100%;min-width:0
+ }
+ .reader-root .workspace.workspace-search-frame .research-list .live-sortable-table[aria-label="chemicals"]:has(th:nth-child(3):last-child) :is(th,td){
+   width:auto;max-width:none;min-width:0;overflow-wrap:anywhere;white-space:normal
+ }
+ .reader-root .workspace.workspace-search-frame .live-sortable-table[aria-label="chemicals"]:has(th:nth-child(3):last-child) th:first-child{width:52px}
+ .reader-root .workspace.workspace-search-frame .live-sortable-table[aria-label="chemicals"]:has(th:nth-child(3):last-child) th:nth-child(3){width:94px}
+ .reader-root .workspace.workspace-search-frame .live-table-scroll button.ws-name{min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal}
+}
