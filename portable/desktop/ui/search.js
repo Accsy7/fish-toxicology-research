@@ -81,8 +81,8 @@ async function runScan(scan){
     scan.i++;drawScan(scan)
   }
 }
-function showScan(){
-  const term=$("#browse-term").value.trim();
+async function showScan(value){
+  const term=(value??$("#browse-term").value).trim();
   if(!term)throw new Error("请先输入要跨表查找的名称或标识。");
   const tables=work.cat.tables.filter(t=>!t.derived&&t.name!=="molecule_locators");
   if(!tables.length)throw new Error("当前资料库没有可检索的来源表。");
@@ -93,7 +93,7 @@ function showScan(){
   if(pos>0)tables.unshift(tables.splice(pos,1)[0]);
   if(work.scan?.term!==term)work.scan={term,tables,matches:[],errors:[],misses:[],i:0,ticket:0};
   const scan=work.scan;
-  show("Search all · 跨表检索",`<div data-workspace-confirm><p>检索「${esc(term)}」　·　按名称、标识和各表的主要文字字段查找。每张表先显示 3 条，当前表的筛选条件仅在该表内使用。</p>
+  show("Search all · 跨表检索",`<div data-workspace-confirm><p>检索「${esc(term)}」　·　按名称、标识和各表的主要文字字段查找。每张表先显示 3 条。仅沿用关键词，不附加目录或单表的筛选条件。</p>
     <div id="scan-summary"></div><div id="scan-current" role="status"></div>
     <div id="scan-list">${scan.matches.map(({t,data})=>scanRow(t,data)).join("")}</div>
     <div id="scan-details"></div><div id="scan-empty"></div></div>`,btn("close","关闭"),true);
@@ -115,6 +115,7 @@ async function scanAction(a,id){
     scan.ticket++;stopReading(scan);modal.close();
     work.result=null;
     work.query={table:id,token:work.cat.token,term:scan.term,limit:work.page,offset:0,filters:[]};
+    if(view!=="browse")return go("browse");
     return showBrowse($("#browse-workspace"),id)
   }
 }

@@ -43,7 +43,17 @@ function showResearch(panel){
   }
   const dispose=CatalogWorkbench.search(panel.firstElementChild,{
     tables:c.tables,components:c.components,software:state.version,example:c.example,memory,chosen:w.chosen,select:items=>{w.chosen=items},
-    go:navigate,identity:chemicalRow,network:graph,related,structure:sourceStructure,draw:drawStructure,
+    go:navigate,hasNames:!!active("names"),
+    async lookupNames(term){
+      if(!activeVersion()||!active("names"))return;
+      selectedKind="names";queryResult=null;
+      await go("queries");
+      if(w!==work||view!=="queries"||selectedKind!=="names"||!$("#term"))return;
+      $("#term").value=term;
+      if(term)await search();else $("#term").focus()
+    },
+    scan:term=>{if(activeVersion())showScan(term).catch(failure)},
+    identity:chemicalRow,network:graph,related,structure:sourceStructure,draw:drawStructure,
     currentScope:q=>{w.readerScope=q},
     exportData:(q,scope,format)=>exportPlan(exportArgs(format,scope,q)).catch(failure),
     advanced:items=>openComparison(items).catch(failure),

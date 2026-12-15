@@ -10,7 +10,7 @@
   --hover:#edf6fa;
   color:var(--text);
   background:#fff;
-  font:14px/1.5 "Microsoft YaHei UI","Microsoft YaHei",system-ui,"Segoe UI",Arial,sans-serif;
+  font:14px/1.5 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",Arial,sans-serif;
 }
 *{box-sizing:border-box}
 [hidden]{display:none!important}

@@ -203,3 +203,62 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
 .reader-root .er-record :is(h1,h3,dd,.er-outcome){overflow-wrap:anywhere}
 .reader-root .profile-evidence-counts{flex-wrap:wrap;gap:6px 16px;line-height:1.6}
 .reader-root .profile-evidence-counts p+p{font-size:13px;color:var(--secondary)}
+.reader-root .reader-title{display:flex;min-width:0;align-items:baseline;flex-wrap:wrap;gap:4px 16px}
+.reader-root .reader-range,.reader-root .catalog-kind-choices small{font:400 12px/1.5 var(--font-sans);font-variant-numeric:tabular-nums;color:#566f80;letter-spacing:normal;overflow-wrap:anywhere}
+.reader-root .catalog-result-section h3 .reader-range{margin-left:14px}
+.reader-root .catalog-kind-choices small{margin-inline-start:2px}
+.reader-root .reader-tools>div{min-width:min(282px,calc(100vw - 40px));width:min(305px,calc(100vw - 40px));max-height:min(470px,53dvh);overflow:auto;text-align:left}
+.reader-field-note{font-size:12px;line-height:1.65;color:var(--secondary);padding:6px 10px;overflow-wrap:anywhere}
+.reader-columns{display:grid;grid-template-columns:auto auto;gap:4px 10px;align-items:center;color:var(--text);margin:6px 8px 2px;padding:6px 0 10px;border:0;border-bottom:1px solid var(--border)}
+.reader-columns legend{color:var(--secondary);font-size:12px}
+.reader-columns label{display:flex;align-items:center;gap:7px;cursor:pointer;font-size:13px;min-height:30px}
+.reader-lookups{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+.reader-none{padding:32px 4px;color:var(--secondary);line-height:1.6;font-size:14px}
+.reader-none .reader-lookups{margin-top:12px}
+.reader-root .workspace-search-frame .reader-narrow{display:none}
+.reader-root .workspace-search-frame :is(.ws-name,.ws-link,.reader-tools button,.reader-columns label):focus-visible{outline:2px solid #16738c;outline-offset:2px}
+.reader-root .workspace-search-frame .ws-catalog-nav>button small{font-size:12px}
+.reader-root .workspace-search-frame .ws-catalog-nav>button{min-height:46px}
+@media(max-width:800px){
+ .reader-root .workspace.workspace-search-frame:not(.is-profile){padding:12px 16px;gap:10px}
+ .reader-root .workspace.workspace-search-frame .ws-catalog-nav{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap;margin-bottom:9px}
+ .reader-root .workspace.workspace-search-frame .ws-catalog-nav>button,
+ .reader-root .workspace.workspace-search-frame .ws-catalog-nav+section .reader-title h2,
+ .reader-root .workspace.workspace-search-frame .ws-wide,.reader-root .workspace.workspace-search-frame .ws-search>span{display:none}
+ .reader-root .workspace.workspace-search-frame .reader-narrow{display:inline}
+ .reader-root .workspace.workspace-search-frame .reader-directory{height:34px;border:1px solid var(--border-strong);border-radius:5px;padding:4px 5px;font-size:13px;background:#fff;max-width:38%}
+ .reader-root .workspace.workspace-search-frame .ws-catalog-nav .reader-shortcuts{gap:12px;flex-wrap:wrap}
+ .reader-root .workspace.workspace-search-frame .ws-catalog-nav .reader-shortcuts button{padding:3px 0;font-size:12px}
+ .reader-root .workspace.workspace-search-frame .ws-scope-actions{width:auto;margin-left:auto;justify-content:flex-end;gap:6px}
+ .reader-root .workspace.workspace-search-frame .ws-scope-actions .ws-button{padding:5px 9px;white-space:nowrap}
+ .reader-root .workspace.workspace-search-frame .ws-scope{padding-bottom:8px}
+ .reader-root .workspace.workspace-search-frame .ws-filter-bottom{margin-top:6px;min-height:34px;gap:6px 10px}
+ .reader-root .workspace.workspace-search-frame .catalog-result-list.is-single .live-table-scroll{max-height:clamp(175px,calc(100dvh - 415px),610px)}
+ .reader-root .workspace.workspace-search-frame .catalog-result-section .result-pagination{display:flex;align-items:center;justify-content:space-between;gap:6px 10px;margin:0;padding:8px 0}
+ .reader-root .workspace.workspace-search-frame .result-pagination .result-page-status{flex:0 0 auto;font-size:12px}
+ .reader-root .workspace.workspace-search-frame .result-pagination .result-page-actions{gap:5px 15px;width:auto;justify-content:flex-start}
+ .reader-root .workspace.workspace-search-frame .result-pagination .result-page-numbers{display:none}
+ .reader-root .workspace.workspace-search-frame .result-pagination .result-page-navigation{gap:4px}
+ .reader-root .workspace.workspace-search-frame .result-pagination .result-page-size{gap:3px}
+ .reader-root .workspace.workspace-search-frame .result-pagination .result-page-size .picker-toggle{width:58px}
+ .reader-root .workspace.workspace-search-frame .result-pagination .result-page-jump input{width:50px}
+ .reader-root .workspace.workspace-search-frame .result-pagination .result-page-jump label{gap:3px}
+ .reader-root .workspace.workspace-search-frame .research-list>.ws-section-title{min-height:24px;margin:0 0 5px;gap:6px}
+ .reader-root .workspace.workspace-search-frame .reader-range{font-size:12px}
+ .reader-root .workspace.workspace-search-frame .reader-tools summary{padding:0 4px;line-height:1.35}
+ .reader-root .ws-compare .ws-subtabs{gap:3px 12px}
+ .reader-root .ws-compare .ws-subtabs select{margin:3px 0}
+}
+@media(max-width:600px){
+ .reader-root .workspace.workspace-search-frame .result-pagination .result-page-actions{width:100%;justify-content:space-between;gap:4px 8px}
+ .reader-root .workspace.workspace-search-frame .result-pagination .result-page-actions .result-page-navigation{order:-1}
+ .reader-root .workspace.workspace-search-frame .result-pagination .result-page-size .picker-label{display:none}
+ .reader-root .workspace.workspace-search-frame .result-pagination .result-page-jump{margin-inline-start:auto}
+ .reader-root .workspace.workspace-search-frame .catalog-result-list .live-table-scroll :is(th,td){padding-inline:8px}
+}
+@media(max-width:365px){
+ .reader-root .workspace.workspace-search-frame:not(.is-profile){padding-inline:12px}
+ .reader-root .workspace.workspace-search-frame .ws-catalog-nav{gap:5px 8px}
+ .reader-root .workspace.workspace-search-frame .ws-catalog-nav .reader-shortcuts{gap:8px}
+ .reader-root .workspace.workspace-search-frame .ws-filter-bottom .ws-link{font-size:12px}
+}

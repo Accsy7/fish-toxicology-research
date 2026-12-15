@@ -201,6 +201,7 @@ async function main(){
     await screenshot("documents",false);
     await click("ws-paper-hit","0");
     await visible("第 2 行");
+    assert((await page.locator(".paper-reader .match").innerText()).includes("检索命中"));
     assert.equal(await page.locator(".paper-reader script").count(),0);
     await screenshot("reader");
     const [original]=await Promise.all([page.waitForEvent("download"),page.locator('dialog [data-act="ws-original"]').click()]);
@@ -280,6 +281,34 @@ async function main(){
     const searchSize=await search.locator(".live-table-scroll").first().boundingBox();
     console.log("READER_METRICS",JSON.stringify({searchSize,first:await records.first().innerText()}));
     await screenshot("catalog-search",false);
+    assert((await search.locator(".reader-range").first().innerText()).includes("chemicals"));
+    assert((await search.locator(".picker-value").first().innerText()).includes("搜索类别"));
+    await search.locator(".reader-tools summary").focus();
+    await page.keyboard.press("Enter");
+    const formulaColumn=search.locator(".reader-columns").getByLabel("Formula");
+    await formulaColumn.uncheck();
+    assert.equal(await search.locator('th[data-field="formula"]').count(),0);
+    await formulaColumn.check();
+    await page.keyboard.press("Escape");
+    assert.equal(await search.locator(".reader-tools[open]").count(),0);
+    await catalogName.fill("Norfloxacin");
+    await search.locator(".reader-none").filter({hasText:"没有符合"}).waitFor();
+    await screenshot("catalog-no-hit",false);
+    await researchButton("查同义词").click();
+    await page.locator("#results h2").filter({hasText:"本页 1 个 CID"}).waitFor();
+    assert.equal(await page.locator("#results tbody tr").count(),2);
+    assert.equal(await page.inputValue("#term"),"Norfloxacin");
+    await screenshot("synonym-scope",false);
+    await page.locator('#nav [data-id="queries"]').click();
+    await search.locator(".reader-none").waitFor();
+    assert.equal(await catalogName.inputValue(),"Norfloxacin");
+    await researchButton("查其他表").click();
+    await page.locator("#scan-current").getByText(/检索结束/).waitFor();
+    assert((await page.locator("#scan-list").innerText()).toLowerCase().includes("norfloxacin"));
+    await page.keyboard.press("Escape");
+    await researchButton("Reset · 重置").click();
+    await catalogReady();
+    console.log("PASS: source scope, optional columns, alias-only hit, two names one CID, cross-table search and return");
     await search.getByRole("button",{name:"下一页",exact:true}).click();
     await search.locator(".result-page-status").filter({hasText:"26–50"}).waitFor();
     await search.getByRole("button",{name:"上一页",exact:true}).click();
@@ -300,8 +329,8 @@ async function main(){
         assert(contents.includes(field),field);
       return contents
     }
-    const compared=await readComparison("导出 14 条记录");
-    assert(compared.includes("EX-001")&&compared.includes("EX-003")&&compared.includes("observation_json"));
+    const readerCSV=await readComparison("导出 14 条记录");
+    assert(readerCSV.includes("EX-001")&&readerCSV.includes("EX-003")&&readerCSV.includes("observation_json"));
     const group=dialog.getByLabel("比较资料类型");
     for(const [type,id] of [["experiment","EX-002"],["inferred","EX-004"],["other","EX-013"]]){
       await group.selectOption(type);
@@ -375,6 +404,7 @@ async function main(){
     await search.locator(".ws-catalog-nav > button").nth(1).click();
     await search.getByRole("heading",{name:/Results/}).waitFor();
     await records.first().waitFor();
+    await search.locator(".catalog-kind-choices small").first().filter({hasText:/[0-9]/}).waitFor();
     await screenshot("catalog-results",false);
     const selectFacet=async(name,choice)=>{
       await researchButton("选择"+name).click();
@@ -432,6 +462,7 @@ async function main(){
       const layoutWidth=await page.evaluate(()=>document.documentElement.scrollWidth);
       console.log("READER_WIDTH",JSON.stringify({width,layoutWidth,tableBounds,pager}));
       assert(layoutWidth<=width+1&&tableBounds.height>160&&pager.y+1>=tableBounds.y+tableBounds.height);
+      assert(tableBounds.y<420&&pager.y<840,"The reading area and page controls should be visible together");
     }
     await screenshot("catalog-mobile",false);
     await search.locator(".reader-toggle").click();

@@ -7,12 +7,12 @@ async function showPapers(panel){
   }
   const current=active("personal"),legacy=active("documents"),model=state.semantic;
   panel.innerHTML=`<div class="section paper-head"><div><h2>Personal documents <small>个人文档</small></h2>
-    <p>${current?esc(current.label):"原件与提取的文字分开保存。关键词检索无需模型。"}</p></div>
+    <p>${current?esc(current.label)+" · 检索文件名和已提取的文字，扫描页未做 OCR。":"原件与提取的文字分开保存。关键词检索无需模型。"}</p></div>
     ${actions(btn("ws-import-papers","导入文档","primary","","plus"),current?btn("ws-download","备份","secondary","documents","download"):"",
       btn("ws-restore-papers","恢复备份","secondary","","versions"))}</div>
     ${current?`<form id="papers-form" class="query-tools">
       <div class="query-line papers-line"><label>检索方式<select id="paper-mode">${options([["text","关键词"],...(model?[["semantic","本机语义 · 前 25 条"]]:[])],work.paperArgs?.semantic?"semantic":"text")}</select></label>
-      <label>文件名或原文<input id="paper-term" type="search" maxlength="512" autocomplete="off" value="${esc(work.paperArgs?.term||"")}" placeholder="搜索个人文档"></label>
+      <label>文件名或原文<input id="paper-term" type="search" maxlength="512" autocomplete="off" value="${esc(work.paperArgs?.term||"")}" placeholder="在已提取的文字中搜索"></label>
       <button type="submit" class="primary">${icon("queries")}检索</button>${btn("ws-semantic","模型设置","secondary","","settings")}</div>
       <p class="footnote" id="model-consent" hidden>语义查询会把检索词发送给你配置的本机模型。相似度只用于定位原文。</p></form>`:""}
     <div id="papers-list">${current?staging():`<div class="paper-intro"><div>${icon("book")}<h3>可导入 PDF、TXT、MD、CSV、TSV 和 XLSX</h3></div>
@@ -70,8 +70,8 @@ async function reader(id,offset=0,highlight=null){
   const w=work,args={id,offset,generation:active("personal").id};
   const info=await api("reader",{args});
   if(w!==work)return;
-  work.reader=info;
-  const rows=info.rows.map(row=>`<article ${row.ordinal===highlight?'class="match"':""}><small>${esc(row.location)}</small><p>${esc(row.text)}</p></article>`).join("");
+  work.reader={...info,highlight};
+  const rows=info.rows.map(row=>`<article ${row.ordinal===highlight?'class="match"':""}><small>${row.ordinal===highlight?"检索命中　·　":""}<span>${esc(row.location)}</span></small><p>${esc(row.text)}</p></article>`).join("");
   show(info.title,`<div class="paper-info"><span>${esc(info.format.toUpperCase())}　·　${bytes(info.size)}　·　${nfmt(info.total)} 个片段</span>
     <span title="${esc(id)}">SHA-256　${esc(id.slice(0,12))}…</span></div>
     <div class="paper-reader">${rows||'<p>未提取到可检索文字。扫描页不执行 OCR，请另存副本后查看原件。</p>'}</div>`,
@@ -114,7 +114,7 @@ async function personalAction(a,id){
     return reader(r.document_id,Math.floor(((r.ordinal||1)-1)/20)*20,r.ordinal)
   }
   if(a==="read")return reader(id);
-  if(a==="read-page")return reader(work.reader.id,Number(id));
+  if(a==="read-page")return reader(work.reader.id,Number(id),work.reader.highlight);
   if(a==="semantic"){
     const config=state.semantic;
     show("本机语义索引",`<p>仅连接本机 127.0.0.1 的 /v1/embeddings 接口。软件不附带模型，不会自动下载。请确认所选服务可信，并已配置为离线运行。</p>

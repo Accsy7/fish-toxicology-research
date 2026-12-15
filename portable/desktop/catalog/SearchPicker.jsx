@@ -49,7 +49,7 @@ export function SearchPicker({label,options=[],selected=[],onChange,multiple=tru
  return <div ref={root} className={'search-picker'+(inlinePanel?' is-inline':'')+(open?' is-open':'')+(disabled?' is-disabled':'')} onKeyDown={open?keydown:undefined} onBlur={e=>{if(open&&e.relatedTarget&&!e.currentTarget.contains(e.relatedTarget))close(false);}}>
   <span className="picker-label">{label}</span>
   <button type="button" ref={trigger} className="picker-toggle" disabled={disabled} aria-label={ariaLabel||(english?'Choose ':'选择')+label} aria-haspopup={multiple?'dialog':'listbox'} aria-expanded={open} aria-controls={open?panelId:undefined} onKeyDown={e=>{if(!disabled&&!open&&['ArrowDown','ArrowUp'].includes(e.key)){e.preventDefault();setOpen(true);}}} onClick={()=>{if(!open)setQuery('');setOpen(v=>!v);}}>
-   <span className="picker-value">{triggerText||(multiple?(selected.length?english?selected.length+' selected':'已选 '+selected.length+' 项':(english?'Search and select ':'搜索并选择')+label):current?displayName(current):emptyLabel)}</span>
+   <span className="picker-value">{triggerText||(multiple?(selected.length?english?selected.length+' selected':'已选 '+selected.length+' 项':english?'Search and select '+label:'搜索'+label.split(' · ').at(-1)):current?displayName(current):emptyLabel)}</span>
    <svg className="picker-chevron" width="16" height="16" viewBox="0 0 20 20" aria-hidden="true"><path d="m5 7.5 5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"/></svg>
   </button>
   {open&&<div ref={panel} id={panelId} className={'picker-panel'+(!multiple?' is-single':'')} style={placement} role={multiple?'dialog':undefined} aria-label={multiple?label:undefined}>

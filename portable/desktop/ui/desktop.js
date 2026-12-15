@@ -384,13 +384,14 @@ function queryView(){
 }
 function results(){
   const q=queryResult,rows=q.rows;
-  if(!rows.length)return empty("queries","没有匹配记录","请核对查询内容和所用的数据版本。",false);
+  if(!rows.length)return empty("queries","当前来源没有匹配记录",q.kind==="names"?"同义词索引按完整名称匹配。可在资料目录或其他来源表继续检索。":"请核对查询内容和所用的数据版本。",false);
+  const identifiers=q.kind==="names"?` · 本页 ${nfmt(new Set(rows.map(r=>r.cid).filter(v=>v!=null)).size)} 个 CID`:"";
   const columns={names:["cid","synonym","lookup_key"],ecotox:["chemical","species","endpoint","concentration","concentration_unit"],
     pubchem:["cid","name","formula","molecular_weight"],cid:["AID","CID","Activity Outcome","assertion_kind","revoked"],
     aid:["AID","CID","Activity Outcome","assertion_kind","revoked"],goa:["symbol","go_id","negated","relation","evidence_code"]}[q.kind]||Object.keys(rows[0]).slice(0,5);
   const head=columns.map(k=>`<th scope="col">${esc(fieldTitles[k]||k)}</th>`).join("");
   const body=rows.map((r,i)=>`<tr>${columns.map(k=>`<td>${esc(r[k]??"—")}</td>`).join("")}<td>${btn("record","详情","link",i)}</td></tr>`).join("");
-  return `<section class="panel"><div class="group"><h2>${q.total==null?`本页 ${rows.length} 条`:`共 ${nfmt(q.total)} 条`} ${q.example?badge("示例","amber"):""}</h2>
+  return `<section class="panel"><div class="group"><h2>${q.total==null?`本页 ${rows.length} 条`:`共 ${nfmt(q.total)} 条`}${identifiers} ${q.example?badge("示例","amber"):""}</h2>
       <small>${q.cached?"缓存命中 · ":""}${esc(q.elapsed_ms)} ms</small></div>
     <div class="tablewrap"><table><thead><tr>${head}<th>记录</th></tr></thead><tbody>${body}</tbody></table></div>
     <div class="exportbar"><span>导出当前页</span>${actions(...["csv","xlsx","sql"].map(f=>btn("export",f==="xlsx"?"Excel":f.toUpperCase(),"secondary",f,"download")),q.kind==="pubchem"?btn("sdf","SDF 原件","secondary"):"")}</div>

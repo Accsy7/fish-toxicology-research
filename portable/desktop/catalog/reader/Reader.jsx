@@ -104,7 +104,7 @@ function Evidence({row,network,open,ctx,table}){
 }
 function Records({items,onOpen,comparison=false}){
  return <div className="live-table-scroll reader-results"><table className="live-sortable-table">
-  <thead><tr>{["Substance","Species","Exposure","Endpoint","Result","Time","Source type"].map(x=><th key={x}>{x}</th>)}</tr></thead>
+  <thead><tr>{["Substance","Species","Exposure","Endpoint","Result","Time","Support · 资料类型","Review · 复核"].map(x=><th key={x}>{x}</th>)}</tr></thead>
   <tbody>{items.map((r,i)=>{
     const c=exposure(r),name=first(r.substance,r.chemical_name,r.chemical_id,r.record_id);
     return <tr key={i}>
@@ -112,7 +112,7 @@ function Records({items,onOpen,comparison=false}){
      <td>{rawValue(c.species)}</td>
      <td>{exposureText(r,false)||"—"}</td>
      <td>{r.property_name||r.endpoint||"—"}</td><td>{measurement(r)}</td><td>{rawValue(c.duration)}</td>
-     <td>{support(r)}<small>{join(r.source_id,present(r.review_status)||present(r.manual_review_status)?review(r):null)}</small></td>
+     <td>{support(r)}<small>{r.source_id}</small></td><td>{review(r)}</td>
     </tr>
   })}</tbody>
  </table></div>
@@ -298,7 +298,7 @@ export function Comparison({ctx,picked,facets,close}){
  const download=()=>{
    const tables=[...new Set([...picked.map(i=>i.table),...[...pages.values()].map(p=>p.source)].filter(Boolean))];
    const query={tables,criteria:evidenceFilters(facets),selection_size:picked.length,loaded:pages.size,group:coverage?"coverage":type};
-   const records=coverage?rows:rows.map(({original,...row})=>({...row,observation_json:JSON.stringify(original)}));
+   const records=coverage?rows:rows.map(({original,...row})=>({...row,support_label:support(original),review_label:review(original),observation_json:JSON.stringify(original)}));
    csv(ctx,coverage?"selected-substances-summary.csv":"selected-"+type+".csv",records,coverage?"comparison_summary":"comparison_records",query,complete)
  };
  return <dialog ref={dialog} className="sn-compare-dialog" aria-label="Compare substances · 比较所选物质" onCancel={e=>{e.preventDefault();close()}}>

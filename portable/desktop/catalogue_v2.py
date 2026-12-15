@@ -49,6 +49,15 @@ NAME_FIELDS=("scientific_name","common_name","name","name_zh","chemical_name","p
 MAX_RECORD=16*1024*1024
 
 
+def search_fields(columns):
+    """Describe the same fields used by keyword search, including fallback schemas."""
+    lookup={k.lower():k for k in columns}
+    fields=[lookup[k] for k in dict.fromkeys(NAME_FIELDS+ID_FIELDS) if k in lookup]
+    fields.extend(k for k in columns if k not in fields and re.search(
+        r"cas|identifier|taxon|accession|doi|^sid$|gene|subject|object|provider|author|abstract|family|evidence",k,re.I))
+    return fields or columns[:16]
+
+
 def ident(s):
     return '"'+s.replace('"','""')+'"'
 
@@ -237,7 +246,8 @@ class Snapshot:
         result=[]
         for t in self.discover().values():
             out={k:v for k,v in t.items() if k not in ("paths","sql")}
-            out.update(source=PurePosixPath(t["paths"][0]).name,parts=len(t["paths"]),compare=comparison_key(t))
+            out.update(source=PurePosixPath(t["paths"][0]).name,parts=len(t["paths"]),compare=comparison_key(t),
+                       search_fields=search_fields(t["columns"]))
             if t["component"]=="base" and t["name"]=="entities" and t["paths"][0].endswith("/network-data/graph.sqlite3"):
                 from network_v2 import ATLAS_FILES
                 parent=PurePosixPath(t["paths"][0]).parent
@@ -268,11 +278,7 @@ class Snapshot:
             values.append(t["domain"])
         term=request_text(params.get("term",""))
         if term:
-            lookup={k.lower():k for k in columns}
-            fields=[lookup[k] for k in dict.fromkeys(NAME_FIELDS+ID_FIELDS) if k in lookup]
-            fields+= [k for k in columns if k not in fields and re.search(r"cas|identifier|taxon|accession|doi|^sid$|gene|subject|object|provider|author|abstract|family|evidence",k,re.I)]
-            if not fields:
-                fields=columns[:16]
+            fields=search_fields(columns)
             choices=["instr(lower(CAST("+ident(k)+" AS VARCHAR)),lower(?))>0" for k in fields]
             values.extend([term]*len(fields))
             if t["engine"]=="sqlite" and t["name"] in ("chemicals","observations"):
