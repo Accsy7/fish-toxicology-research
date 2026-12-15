@@ -117,6 +117,12 @@ def api(s,action,data):
         return {}
     if not key or store.selected()!=key:
         raise Fault("version_conflict","请重新选择当前资料库。")
+    if action=="legacy-plan":
+        from legacy_v2 import plan
+        return plan(app,key,data["args"])
+    if action=="copy-registration":
+        store.set_registration(key,data["generation"],data["registration"])
+        return {}
     if action=="cancel":
         return dict(status=app.cancel(data["job"],key))
     if action=="estimate":

@@ -15,9 +15,12 @@ from diagnostics import Fault, classify
 
 VERSION = "2.0.0-rc.3"
 SCHEMA = 2
-KINDS = {"personal_import","personal_index","personal_restore","personal_embed","export_library","audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
+KINDS = {"adopt_legacy","personal_import","personal_index","personal_restore","personal_embed","export_library","audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
 STATES = ("queued","running","cancelling","cancelled","complete","interrupted","failed","blocked")
-COMPONENTS = ("base","personal","names","documents","pubchem","bioassay","ecotox","pathways","archive")
+LEGACY_GROUPS=("epa-toxval","fulltext","kegg-local","molecular-sources","originals","rebuilt-sources",
+               "source-catalogs","toxref","ecotox","reactome-goa","activity-source","bioassay-snapshots","synonym-source")
+COMPONENTS = ("base","personal","names","documents","pubchem","bioassay","ecotox","pathways","archive",
+              *("legacy-"+g for g in LEGACY_GROUPS))
 DDL = """
 BEGIN IMMEDIATE;
 CREATE TABLE IF NOT EXISTS library(
@@ -421,12 +424,28 @@ class Store:
             return None
         return dict(dict(row),receipt=json.loads(row["receipt"]))
 
+    def set_registration(self,library,generation,action):
+        # The management entry and the read-only query binding are independent.
+        if action not in ("enabled","disabled","removed"):
+            raise Fault("invalid_request")
+        with self.connection(write=True) as con:
+            row=con.execute("SELECT library FROM generation WHERE id=?",(generation,)).fetchone()
+            if not row or row[0]!=library:
+                raise Fault("version_conflict")
+            con.execute("INSERT OR REPLACE INTO settings VALUES(?,?)",("copy:"+generation,action))
+
+    def registration(self,generation):
+        with self.connection() as con:
+            row=con.execute("SELECT value FROM settings WHERE key=?",("copy:"+generation,)).fetchone()
+            return row[0] if row else "enabled"
+
     def versions(self,library):
         with self.connection() as con:
             data=con.execute("""SELECT g.id,g.component,g.revision,g.checked,g.created,c.changed,
-                    (c.generation IS NOT NULL) AS active,json_extract(g.receipt,'$.count') AS count,
+                    coalesce(s.value,'enabled') AS registration,(c.generation IS NOT NULL) AS active,json_extract(g.receipt,'$.count') AS count,
                     json_extract(g.receipt,'$.label') AS label,json_extract(g.receipt,'$.required') AS required
                 FROM generation g LEFT JOIN current c ON c.generation=g.id
+                LEFT JOIN settings s ON s.key='copy:'||g.id
                 WHERE g.library=? ORDER BY active DESC,g.checked DESC LIMIT 250""",(library,)).fetchall()
         return [dict(row) for row in data]
 

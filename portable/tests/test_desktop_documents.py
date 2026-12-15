@@ -98,6 +98,43 @@ class Documents(unittest.TestCase):
         with self.assertRaises(Fault):
             list(archive_sources(self.folder/"extra.zip",lambda:None))
 
+    def test_legacy_data_only(self):
+        import gzip,legacy_v2
+        src=self.folder/"prior"
+        tsv=src/"addons/kegg-local/raw/example.tsv"
+        tsv.parent.mkdir(parents=True)
+        tsv.write_bytes(b"x\ty\n1\t2\n")
+        digest=hashlib.sha256(tsv.read_bytes()).hexdigest()
+        owner=self.folder/"software/app"
+        owner.mkdir(parents=True)
+        listing=owner/"reader-files.json.gz"
+        listing.write_bytes(gzip.compress(b"synthetic"))
+        def mock_rows(*args):
+            return listing,[
+                ["",tsv.relative_to(src).as_posix(),"",["kegg-local"],tsv.stat().st_size,digest],
+                ["","addons/kegg-local/skip.py","",["kegg-local"],5,"0"*64],
+                ["","addons/kegg-local/raw/missing.tsv","",["kegg-local"],1,"1"*64]]
+        params=dict(path=str(src),owner=str(self.folder))
+        with patch("legacy_v2.manifest",mock_rows),patch("assets_v2.BASE_LIST",hashlib.sha256(listing.read_bytes()).hexdigest()):
+            rows=legacy_v2.plan(self.app,self.key,params)
+            row=next(r for r in rows["groups"] if r["group"]=="kegg-local")
+            self.assertEqual((row["found"],row["required"],row["skipped"]),(1,2,1))
+            result=self.job("adopt_legacy",**params,groups=["kegg-local"],max_copy=row["copy_bytes"])
+            self.assertTrue(result["checked"][0]["partial"])
+        snap=Snapshot(self.app,self.key)
+        table=next(t for t in snap.info()["tables"] if t["name"]=="kegg_rows")
+        self.assertEqual(snap.query(dict(table=table["id"]))["rows"][1]["field_2"],"2")
+        self.assertEqual(hashlib.sha256(tsv.read_bytes()).hexdigest(),digest)
+        g=self.app.store.versions(self.key)[0]
+        for mode in ("disabled","removed"):
+            self.app.store.set_registration(self.key,g["id"],mode)
+            self.assertEqual(self.app.store.versions(self.key)[0]["registration"],mode)
+            with self.assertRaises(Fault):
+                snap.inventory(dict(generation=g["id"]))
+            self.assertEqual(len(snap.query(dict(table=table["id"]))["rows"]),2)
+        self.app.store.set_registration(self.key,g["id"],"enabled")
+        self.assertEqual(snap.inventory(dict(generation=g["id"]))["total"],2)
+
     def test_extraction(self):
         from openpyxl import Workbook
         from pypdf import PdfWriter

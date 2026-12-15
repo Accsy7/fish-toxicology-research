@@ -39,9 +39,9 @@ const searchViews={queries:["Quick search","快速查询"],browse:["Sources","�
 const dataViews={library:["Downloads","整库下载"],coverage:["Coverage","收录范围"],
   versions:["Sources & batches","来源与批次"],settings:["Local tools","本地维护"]};
 const views={...topViews,...dataViews,...searchViews,tasks:["Tasks","任务记录"],inventory:["Files","本地文件"]};
-const labels={personal:"个人文档",supplement:"其他来源",base:"基础库",names:"PubChem 同义词",documents:"个人文献",pubchem:"PubChem 分子结构",
+const labels={...Object.fromEntries(Object.entries(extraSources).map(([k,v])=>["legacy-"+k,v])),personal:"个人文档",supplement:"其他来源",base:"基础库",names:"PubChem 同义词",documents:"个人文献",pubchem:"PubChem 分子结构",
   bioassay:"PubChem BioAssay",ecotox:"EPA ECOTOX",pathways:"Reactome 与 GOA",archive:"独立归档文件"};
-const jobs={...labels,export_library:"导出资料",personal_import:"导入个人文档",personal_embed:"建立语义索引",personal_restore:"恢复文档备份",personal_index:"解析已有文献",ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
+const jobs={...labels,adopt_legacy:"接入旧版资料",export_library:"导出资料",personal_import:"导入个人文档",personal_embed:"建立语义索引",personal_restore:"恢复文档备份",personal_index:"解析已有文献",ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
   rollback:"切换数据版本",verify:"重新核验版本",example:"建立示例库"};
 const states={queued:"排队中",running:"执行中",cancelling:"正在停止",complete:"已完成",cancelled:"已停止",
   failed:"失败",blocked:"需要处理",interrupted:"已中断"};
@@ -207,6 +207,7 @@ function library(){
   ${pending?`<div class="notice amber">${icon("warn")}<span>${esc(jobs[pending.kind])}　${esc(pending.error?.title||pending.stage)}</span>${btn("goto","查看处理方法","link","tasks")}</div>`:""}
   ${supporting()}
   <section class="data-support-section"><h2>Data components <span>数据组件</span></h2>${componentList()}</section>
+  ${item&&!s?`<div class="inset">${section("旧版资料","可按 .21 原清单选择基础分发库、全文、ToxRef、KEGG 和其他旧版来源。",btn("ws-old-data","接入旧版资料","secondary","","link"))}</div>`:""}
   ${item&&!s?`<div class="inset">${section("按摘要保存归档","按 SHA-256 核验主来源和备用来源。归档文件不会自动解压或接入。",btn("archive","添加下载","secondary","","plus"))}</div>`:""}
   <div class="footnote">本版按组件接入资料，部分来源另需原件或授权。${btn("goto","查看收录范围","link","coverage")}</div>`;
 }
@@ -269,6 +270,7 @@ function versions(){
   const items=state.versions.map(v=>`<li class="item"><span class="glyph small">${icon("versions")}</span>
     <div class="copy"><h3>${esc(labels[v.component])} ${badge(v.active?"当前使用":"已保留",v.active?"green":"")}</h3>
     <p>${esc(v.label)}</p><small>${esc(v.revision.slice(0,12))}　核对时间 ${stamp(v.checked)}</small></div>
+    ${v.registration==="removed"?btn("ws-manage","恢复登记","link",v.id):""}
     ${btn(v.active?"verify":"rollback",v.active?"重新核验":"切换至此版本","secondary",v.id)}</li>`).join("");
   return `${section("数据版本","切换前会重新核对所选文件。原版本将保留在资料盘。")}
     ${items?`<ul class="panel list">${items}</ul>`:empty("versions","尚未接入可用版本","可以先核对原资料，也可按组件取得资料。")}`
@@ -337,12 +339,13 @@ function settings(){
   const row=(name,text,buttons)=>`<li class="item"><div class="copy"><h3>${name}</h3><p>${esc(text)}</p></div>${actions(...buttons)}</li>`;
   return `${section("本机设置",`FishToxicology ${state.version} · 仅在本机运行`)}
     <section class="panel"><div class="group"><h2>下载与存储</h2></div><ul class="list">
-      ${row("查询来源与副本","查看本机文件、状态和路径，管理各版本的查询入口。",[btn("goto","管理副本","secondary","versions"),btn("goto","文件明细","secondary","inventory","library")])}
+      ${row("查询来源与副本","查看本机文件、状态和路径，管理各版本的本机副本。",[btn("goto","来源与批次","link","versions"),btn("goto","文件明细","secondary","inventory","library")])}
       ${row("个人文档","导入、阅读、检索和备份个人资料。",[btn("goto","文档管理","secondary","papers","book")])}
       ${row("并行下载上限","连接数会随网络情况调整。新任务使用新设置。",['<select id="connections" aria-label="并行下载上限">'+limit+'</select>'])}
       ${row("校验缓存",`已登记 ${nfmt(state.cache)} 项文件摘要。清空后，下次使用会重新核对。`,[btn("cache","清空缓存","secondary")])}
       ${row("管理记录",state.home+"　退出软件后可从开始菜单恢复管理记录。",[btn("open","打开目录","link","home"),btn("backup","备份记录","secondary","","db")])}
     </ul></section>
+    ${copyRows()}
     <section class="panel"><div class="group"><h2>诊断与维护</h2></div><ul class="list">
       ${row("本机诊断","摘要仅包含版本、任务类型、用时和错误代码等。程序不会自动发送。",[btn("open","日志目录","link","logs"),btn("summary","保存摘要","secondary")])}
       ${row("版本与卸载","从开始菜单或安装目录打开 Uninstall.exe。卸载后保留资料、设置和任务记录。",[btn("open","打开安装目录","secondary","app")])}
@@ -486,7 +489,7 @@ function consent(kind){
 async function action(b){
   const a=b.dataset.act,id=b.dataset.id||"";
   if(a==="close"){modal.close();return}
-  if(a==="goto"){go(id);return}
+  if(a==="goto"){if(id==="inventory"){work.copy=undefined;work.fileQuery=null;work.selection.clear()}go(id);return}
   if(a==="help"){help();return}
   if(a==="scope"){scope();return}
   if(!state)return;

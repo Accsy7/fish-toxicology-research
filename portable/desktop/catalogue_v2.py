@@ -31,7 +31,7 @@ TITLES={
     "chemical":"化学品","paper":"参考文献","species":"物种","records":"记录","entities":"实体",
     "activities":"活性记录","assays":"测定目录","revoked":"撤销清单","synonyms":"同义词",
     "molecules":"分子属性","endpoints":"效应指标","sequences":"序列","documents":"文档",
-    "passages":"文档片段","toxicity":"毒性","properties":"理化性质","environment":"环境行为",
+    "kegg_rows":"KEGG 原始行","passages":"文档片段","toxicity":"毒性","properties":"理化性质","environment":"环境行为",
     "bioactivity":"生物活性","annotations":"注释","pathway_annotations":"通路注释"
 }
 DOMAIN=("toxicity","properties","environment","bioactivity")
@@ -86,9 +86,9 @@ def virtual_name(component,rel):
         return "synonyms"
     if component=="pubchem":
         return "molecules"
-    if component=="bioassay" and "activities" in p.parts:
+    if component in ("bioassay","legacy-activity-source") and "activities" in p.parts:
         return "activities"
-    if component=="base" and "sdf" in p.parts:
+    if component in ("base","legacy-originals") and "sdf" in p.parts:
         return "molecules"
     return p.stem
 
@@ -176,6 +176,12 @@ class Snapshot:
     def discover(self):
         if self._catalogued:
             return self.tables
+        cached=getattr(self.service,"table_cache",None)
+        if cached and cached[0]==self.token:
+            # Cached descriptors contain no data rows. stream() pins the actual files again.
+            self.tables=cached[1]
+            self._catalogued=True
+            return self.tables
         groups=defaultdict(list)
         for component,rel,_ in self.files():
             if component=="archive":
@@ -212,6 +218,8 @@ class Snapshot:
                                   [str(self.path(component,paths[0]))])
                 self.add(component,paths,name,"parquet",[x[0] for x in result.description],
                          [str(x[1]) for x in result.description],[])
+        self.ensure()
+        self.service.table_cache=(self.token,self.tables)
         self._catalogued=True
         return self.tables
 
@@ -227,8 +235,10 @@ class Snapshot:
                 out.update(indexed=True,title="Network · 关系索引",complete=complete)
             result.append(out)
         self.ensure()
+        from legacy_v2 import GROUPS
+        names={**LABELS,**{"legacy-"+k:v for k,v in GROUPS.items()}}
         return dict(token=self.token,example=self.example,tables=result,
-                    components=[dict(key=k,label=LABELS.get(k,k),revision=p.g["revision"],
+                    components=[dict(key=k,label=names.get(k,k),revision=p.g["revision"],
                                      count=len(p.data["files"])) for k,p in self.pins.items()])
 
     def table(self,key):
@@ -369,8 +379,17 @@ class Snapshot:
         if order not in ("path","component","size","status") or status not in ("","present","missing","changed","verified"):
             raise Fault("invalid_request")
         result=[]
+        files=self.files()
+        if params.get("generation"):
+            g=self.service.store.get("generation",request_text(params["generation"],80))
+            if g["library"]!=self.key or self.service.store.registration(g["id"])!="enabled":
+                raise Fault("version_conflict","该副本的管理入口已停用或移除。")
+            receipt=json.loads(g["receipt"])
+            if signature([g["component"],receipt])!=g["revision"]:
+                raise Fault("damaged_state")
+            files=((g["component"],rel,sha) for rel,sha in receipt["files"].items())
         with self.service.store.connection() as con:
-            for component,rel,sha in self.files():
+            for component,rel,sha in files:
                 if params.get("databases") is True and not rel.lower().endswith((".sqlite3",".sqlite",".db")):
                     continue
                 if term not in rel.lower() or (params.get("component") and component!=params["component"]):

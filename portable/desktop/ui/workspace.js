@@ -211,11 +211,65 @@ function showRow(i){
     (t.component==="personal"&&row.document_id?btn("ws-read","阅读原文","secondary",row.document_id,"book"):"")+
     btn("ws-record-graph","在关系图中定位","secondary",i,"network")+btn("close","关闭"),true)
 }
+const extraSources={"epa-toxval":"EPA ToxVal",fulltext:"全文资料","kegg-local":"本地 KEGG","molecular-sources":"分子来源",
+  originals:"原始资料","rebuilt-sources":"重建来源","source-catalogs":"来源目录",toxref:"ToxRef",ecotox:"ECOTOX 快照",
+  "reactome-goa":"Reactome / GOA 快照","activity-source":"活性记录快照","bioassay-snapshots":"BioAssay 原件","synonym-source":"同义词原件"};
+function copyRows(){
+  const rows=state.versions.filter(v=>v.registration!=="removed");
+  if(!rows.length)return "";
+  return `<section class="panel"><div class="group"><h2>Registered copies <small>本机副本</small></h2>${btn("goto","全部版本","link","versions")}</div>
+    <p class="footnote">停用或移除登记只改变本页的管理入口。来源查询、关联文件和历史版本保持不变。</p>
+    <ul class="list">${rows.map(v=>`<li class="item"><div class="copy"><h3>${esc(labels[v.component])} ${badge(v.registration==="disabled"?"已停用":v.active?"当前版本":"保留版本",v.registration!=="disabled"&&v.active?"green":"")}</h3>
+      <p>${esc(v.label)}　·　${esc(v.revision.slice(0,12))}</p></div>
+      ${actions(v.registration==="enabled"?btn("ws-copy-files","文件明细","link",v.id,"list"):"",btn("ws-manage","管理","secondary",v.id,"settings"))}</li>`).join("")}</ul></section>`
+}
+function manageCopy(v){
+  const enabled=v.registration==="enabled";
+  show("管理本机副本",`<p>${esc(v.label)}</p><p class="path">${esc(v.revision)}</p>
+    <p>停用后，本机副本列表不再提供该版本的文件浏览。移除登记后，可在「来源与批次」重新登记。不删除资料，不改变当前查询来源。</p>`,
+    btn("close","取消")+(v.registration==="removed"?"":btn("ws-copy-removed","移除登记","secondary",v.id))+
+    btn(enabled?"ws-copy-disabled":"ws-copy-enabled",enabled?"停用管理入口":v.registration==="removed"?"恢复登记":"启用管理入口","primary",v.id))
+}
+function legacyDialog(){
+  show("接入旧版资料",`<p>使用原版 .21 清单，按组核对旧库。请选择包含 data、addons 或 materials 的资料目录。预览只检查已登记路径和大小。</p>
+    ${pathField("legacy-root","资料目录","原资料根目录或 current 目录")}
+    ${pathField("legacy-owner",".21 软件目录（已有清单可留空）","已解压的 FishToxicology")}
+    <p>本库内的匹配文件可直接登记。外部文件会复制到本库，按 SHA-256 核验。程序、依赖和临时文件不会接入。</p>`,
+    btn("close","取消")+btn("ws-legacy-plan","预览文件","primary"))
+  $("#legacy-root").value=current().location;
+  $("#legacy-owner").value=state.owner||""
+}
+function legacyBudget(){
+  const groups=checked("legacy");
+  const total=work.legacy.groups.filter(r=>groups.includes(r.group)).reduce((sum,r)=>sum+r.copy_bytes,0);
+  $("#legacy-budget").textContent=`选择 ${groups.length} 组　·　需复制 ${bytes(total)}　·　可用 ${bytes(state.space.free)}`;
+  $('[data-act="ws-legacy-start"]').disabled=!groups.length||total>state.space.free;
+  return total
+}
+async function planLegacy(){
+  const w=work,args={path:$("#legacy-root").value.trim().replace(/^"(.*)"$/,"$1"),owner:$("#legacy-owner").value.trim().replace(/^"(.*)"$/,"$1")};
+  const r=await api("legacy-plan",{args});
+  if(w!==work||!modal.open||!$("#legacy-root"))return;
+  w.legacy={...r,args};
+  show("选择接入资料",`<p>以下为符合路径与大小的文件。正式接入前逐个核对摘要。缺项不会计入已核验数量。</p>
+    <div class="table-picker">${r.groups.map(g=>`<label>
+      <input name="legacy" type="checkbox" value="${esc(g.group)}" ${g.can_import?"":"disabled"}>
+      <span>${esc(g.label)}<small>${nfmt(g.found)} / ${nfmt(g.required)} 份　·　复制 ${bytes(g.copy_bytes)}${g.changed?"　·　大小不符 "+g.changed:""}</small></span></label>`).join("")}</div>
+      <p id="legacy-budget" aria-live="polite"></p><p>部分接入只开放已有表或文件。需要对应许可，全文、原始资料和个人文献请勿公开分发。</p>`,
+      btn("ws-old-data","返回","link")+btn("close","取消")+btn("ws-legacy-start","核对并接入","primary"),true);
+  legacyBudget()
+}
+
 const fileStates={verified:"已核验",present:"待核验",changed:"需复核",missing:"缺失"};
 async function showInventory(panel){
-  const q=work.fileQuery||{};
+  const chosen=state.versions.find(v=>v.id===work.copy);
+  const q=(work.fileQuery?.generation===work.copy?work.fileQuery:null)||(chosen?{generation:chosen.id}:{});
+  if(chosen&&chosen.registration!=="enabled"){
+    panel.innerHTML=empty("settings","管理入口已停用","请在本地维护中启用副本，再查看文件。",false)+btn("goto","本地维护","secondary","settings");return
+  }
   const components=state.versions.filter(v=>v.active).map(v=>[v.component,labels[v.component]]);
   panel.innerHTML=`<div class="section"><h2>Local files <small>本地文件</small></h2>${actions(btn("goto","本地维护","link","settings","back"),btn("open","打开目录","secondary","library","library"))}</div>
+    ${chosen?`<div class="notice">${esc(chosen.label)}　·　${esc(chosen.revision.slice(0,12))} ${btn("ws-current-files","查看当前库的全部文件","link")}</div>`:""}
     <form class="query-tools" id="file-form">
     <div class="query-line files-line">
       <label>文件或目录<input id="file-term" type="search" value="${esc(q.term||"")}" maxlength="512" placeholder="输入文件名或文件夹"></label>
@@ -261,6 +315,9 @@ function updateFileSelection(){
   const action=$('[data-act="ws-files-zip"]');
   action.innerHTML=icon("download")+"导出所选 ("+work.selection.size+")";
   action.disabled=!work.selection.size;
+  if(work.copy&&!state.versions.find(v=>v.id===work.copy)?.active){
+    action.disabled=true;action.textContent="切换至此版本后可导出";
+  }
 }
 function collectionDialog(){
   const items=["names_online","ecotox","pathways","bioassay","pubchem"];
@@ -275,6 +332,18 @@ function collectionDialog(){
 const checked=name=>[...modal.querySelectorAll('input[name="'+name+'"]:checked')].map(el=>el.value);
 async function workspaceAction(a,id,b){
   if(a.startsWith("graph-")||a==="quick-graph"||a==="browse-graph"||a==="record-graph")return graphAction(a,id,b);
+  if(a==="old-data")return legacyDialog();
+  if(a==="legacy-plan")return planLegacy();
+  if(a==="legacy-start")return task("adopt_legacy",{...work.legacy.args,groups:checked("legacy"),max_copy:legacyBudget()});
+  if(a==="manage")return manageCopy(state.versions.find(v=>v.id===id));
+  if(["copy-removed","copy-disabled","copy-enabled"].includes(a)){
+    await api("copy-registration",{generation:id,registration:a.slice(5)});
+    modal.close();message("副本管理入口已更新，原文件保留。");await refresh();return
+  }
+  if(a==="copy-files"||a==="current-files"){
+    work.copy=a==="copy-files"?id:undefined;
+    work.selection.clear();work.fileQuery=null;work.files=null;go("inventory");return
+  }
   if(a==="collect")return collectionDialog();
   if(a==="estimate-all"||a==="run-all"){
     const chosen=checked("collect"),target=$("#collect-budget"),lib=state.library;
@@ -355,6 +424,7 @@ document.addEventListener("input",e=>{
 document.addEventListener("change",async e=>{
   const el=e.target;
   try{
+    if(el.name==="legacy")legacyBudget();
     if(el.dataset.scope){
       const key=el.dataset.scope;
       work.scopes[key]=el.value;
@@ -383,7 +453,7 @@ document.addEventListener("submit",async e=>{
     if(f.id==="graph-form")await runGraphForm();
     if(f.id==="papers-form")await searchPapers();
     if(f.id==="file-form"){
-      const q={term:$("#file-term").value.trim(),component:$("#file-component").value,status:$("#file-status").value};
+      const q={generation:work.copy,term:$("#file-term").value.trim(),component:$("#file-component").value,status:$("#file-status").value};
       if($("#file-min").value)q.minimum=Math.round(Number($("#file-min").value)*1048576);
       if($("#file-max").value)q.maximum=Math.round(Number($("#file-max").value)*1048576);
       if(q.minimum>q.maximum)throw new Error("最大值应不小于最小值。");
