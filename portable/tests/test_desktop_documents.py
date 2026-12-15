@@ -366,11 +366,21 @@ class Documents(unittest.TestCase):
             self.assertTrue((src/"dataverse_files.zip").exists())
 
     def test_history_is_not_silently_truncated(self):
+        import gzip
+        from queries_v2 import match_names
         store=self.app.store
+        def install(number):
+            path=self.folder/f"synonyms-{number}.gz"
+            path.write_bytes(gzip.compress(f"{number}\tArchived name\n".encode()))
+            self.job("names_local",path=str(path))
+            return store.current(self.key,"names")
+        earliest=install(101)
         with store.connection(write=True) as con:
-            for n in range(263):
+            con.execute("UPDATE generation SET checked=checked-60000 WHERE id=?",(earliest["id"],))
+            for n in range(261):
                 store._activate(con,self.key,dict(component="names",revision=f"{n:064x}",
                     receipt=dict(label=f"Revision {n:03}",count=1)),"fixture")
+        newest=install(202)
         page=store.version_page(self.key)
         self.assertEqual(page["total"],263)
         all_ids=[r["revision"] for n in range(0,263,25) for r in store.version_page(self.key,n)["items"]]
@@ -380,7 +390,14 @@ class Documents(unittest.TestCase):
         self.assertEqual(hit["items"][0]["revision"],"0"*64)
         self.assertEqual(store.version_page(self.key,term="0"*64)["total"],1)
         self.assertEqual(store.version_page(self.key,component="base")["total"],0)
-        self.assertEqual(store.version_page(self.key,999)["offset"],250)
+        last=store.version_page(self.key,999)
+        self.assertEqual(last["offset"],250)
+        self.assertEqual(last["items"][-1]["id"],earliest["id"])
+        self.job("rollback",generation=last["items"][-1]["id"],expected=newest["id"])
+        switched=Snapshot(self.app,self.key)
+        self.assertEqual(switched.ids["names"],earliest["id"])
+        self.assertEqual(int(match_names(switched.pins["names"],"Archived name",5,0)[0][0]["cid"]),101)
+        self.assertEqual(store.version_page(self.key)["items"][0]["id"],earliest["id"])
         with self.assertRaises(Fault):
             store.version_page(self.key,component="unknown")
         with self.assertRaises(Fault):

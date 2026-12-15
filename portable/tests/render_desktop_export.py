@@ -23,7 +23,7 @@ def render():
     rows=[
         dict(record_id="EX-001",name="示例物质 A",value=0,unit="mg/L",note="保留数值零"),
         dict(record_id="EX-002",name="示例物质 B",value=2.75,unit="mg/L",
-             note="仅用于核对长文本分段。"+"Synthetic record / 合成记录 · "*1450),
+             note="仅用于核对长文本分段。"+"Synthetic record / 合成记录 · "*800+"ENDMARK"),
         dict(record_id="EX-002",name="示例物质 C",value="0",unit="mg/L",note="重复编号，单独保存"),
         dict(record_id="EX-004",name="示例物质 D",value=None,unit=None,note="未报告"),
         dict(record_id="EX-005",name="示例物质 E",value=4.25,unit="mg/L",note="=1+2"),
@@ -46,8 +46,11 @@ def render():
     assert len(re.findall(r"\b0\s+mg/L",main))==2,main[:650]
     assert main.count("EX-002")==2 and "_revision" not in main and "record_json" not in main
     assert detail.count("R2")>=2 and "EX-002" in detail and "EX-001" not in detail,detail[:550]
-    for page,name in enumerate(("workbook-main","workbook-text"),1):
-        run("pdftoppm","-f",str(page),"-l",str(page),"-singlefile","-scale-to","1500","-png",pdf,name)
+    assert "ENDMARK" in "".join(detail.split()),"The end of the long note is clipped"
+    run("pdftoppm","-f","1","-l","1","-singlefile","-scale-to","1500","-png",pdf,"workbook-main")
+    # Show the first part of the detail page at reading size.
+    run("pdftoppm","-f","2","-l","2","-singlefile","-scale-to-x","1500","-scale-to-y","-1",
+        "-W","1500","-H","970","-png",pdf,"workbook-text")
     print("OFFICE_EXPORT_READBACK",len(rows),"rows, two sheets, long text, repeated ID, literal formula and hidden source fields")
 
 

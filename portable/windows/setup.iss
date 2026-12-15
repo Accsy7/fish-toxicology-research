@@ -65,7 +65,7 @@ FinishedHeadingLabel=已安装 [name]
 FinishedLabelNoIcons=程序已安装，点击「完成」结束。
 FinishedLabel=可从开始菜单打开 [name]，新建资料库或接入已有资料。
 ClickFinish=点击「完成」退出向导。
-ConfirmUninstall=只移除桌面版 %1 {#BuildVersion} 及对应的快捷方式。%n%n资料库、个人文档、下载断点、任务记录、设置和导出均保留。%n%n确认卸载这个版本吗？
+ConfirmUninstall=只移除 %1 的本版程序和快捷方式。%n%n资料库、文档、下载断点、任务记录、设置和导出均保留。%n%n确认卸载吗？
 UninstalledAll=%1 程序已移除。资料和设置保留在原位置。
 
 [Files]

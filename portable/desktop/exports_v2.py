@@ -29,6 +29,8 @@ MIMES={"sql":"application/sql","csv":"text/csv; charset=utf-8","xlsx":"applicati
 MAX_EXCEL=1048575
 # 15,000 Unicode scalars still fit in one cell even if all need surrogate pairs.
 CELL_CHARS=15000
+# Keep a wrapped detail row readable even in a CJK fallback font.
+DETAIL_CHARS=400
 LONG_KEY=":details"
 LONG_PREFIX="长记录 "
 LONG_HEADER=("明细编号","原始编号","分段序号","原始记录 JSON")
@@ -338,7 +340,7 @@ def workbook(path,records,tables=()):
         column_names.append(name)
     def width(k):
         if k==LONG_HEADER[-1]:
-            return 80
+            return 96
         # Allow space for CJK field names and the Excel filter affordance.
         wide={"name","chemical_name","species","scientific_name","preferred_name","synonym","property_name","support_type"}
         prose={"text","title","note","description","original_record","exposure_conditions","abstract"}
@@ -347,20 +349,24 @@ def workbook(path,records,tables=()):
     def cell(col,idx,value,detail,label):
         addr=column_names[col]+str(idx)
         if idx!=1 and type(value) in (float,int) and (type(value) is float or abs(value)<10**15):
-            return f'<c r="{addr}"><v>{value}</v></c>'
+            style=' s="4"' if detail and col==2 else ""
+            return f'<c r="{addr}"{style}><v>{value}</v></c>'
         if value is None:
             return f'<c r="{addr}"/>'
         text=str(value)
         overflow=len(text)>CELL_CHARS
         if overflow:
-            prefix=f"[长记录 {label}] " if label else ""
-            text=prefix+text[:CELL_CHARS-len(prefix)-1]+"…"
+            text=(f"[长记录 {label}] "+" ".join(text[:14].split()) if label else text[:CELL_CHARS-1])+"…"
         text=escape(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]"," ",text)).replace("\r","&#13;")
-        style=' s="1"' if idx==1 else ' s="2"' if detail and col==3 or overflow else ""
+        style=' s="1"' if idx==1 else ' s="3"' if detail else ' s="2"' if overflow else ""
         return f'<c r="{addr}"{style} t="inlineStr"><is><t xml:space="preserve">{text}</t></is></c>'
     def cells(row,idx,detail=False):
         label=row[-3] if idx>1 and not detail and row[-2]>1 else None
-        points=25 if idx==1 else 60 if detail else 40 if label else 0
+        points=25 if idx==1 else 44 if label else 0
+        if detail and idx>1:
+            # A 400-code-point part takes at most 378 pt. The UTF-8 budget
+            # reserves more space for non-ASCII text, without changing it.
+            points=max(44,18*(1+(len(row[-1].encode("utf8"))+79)//80))
         height=f' ht="{points}" customHeight="1"' if points else ""
         values="".join(cell(col,idx,x,detail,label) for col,x in enumerate(row))
         return f'<row r="{idx}"{height}>{values}</row>'.encode()
@@ -379,9 +385,9 @@ def workbook(path,records,tables=()):
             if len(line)<=CELL_CHARS:
                 yield key,[*values,label,1,line]
                 continue
-            count=(len(line)+CELL_CHARS-1)//CELL_CHARS
+            count=(len(line)+DETAIL_CHARS-1)//DETAIL_CHARS
             for i in range(count):
-                segment=line[i*CELL_CHARS:(i+1)*CELL_CHARS]
+                segment=line[i*DETAIL_CHARS:(i+1)*DETAIL_CHARS]
                 long_records.write((pack([label,pre[1],i+1,segment])+"\n").encode("utf8"))
             yield key,[*values,label,count,hashlib.sha256(line.encode()).hexdigest()]
 
@@ -448,10 +454,12 @@ def workbook(path,records,tables=()):
               '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font></fonts>'
               '<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>'
               '<fill><patternFill patternType="solid"><fgColor rgb="FF24546B"/></patternFill></fill></fills>'
-              '<borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-              '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+              '<borders count="2"><border/><border><bottom style="thin"><color rgb="FFDCE7EC"/></bottom></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
+              '<cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
               '<xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyAlignment="1" applyFont="1" applyFill="1"><alignment vertical="center"/></xf>'
-              '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf></cellXfs>'
+              '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>'
+              '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1" applyBorder="1"><alignment wrapText="1" vertical="top"/></xf>'
+              '<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyAlignment="1" applyBorder="1"><alignment horizontal="center" vertical="top"/></xf></cellXfs>'
               '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>')
         write("[Content_Types].xml",'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
               '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'

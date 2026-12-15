@@ -395,8 +395,10 @@ async function main(){
     await screenshot("catalog-search",false);
     await scaledLayouts("catalog",async(width,height)=>{
       const box=await search.locator(".live-table-scroll").first().boundingBox();
+      const pager=await search.locator(".result-pagination").first().boundingBox();
       assert(box.x>=0&&box.x+box.width<=width+1&&box.height>=height*.30,JSON.stringify(box));
-      return box;
+      if(width<=1080)assert(pager.y+pager.height<=height+1,JSON.stringify({box,pager}));
+      return {...box,pagerEnd:pager.y+pager.height};
     });
     assert((await search.locator(".reader-range").first().innerText()).includes("chemicals"));
     assert((await search.locator(".picker-value").first().innerText()).includes("搜索类别"));

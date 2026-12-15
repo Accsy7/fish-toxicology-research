@@ -453,6 +453,8 @@ class Store:
             where+=" AND (instr(g.revision,?)>0 OR instr(lower(json_extract(g.receipt,'$.label')),?)>0)"
             params.extend([term.strip().lower()]*2)
         with self.connection() as con:
+            # Count and select from the same snapshot, even during an activation.
+            con.execute("BEGIN")
             total=con.execute("SELECT count(*) FROM generation g WHERE "+where,params).fetchone()[0]
             offset=min(offset,max(0,(total-1)//limit*limit))
             data=con.execute("""SELECT g.id,g.component,g.revision,g.checked,g.created,c.changed,
@@ -462,6 +464,7 @@ class Store:
                 FROM generation g LEFT JOIN current c ON c.generation=g.id
                 LEFT JOIN settings s ON s.key='copy:'||g.id WHERE """+where+
                 " ORDER BY active DESC,g.checked DESC,g.id LIMIT ? OFFSET ?",[*params,limit,offset]).fetchall()
+            con.commit()
         return dict(items=[dict(row) for row in data],offset=offset,total=total,limit=limit)
 
     def versions(self,library):
@@ -473,6 +476,7 @@ class Store:
         if not 0<=offset<=10000000 or not 1<=limit<=100:
             raise Fault("invalid_request")
         with self.connection() as con:
+            con.execute("BEGIN")
             total=con.execute("SELECT count(*) FROM job WHERE library=?",(library,)).fetchone()[0]
             pending=dict(con.execute("""SELECT library,count(*) FROM job
                         WHERE status IN ('queued','running','cancelling') GROUP BY library"""))
@@ -484,6 +488,7 @@ class Store:
                         FROM job WHERE library=? ORDER BY (status IN ('queued','running','cancelling')) DESC,
                         created DESC,rowid DESC LIMIT ? OFFSET ?""",
                     (library,limit,offset)).fetchall()
+            con.commit()
         items=[]
         for row in rows:
             data=dict(row)
