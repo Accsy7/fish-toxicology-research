@@ -163,21 +163,16 @@ function compareControls(c){
 function lowFields(row){
   return Object.fromEntries(Object.entries(row||{}).map(([k,v])=>[k.toLowerCase(),v]))
 }
-const profileNames={toxicity:"毒性",properties:"理化性质",environment:"环境行为",bioactivity:"生物活性",
-  pending_verification:"待核对",experimental:"实验记录"};
+const profileNames={toxicity:"毒性",properties:"理化性质",environment:"环境行为",bioactivity:"生物活性"};
 function displayObservation(row){
-  const property=row.property_name||row.endpoint||row.record_id;
-  const number=row.value_text||row.value;
-  let exposure={};
-  if(row.exposure_conditions){
-    try{exposure=JSON.parse(row.exposure_conditions)||{}}catch{}
-  }
-  const source=[row.provider||row.source_id,row.record_id].filter(Boolean).join(" · ");
-  const context=[row.species||(row.taxon_id!=null?"物种 "+row.taxon_id:""),row.medium||exposure.medium,
-    row.temperature_c!=null?row.temperature_c+" °C":"",row.ph!=null?"pH "+row.ph:"",row.life_stage||exposure.life_stage].filter(Boolean);
+  const {first,join,exposure,exposureText,support,review,present}=CatalogWorkbench.evidence;
+  const property=first(row.property_name,row.endpoint,row.record_id);
+  const number=first(row.value,row.value_text,row.result,row.activity_value);
+  const context=join(first(row.provider,row.source_id),row.record_id,exposure(row).species,exposureText(row),support(row),
+    present(row.review_status)||present(row.manual_review_status)?review(row):null);
   return `<details class="obs"><summary><span>${esc(profileNames[row.domain]||row.domain||"原始记录")} · ${esc(property)}</span>
-    <b>${number!=null?esc((row.qualifier||"")+number+" "+(row.unit||"")):"—"}</b>
-    <small>${esc([source,...context,profileNames[row.support_type]||row.support_type].filter(Boolean).join(" · "))}</small></summary>
+    <b>${present(number)?esc([row.qualifier,number,row.unit].filter(present).join(" ")):"—"}</b>
+    <small>${esc(context)}</small></summary>
     ${rowDetails(row)}</details>`
 }
 function comparePlaceholder(){
@@ -259,7 +254,8 @@ function saveComparison(c){
   const columns=["record_id","domain","property_name","endpoint","qualifier","value","value_text","unit","species","taxon_id",
     "life_stage","medium","temperature_c","ph","exposure_conditions","support_type","provider","source_id","reference","asset_path","source_row"];
   const rows=[["library","table","source","revision","key","name","identifiers","families","link","record_json",
-    "observation_source","observation_revision","criteria",...columns,"observation_json","more"]];
+    "observation_source","observation_revision","criteria",...columns,"observation_json","more","export_version","export_utc","export_scope","export_complete"]];
+  const trace=[state.version,new Date().toISOString(),"comparison_loaded",c.loaded.size===c.items.length&&[...c.loaded.values()].every(p=>!p.more)];
   for(const v of c.items){
     const p=c.loaded.get(v.id);
     if(!p)continue;
@@ -271,7 +267,7 @@ function saveComparison(c){
     for(const r of p.observations.length?p.observations:[null]){
       let extra={};
       if(r?.exposure_conditions){try{extra=JSON.parse(r.exposure_conditions)||{}}catch{}}
-      rows.push([...header,...columns.map(k=>r?.[k]??extra[k]),r?JSON.stringify(r):"",p.more?"yes":"no"])
+      rows.push([...header,...columns.map(k=>r?.[k]??extra[k]),r?JSON.stringify(r):"",p.more?"yes":"no",...trace])
     }
   }
   const cell=v=>{

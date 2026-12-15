@@ -377,7 +377,7 @@ def example_graph(ctx,folder,db):
 def example(ctx):
     if ctx.library["mode"]!="example":
         raise Fault("no_library")
-    folder=safe(ctx.private/"example-3")
+    folder=safe(ctx.private/"example-4")
     folder.mkdir(parents=True,exist_ok=True)
     db=folder/"species.sqlite3"
     src=folder/"names.gz"

@@ -1,3 +1,4 @@
+import * as evidence from "./evidence.mjs";
 import {Search} from "./reader/Search.jsx";
 import {ScopedNetwork} from "./scoped/ScopedNetwork.jsx";
 import {mountNaturalNetwork} from "./observation/controller.js";
@@ -34,6 +35,7 @@ function mountReader(element,className,content){
   return ()=>{styles.removeEventListener("load",render);styles.removeEventListener("error",fail);root.unmount()}
 }
 window.CatalogWorkbench={
+  evidence,
   search(element,props){
     return mountReader(element,"workspace-search-frame",<CanvasBoundary retry={()=>props.go("research")} onTables={()=>props.go("browse")} reader>
       <Search {...props}/>

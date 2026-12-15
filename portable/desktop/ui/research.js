@@ -42,7 +42,7 @@ function showResearch(panel){
     graph({table:table.id,filters})
   }
   const dispose=CatalogWorkbench.search(panel.firstElementChild,{
-    tables:c.tables,memory,chosen:w.chosen,select:items=>{w.chosen=items},
+    tables:c.tables,components:c.components,software:state.version,example:c.example,memory,chosen:w.chosen,select:items=>{w.chosen=items},
     go:navigate,identity:chemicalRow,network:graph,related,structure:sourceStructure,draw:drawStructure,
     currentScope:q=>{w.readerScope=q},
     exportData:(q,scope,format)=>exportPlan(exportArgs(format,scope,q)).catch(failure),

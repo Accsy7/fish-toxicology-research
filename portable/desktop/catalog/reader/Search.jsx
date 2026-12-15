@@ -3,7 +3,8 @@ import {SearchPicker} from "../SearchPicker.jsx";
 import {SearchHit} from "./SearchHit.jsx";
 import {ResultPager,SortableTable} from "./Table.jsx";
 import {Reader,Comparison} from "./Reader.jsx";
-import {groups,domains,molecular,labels,domainNames,contents,conditions,csv,measurement,tablesFor,findField,queryFor,useRead,Problem,rowName,rawValue} from "./model.jsx";
+import {exposureText,support as supportName} from "../evidence.mjs";
+import {groups,domains,molecular,labels,domainNames,contents,csv,measurement,tablesFor,findField,queryFor,useRead,Problem,rowName,rawValue} from "./model.jsx";
 
 function KindChoices({options,selected,onChange,label}){
  const all=options.every(([id])=>selected.includes(id));
@@ -85,10 +86,9 @@ function CatalogTable({table,kind,rows,term,open,toggle,selected,identity,sort,o
     let value=contents(r,field).value;
     if(field==="value")value=measurement(r);
     if(field==="domain")value=domainNames[value]||value;
-    if(field==="support_type")return <span className="live-support">{labels[value]||value||"—"}</span>;
+    if(field==="support_type")return <span className="live-support">{supportName(r)}</span>;
     if(field==="exposure_conditions"){
-      const c=conditions(r);
-      value=[c.medium,c.life_stage,c.duration].filter(Boolean).join(" · ")||value;
+      value=exposureText(r)||value;
     }
     if(index===(kind==="chemicals"?1:0))return <button className="ws-name ws-record-open" disabled={stale} onClick={()=>open(rows.indexOf(r))}>
       <SearchHit text={value??rowName(r)} term={term}/></button>;
@@ -195,7 +195,7 @@ export function Search(ctx){
       <button disabled={!data?.rows.length} onClick={()=>action(q,"filtered","csv")}>All matching CSV · 全部匹配记录</button>
       <button disabled={!data?.rows.length} onClick={()=>action(q,"filtered","xlsx")}>Excel · 全部匹配记录</button>
      </React.Fragment>)}
-     {!!picked.length&&<button onClick={()=>csv("selected-substances.csv",picked.map(({table,key,name})=>({table,key,name})))}>Selected substances CSV · 已选物质</button>}
+     {!!picked.length&&<button onClick={()=>csv(ctx,"selected-substances.csv",picked.map(({table,key,name})=>({table,key,name})),"selected_substances",{tables:[...new Set(picked.map(i=>i.table))]})}>Selected substances CSV · 已选物质</button>}
      <strong>Library · 整库</strong>
      <button onClick={()=>action({},"all","zip")}>整库 ZIP</button><button onClick={()=>action({},"all","xlsx")}>整库 Excel</button>
      <button onClick={()=>go("library")}>更多格式与版本</button>

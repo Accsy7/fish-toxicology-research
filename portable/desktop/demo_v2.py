@@ -1,5 +1,6 @@
 """Fictional, versioned demonstration records. Never imported into a personal library."""
 from contextlib import closing
+import json
 import sqlite3
 import struct
 
@@ -13,7 +14,7 @@ def populate(db):
         CREATE INDEX species_names ON taxa(scientific_name);
         CREATE TABLE observations(record_id TEXT PRIMARY KEY,domain TEXT,taxon_id INTEGER,
             chemical_id TEXT,property_name TEXT,source_id TEXT,support_type TEXT,value REAL,unit TEXT,
-            species TEXT,exposure_conditions TEXT);
+            species TEXT,exposure_conditions TEXT,review_status TEXT,source_row INTEGER);
         CREATE INDEX observations_by_substance ON observations(chemical_id,record_id);
         CREATE INDEX observations_by_source ON observations(source_id);
         CREATE TABLE chemicals(chemical_id TEXT PRIMARY KEY,name TEXT,category_id TEXT,
@@ -62,12 +63,15 @@ def populate(db):
             group=0 if j<1790 else 1 if j<2780 else 2
             source=3+cid%18
             value=round(0.1+(j*47%923)/100,2)
+        conditions=dict(life_stage="juvenile" if i%2==0 else "adult",duration=f"{24*(1+i%4)} h",medium="demo")
+        if i==0:
+            conditions.update(temperature_c=0,concentration=0,concentration_unit="mg/L")
+        support={1:"experimental",2:"model_prediction",3:"inferred_annotation",12:None}.get(i,"pending_verification")
         rows.append((f"EX-{i+1:03d}" if i<38 else f"SYN-{i+1:04d}",DOMAIN[group],
                      sp+1 if sp<len(taxa) else None,chem,"演示指标 "+str(endpoint),f"S{source:02d}",
-                     "pending_verification",value,"示例单位",observed[sp],
-                     '{"life_stage":"'+("juvenile" if i%2==0 else "adult")+'","duration":"'+
-                     str(24*(1+i%4))+' h","medium":"demo"}'))
-    db.executemany("INSERT INTO observations VALUES(?,?,?,?,?,?,?,?,?,?,?)",rows)
+                     support,value,"示例单位",observed[sp],json.dumps(conditions,separators=(",",":")),
+                     "unreviewed" if i==0 else "reviewed" if i==1 else None,i))
+    db.executemany("INSERT INTO observations VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",rows)
     # Membership and protein references are explicit. No biological conclusions.
     gene=lambda i:f"G{i:02d}"
     protein=lambda i:f"PR{i:02d}"

@@ -4,7 +4,8 @@ export const domains=[['toxicity','Toxicity · 毒性'],['properties','Propertie
 export const molecular=[['pathways','Pathways · 通路'],['genes','Genes · 基因'],['proteins','Proteins · 蛋白']];
 export const categories={chemicals:["chemicals","molecules","chemical","dsstox"],species:["taxa","species"],sources:["sources","paper","documents"],
   endpoints:["endpoints"],pathways:["pathways","pathway_directory"],genes:["genes"],proteins:["proteins"]};
-export const labels={experimental:"实验结果",experimental_result:"实验结果",inferred_annotation:"推定注释",predicted:"模型预测",model_prediction:"模型预测",pending_verification:"尚待核对"};
+export {labels,conditions} from "../evidence.mjs";
+import {provenance,provenanceFields,fileName} from "../provenance.mjs";
 export const domainNames=Object.fromEntries(domains);
 export const findField=(t,...names)=>names.map(k=>t.columns.find(c=>c.toLowerCase()===k)).find(Boolean);
 export function tablesFor(tables){
@@ -55,11 +56,6 @@ export function readValue(r,...keys){
 export function rowName(r){
  return String(readValue(r,"preferred_name","name","chemical_name","title","symbol","scientific_name","synonym","property_name","record_id","chemical_id","cid","source_id","protein_id","pathway_id","gene_id")??"—")
 }
-export function conditions(r){
- const val=r.exposure_conditions;
- if(typeof val==="object")return val||{};
- try{const v=JSON.parse(val);return v&&typeof v==="object"?v:{}}catch{return {}}
-}
 export function contents(r,key){
  const aliases={name:["preferred_name","name","title","symbol","chemical_id","cid"],source_id:["source_id","chemical_id","cid","chemical_number","dtxsid"],chemical_name:["chemical_name","chemical_id","record_id","cid","result_id"],
  cas:["cas","casrn","cas_number"],property_name:["property_name","endpoint","effect"],value:["value","value_text","result","activity_value"],species:["species","scientific_name","species_name","taxon_id"],support_type:["support_type","support_label"],
@@ -72,14 +68,22 @@ export function measurement(r){
  const value=contents(r,"value").value;
  return value==null?"—":[r.qualifier,value,r.unit].filter(x=>x!=null&&x!=="").join(" ")
 }
-export function csv(name,rows){
+export function saveRecord(ctx,name,value,scope,query,complete=true){
+ const meta=provenance(ctx,scope,query,complete);
+ save(fileName(name,meta),JSON.stringify({...value,provenance:meta},null,2))
+}
+export function csv(ctx,name,rows,scope,query,complete=true){
+ const meta=provenance(ctx,scope,query,complete),fields=provenanceFields(meta);
  const keys=[...new Set(rows.flatMap(r=>Object.keys(r)))];
+ // Keep every original column intact, including a source's own export_* fields.
+ const suffix=Object.keys(fields).map(k=>{while(keys.includes(k))k="_"+k;return k});
+ const values=Object.values(fields);
  const cell=v=>{
   let s=v==null?"":rawValue(v);
   if(typeof v==="string"&&/^(?:\s*[+=@-]|[\t\r\n])/.test(s))s="'"+s;
   return '"'+s.replaceAll('"','""')+'"'
  };
- save(name,"\ufeff"+[keys.map(cell).join(","),...rows.map(r=>keys.map(k=>cell(r[k])).join(","))].join("\r\n"),"text/csv;charset=utf-8")
+ save(fileName(name,meta),"\ufeff"+[[...keys,...suffix].map(cell).join(","),...rows.map(r=>[...keys.map(k=>r[k]),...values].map(cell).join(","))].join("\r\n"),"text/csv;charset=utf-8")
 }
 export function save(name,contents,type="application/json"){
  const url=URL.createObjectURL(new Blob([contents],{type}));

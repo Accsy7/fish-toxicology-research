@@ -1,6 +1,7 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from "react";
-import {useRead,Problem,contents,measurement,readValue,rowName,conditions,labels,rawValue,domainNames,save,csv} from "./model.jsx";
+import {useRead,Problem,contents,measurement,readValue,rowName,rawValue,domainNames,saveRecord,csv} from "./model.jsx";
 
+import {support,review,present,first,join,exposure,exposureText,evidenceCounts,evidenceGroup,withUnit} from "../evidence.mjs";
 import {LinkedRecords} from "./LinkedRecords.jsx";
 
 function canAttach(ctx,t){
@@ -45,32 +46,56 @@ function Nav({back,detail,open,pane,record,substance}){
   </div>}
  </nav>
 }
-function Evidence({row,network,open}){
- const c=conditions(row);
+function Evidence({row,network,open,ctx,table}){
+ const exp=exposure(row);
  const facts=[
-  ["Substance","物质",row.chemical_name||row.chemical_id||row.cid],["Species","物种",row.species||row.scientific_name||row.taxon_id],
-  ["Life stage","发育阶段",row.life_stage||c.life_stage],["Duration","时长",row.duration||c.duration],["Medium","介质",row.medium||c.medium],
-  ["Temperature","温度",row.temperature_c||c.temperature_c],["Endpoint","指标",row.property_name||row.endpoint],["Exposure","暴露",row.exposure||c.exposure||c.concentration]];
- return <article className="er-record" aria-label="Experimental record / 实验记录">
+  ["Species","物种",exp.species],["Life stage","发育阶段",exp.stage],["Duration","时长",exp.duration],
+  ["Medium","介质",exp.medium],["Temperature","温度",exp.temperature],["pH","酸碱度",exp.ph],
+  ["Exposure","暴露",exp.treatment],["Concentration","浓度",exp.concentration],
+  ["Endpoint","指标",first(row.endpoint,row.property_name)]];
+ const missing=facts.filter(([, ,v])=>!present(v));
+ const statistics=[["Sample size · 样本量",first(row.sample_size,row.n)],["Standard deviation · 标准差",first(row.standard_deviation,row.sd)],
+   ["Standard error · 标准误",first(row.standard_error,row.se)],["p value · 显著性",first(row.p_value,row.pvalue)],
+   ["Confidence interval · 置信区间",first(row.confidence_interval,row.ci)],["Statistics · 来源统计",row.statistics]];
+ const id=row.source_id;
+ // Only an explicit, unique identifier in the same component can supply a title.
+ const sources=ctx.tables.filter(t=>!t.derived&&t.component===table?.component&&t.name==="sources"&&t.columns.includes("source_id"));
+ const local=sources.filter(t=>t.source===table?.source);
+ const link=local.length===1?local[0]:sources.length===1?sources[0]:null;
+ const ref=useRead(ctx.read,"browse",link&&present(id)?{table:link.id,filters:[{field:"source_id",op:"eq",value:String(id)}],limit:2,offset:0}:null);
+ const item=ref.data?.rows?.length===1&&!ref.data.more?ref.data.rows[0]:{};
+ const title=first(row.source_title,item.title,row.reference,row.citation);
+ const provenance=[["Record ID","记录编号",first(row.record_id,row.result_id)],["Source ID","来源编号",first(id,row.reference_id)],
+   ["Provider","提供方",first(row.provider,item.provider)],["DOI","",first(row.doi,item.doi)],["Year","年份",first(row.publication_year,item.publication_year,item.year)],
+   ["File","来源文件",first(row.asset_path,row.source_file,table?.source)],["Row","原始行号",row.source_row],["Review","复核状态",review(row)]];
+ const substance=first(row.chemical_name,row.chemical_id,row.cid);
+ return <article className="er-record" aria-label="Evidence record / 资料记录">
   <div className="er-layout">
    <div className="er-primary">
-    <header className="er-heading"><p className="er-eyebrow">{domainNames[row.domain]||"Experimental result · 实验结果"}</p>
-     <h1>{row.property_name||row.endpoint||row.record_id||row.result_id}</h1>
+    <header className="er-heading"><p className="er-eyebrow">{join(domainNames[row.domain]||row.domain,support(row))}</p>
+     <h1>{first(row.property_name,row.endpoint,row.record_id,row.result_id,"来源记录")}</h1>
+     {present(substance)&&<p className="er-substance">{rawValue(substance)}</p>}
     </header>
-    <section className="er-outcome" aria-label="Reported result / 记录结果"><div className="er-main-value">
-      <span className="er-result-kind">{row.value_kind||"Reported result · 来源结果"}</span><p><strong>{measurement(row)}</strong></p></div></section>
-    <section className="er-conditions"><h2>Experimental conditions <span lang="zh-CN">实验条件</span></h2>
-     <dl className="er-facts">{facts.filter(([, ,value])=>value!=null).map(([en,zh,value])=>
-       <div key={en}><dt>{en}<small>{zh}</small></dt><dd>{rawValue(value)}</dd></div>)}</dl>
+    <section className={"er-outcome"+(measurement(row).length>30?" is-qualitative":"")} aria-label="Reported result / 记录结果"><div className="er-main-value">
+      <span className="er-result-kind">{row.value_kind||"Reported value · 来源数值"}</span><p><strong>{measurement(row)}</strong></p></div>
+      {present(row.control_value)&&<div className="er-control-value"><span className="er-result-kind">Control · 对照</span><p><strong>{withUnit(row.control_value,row.control_unit??row.unit)}</strong></p></div>}
     </section>
+    <section className="er-conditions"><h2>Conditions <small lang="zh-CN">记录条件</small></h2>
+     <dl className="er-facts">{facts.filter(([, ,value])=>present(value)).map(([en,zh,value])=>
+       <div key={en}><dt>{en}<small>{zh}</small></dt><dd>{rawValue(value)}</dd></div>)}</dl>
+     {!!missing.length&&<details className="er-missing"><summary>未列出的条件 · {missing.length}</summary><p>{missing.map(([,zh])=>zh).join("、")}</p></details>}
+    </section>
+    {statistics.some(([,v])=>present(v))&&<details className="er-statistics"><summary>Statistics <small>统计信息</small></summary><Facts fields={statistics}/></details>}
     <Original record={row}/>
    </div>
    <aside className="er-source" aria-label="Source and provenance / 来源与出处">
-    <h2>Source <span lang="zh-CN">来源</span></h2>
-    <p className="er-source-type">{labels[row.support_type]||row.support_type||row.provider}</p>
-    <dl className="er-provenance">{[["Record ID",row.record_id||row.result_id],["Source ID",row.source_id||row.reference_id],["DOI",row.doi],["Reference",row.reference],["Provenance",row.source_row]].map(
-      ([k,v])=>v!=null?<div key={k}><dt>{k}</dt><dd>{rawValue(v)}</dd></div>:null)}</dl>
-    {row.quality_note&&<p>{row.quality_note}</p>}
+    <h2>Source <small lang="zh-CN">来源</small></h2>
+    <p className="er-source-type">{support(row)}</p>
+    {present(title)?<h3>{rawValue(title)}</h3>:<p className="er-muted">{ref.loading?"正在读取出处…":ref.data?.rows?.length>1||!link&&sources.length>1?"同一编号有多个可能的出处，请核对来源表。":"未找到可对应的来源标题"}</p>}
+    <Problem result={ref}/>
+    <dl className="er-provenance">{provenance.map(
+      ([en,zh,v])=>present(v)?<div key={en}><dt>{en}{zh&&<small>{zh}</small>}</dt><dd>{rawValue(v)}</dd></div>:null)}</dl>
+    {row.quality_note&&<p>{rawValue(row.quality_note)}</p>}
     <div className="ws-actions"><button className="ws-button" disabled={!network} onClick={network}>Network · 关系图</button>
      <button className="ws-link" onClick={open}>Source JSON</button></div>
    </aside>
@@ -81,13 +106,13 @@ function Records({items,onOpen,comparison=false}){
  return <div className="live-table-scroll reader-results"><table className="live-sortable-table">
   <thead><tr>{["Substance","Species","Exposure","Endpoint","Result","Time","Source type"].map(x=><th key={x}>{x}</th>)}</tr></thead>
   <tbody>{items.map((r,i)=>{
-    const c=conditions(r),name=r.substance||r.chemical_name||r.chemical_id||r.record_id;
+    const c=exposure(r),name=first(r.substance,r.chemical_name,r.chemical_id,r.record_id);
     return <tr key={i}>
      <td>{comparison?name:<button className="ws-name" onClick={()=>onOpen(r)}>{name}</button>}<small>{r.record_id}</small></td>
-     <td>{r.species||r.scientific_name||r.taxon_id||"—"}</td>
-     <td>{[c.medium,c.life_stage,c.concentration].filter(Boolean).join(" · ")||"—"}</td>
-     <td>{r.property_name||r.endpoint||"—"}</td><td>{measurement(r)}</td><td>{c.duration||r.duration||"—"}</td>
-     <td>{labels[r.support_type]||r.support_type||"—"}<small>{r.source_id}</small></td>
+     <td>{rawValue(c.species)}</td>
+     <td>{exposureText(r,false)||"—"}</td>
+     <td>{r.property_name||r.endpoint||"—"}</td><td>{measurement(r)}</td><td>{rawValue(c.duration)}</td>
+     <td>{support(r)}<small>{join(r.source_id,present(r.review_status)||present(r.manual_review_status)?review(r):null)}</small></td>
     </tr>
   })}</tbody>
  </table></div>
@@ -102,7 +127,8 @@ export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,f
  const source=state.data,r=source?.record||raw;
  const chosen=item&&selected.has(item.id);
  const openRow=()=>network({...query,offset:(query.offset||0)+index,limit:1});
- const file=()=>save("source-record.json",JSON.stringify({table:table.name,component:table.component,record:r},null,2));
+ const file=()=>saveRecord(ctx,"source-record.json",{table:table.name,component:table.component,record:r},
+   "source_record",{...query,table:table.id,offset:(query.offset||0)+index,limit:1});
  const article=useRef(null);
  useLayoutEffect(()=>{const body=article.current?.closest(".ws-catalog-body");if(body)body.scrollTop=0},[pane,record,offset]);
  function back(){
@@ -114,7 +140,7 @@ export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,f
  }
  const nav=<Nav {...{back,detail,open,pane,record,substance:!!item}}/>;
  if(domainNames[detail.kind])return <div ref={article} className="chemical-profile reader-observation">{nav}
-   <Evidence row={raw} open={file} network={openRow}/>
+   <Evidence row={raw} ctx={ctx} table={table} open={file} network={openRow}/>
   </div>;
  if(!item){
    const key=(table.name==="proteins"?r.protein_id:table.name==="pathways"?r.pathway_id:null);
@@ -131,6 +157,7 @@ export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,f
    </article>
  }
  const measurements=source?.observations||[];
+ const pageQuery={table:table.id,tables:[source?.source],key:item.key,criteria:evidenceFilters(facets),offset,limit:25,more:source?.more};
  const ids=source?.identifiers||[];
  const facts=[["CAS",contents(r,"cas").value||ids.find(pair=>pair[0]==="CAS")?.[1]],
    ["Formula",contents(r,"formula").value],["Molecular weight",contents(r,"molecular_weight").value],
@@ -142,8 +169,8 @@ export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,f
  }
  const files=<>
     <button className="profile-button" onClick={file}><Icon name="download"/>Source JSON</button>
-    {source&&<button className="profile-button" onClick={()=>save("substance-profile.json",JSON.stringify({...source,token:undefined},null,2))}>档案与本页结果 JSON</button>}
-    {measurements.length>0&&<button className="profile-button" onClick={()=>csv("observations.csv",measurements)}>本页实验 CSV</button>}
+    {source&&<button className="profile-button" onClick={()=>saveRecord(ctx,"substance-profile.json",{...source,token:undefined},"profile_page",pageQuery)}>档案与本页结果 JSON</button>}
+    {measurements.length>0&&<button className="profile-button" onClick={()=>csv(ctx,"observations.csv",measurements,"observations_page",pageQuery)}>本页记录 CSV</button>}
     {source?.cid&&<button className="profile-button" onClick={()=>ctx.sdf(source.cid)}>结构原件 · CID {source.cid}</button>}
    </>;
  return <article ref={article} className={"chemical-profile"+(pane?" is-reader":"")}>
@@ -170,10 +197,11 @@ export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,f
       {state.loading&&<p role="status">正在读取来源记录…</p>}
       {source&&<>
        <p className="profile-form-note">{source.link}</p>
-       <div className="profile-evidence-counts"><p><strong>{offset+measurements.length}{source.more?"+":""}</strong> result records</p></div>
+       {!!measurements.length&&<div className="profile-evidence-counts"><p>本页 <strong>{measurements.length}</strong> 条{source.more?" · 还有下一页":""}</p>
+        <p>{evidenceCounts(measurements)}</p></div>}
        {measurements.length?<div className="reader-evidence">{measurements.slice(0,3).map((v,i)=>
         <button key={i} onClick={()=>{select(v);change("evidence")}}>
-         <span>{v.property_name||v.record_id}<small>{v.species} · {v.record_id}</small></span><span>{measurement(v)}</span></button>)}</div>:
+         <span>{v.property_name||v.record_id}<small>{join(v.species,v.record_id,support(v))}</small></span><span>{measurement(v)}</span></button>)}</div>:
         <p className="profile-empty">No matching results <span lang="zh-CN">当前条件下未读取到可对应的结果。</span></p>}
       </>}
       <div className="reader-inline">
@@ -196,14 +224,15 @@ export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,f
     {pane==="structure"&&<><h1 className="profile-reader-heading">Structure &amp; computation <span lang="zh-CN">结构与计算</span></h1>
       <Structure record={r} ctx={ctx}/><Facts fields={[["SMILES",readValue(r,"smiles","isomeric_smiles","canonical_smiles")],["InChIKey",readValue(r,"inchikey","inchi_key")],...ids]}/>
       <Original record={r}/>
-      <p className="reader-note">仅展示已接入的来源字段。原 .21 分发包未附带模型预测或对接坐标。</p></>}
-    {pane==="evidence"&&(record?<Evidence row={record} open={()=>save("experiment.json",JSON.stringify(record,null,2))}
+      <p className="reader-note">这里展示来源记录中的结构字段。预测记录可在比较页按资料类型查看。</p></>}
+    {pane==="evidence"&&(record?<Evidence row={record} ctx={ctx} table={ctx.tables.find(t=>t.id===source?.source)}
+      open={()=>saveRecord(ctx,"observation.json",{record},"observation",{...pageQuery,record_id:record.record_id})}
       network={source?.source&&record.record_id!=null?()=>network({table:source.source,filters:[{field:"record_id",op:"eq",value:String(record.record_id)}],limit:1}):null}/>:
      <><h1 className="profile-reader-heading">Experimental evidence <span lang="zh-CN">实验与文献</span></h1>
       {state.loading?<p role="status">正在读取…</p>:<Records items={measurements} onOpen={select}/>}
       <div className="reader-inline">
        <button className="profile-text-button" onClick={()=>page(offset-25)} disabled={!offset||state.loading}>上一页</button>
-       <span>{offset+1}–{offset+measurements.length}</span>
+       <span>{measurements.length?(offset+1)+"–"+(offset+measurements.length):"—"}</span>
        <button className="profile-text-button" onClick={()=>page(offset+25)} disabled={!source?.more||state.loading}>下一页</button>
        <button className="profile-text-button" onClick={showGraph}>Network · 关系图</button>
        <button className="profile-text-button" onClick={()=>change("files")}>Files</button>
@@ -215,7 +244,7 @@ export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,f
 // Page each source independently. Sorting/changing tabs never changes the source
 // records held for export. Keep large comparisons incremental and cancellable.
 export function Comparison({ctx,picked,facets,close}){
- const [tab,tabTo]=useState("conditions");
+ const [tab,tabTo]=useState("conditions"),[group,selectGroup]=useState("all");
  const [data,set]=useState({pages:new Map(),busy:true,errors:new Map()});
  const [revision,retry]=useState(0);
  const dialog=useRef(null);
@@ -251,36 +280,51 @@ export function Comparison({ctx,picked,facets,close}){
    return ()=>ctl.abort()
  },[revision]);
  const {pages,busy,errors}=data;
- const all=[...pages.values()].flatMap(p=>p.observations.map(o=>({...o,substance:rowName(p.record),substance_key:p.key})));
- const predicted=r=>["model_prediction","predicted"].includes(r.support_type);
- const results=all.filter(r=>!predicted(r)),predictions=all.filter(predicted);
+ const all=picked.flatMap(item=>{
+   const p=pages.get(item.id);
+   return p?p.observations.map(o=>({...o,substance:rowName(p.record),substance_key:p.key,identity_table:item.table,observation_table:p.source,original:o})):[]
+ });
  const more=pages.size<picked.length||[...pages.values()].some(p=>p.more);
+ const complete=!busy&&!more&&!errors.size;
  const [rowOffset,paginate]=useState(0);
- const rows=tab==="coverage"?picked:tab==="predictions"?predictions:results;
+ const groups=[["all","全部类型"],["experiment","实验结果"],["inferred","推定注释"],["pending","待核对记录"],["predictions","模型预测"],["other","其他或未标注"]];
+ const coverage=tab==="coverage",type=tab==="predictions"?"predictions":group;
+ const rows=coverage?picked.map(item=>{
+   const p=pages.get(item.id);
+   return {name:item.name,key:item.key,identity_table:item.table,families:p?.families.join(" · "),formula:p?.record.formula,
+     records:p?.observations.length,reading:errors.has(item.id)?"读取失败":!p?"尚未读取":!p.source?"无法关联":p.more?"还有记录":"已读完",link:p?.link}
+ }):type==="all"?all:all.filter(row=>evidenceGroup(row)===type);
  const shown=rows.slice(rowOffset,rowOffset+50);
- const download=()=>csv("selected-observations.csv",results);
+ const download=()=>{
+   const tables=[...new Set([...picked.map(i=>i.table),...[...pages.values()].map(p=>p.source)].filter(Boolean))];
+   const query={tables,criteria:evidenceFilters(facets),selection_size:picked.length,loaded:pages.size,group:coverage?"coverage":type};
+   const records=coverage?rows:rows.map(({original,...row})=>({...row,observation_json:JSON.stringify(original)}));
+   csv(ctx,coverage?"selected-substances-summary.csv":"selected-"+type+".csv",records,coverage?"comparison_summary":"comparison_records",query,complete)
+ };
  return <dialog ref={dialog} className="sn-compare-dialog" aria-label="Compare substances · 比较所选物质" onCancel={e=>{e.preventDefault();close()}}>
   <section className="ws-compare">
    <div className="ws-section-title"><div><h2>已选物质比较</h2>
-    <p role="status">{picked.length} 种物质 · {results.length} 条{busy||more?"已读取的":"符合当前条件的"}结果{busy?" · 读取中…":""}</p></div>
+    <p role="status">{picked.length} 种物质 · {all.length} 条{complete?"符合当前条件的":"已读取的"}结果{busy?" · 读取中…":!complete?" · 仅含已读部分":""}</p></div>
     <div className="ws-actions">
       <button className="ws-link" onClick={()=>{close();ctx.advanced(picked)}}>分栏比较</button>
-      <button className="ws-button" disabled={!results.length} onClick={download}>{more||busy?"导出已读取的实验":"导出当前条件实验"}</button>
+      <button className="ws-button" disabled={!rows.length||!pages.size} onClick={download}>{coverage?"导出概览":(complete?"导出 ":"导出已读 ")+rows.length+" 条记录"}</button>
       <button className="ws-button" onClick={close}>收起比较</button>
     </div>
    </div>
    {[...errors.entries()].map(([key,value])=><p key={key} role="alert">{picked.find(p=>p.id===key)?.name} · {value}</p>)}
    {!busy&&more&&<button className="ws-link" onClick={()=>retry(x=>x+1)}>{errors.size?"重试未读资料":"继续读取结果"}</button>}
-   <div className="ws-subtabs">{[["conditions","实验条件与结果"],["coverage","资料概览"],["predictions","已保存预测"]].map(([v,t])=>
-     <button key={v} aria-pressed={tab===v} onClick={()=>{tabTo(v);paginate(0)}}>{t}</button>)}</div>
-   {tab==="coverage"?<div className="live-table-scroll"><table className="live-sortable-table"><thead><tr>
-     {["物质","来源编号","类别","分子式","已读记录","标识关联"].map(k=><th key={k}>{k}</th>)}
-    </tr></thead><tbody>{shown.map(item=>{
-      const p=pages.get(item.id);
-      return <tr key={item.id}><td>{item.name}</td><td>{item.key}</td><td>{p?.families.join(" · ")||"—"}</td>
-       <td>{p?.record.formula||"—"}</td><td>{p?p.observations.length+(p.more?"+":""):"—"}</td><td>{p?.link}</td></tr>
-    })}</tbody></table></div>:
-     tab==="predictions"&&!rows.length?<p className="reader-note">已读记录中没有标记为模型预测的资料。独立保存的分析请在对应物质档案中查看。</p>:<Records items={shown} comparison/>}
+   <div className="ws-subtabs">{[["conditions","记录与条件"],["coverage","资料概览"],["predictions","已保存预测"]].map(([v,t])=>
+     <button key={v} aria-pressed={tab===v} onClick={()=>{tabTo(v);paginate(0)}}>{t}</button>)}
+     {tab==="conditions"&&<select aria-label="比较资料类型" value={group} onChange={e=>{selectGroup(e.target.value);paginate(0)}}>
+       {groups.map(([id,title])=><option key={id} value={id}>{title} · {id==="all"?all.length:all.filter(r=>evidenceGroup(r)===id).length}</option>)}
+     </select>}
+    </div>
+    {coverage?<div className="live-table-scroll"><table className="live-sortable-table"><thead><tr>
+      {["物质","来源编号","类别","分子式","已读记录","读取状态","标识关联"].map(k=><th key={k}>{k}</th>)}
+     </tr></thead><tbody>{shown.map((item,i)=><tr key={i}><td>{item.name}</td><td>{item.key}</td><td>{item.families||"—"}</td>
+       <td>{item.formula||"—"}</td><td>{item.records??"—"}</td><td>{item.reading}</td><td>{item.link}</td></tr>)}</tbody></table></div>:
+     !rows.length?<p className="reader-note">{busy?"正在读取资料…":type==="predictions"?"已读记录中没有标记为模型预测的资料。":"已读记录中没有符合当前类型的资料。"}</p>:
+     <Records items={shown} comparison/>}
    {rows.length>50&&<div className="ws-actions">
      <button className="ws-link" onClick={()=>paginate(rowOffset-50)} disabled={!rowOffset}>上一页</button>
      <span>{rowOffset+1}–{rowOffset+shown.length} / {rows.length}</span>

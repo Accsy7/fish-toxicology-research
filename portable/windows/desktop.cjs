@@ -292,13 +292,36 @@ async function main(){
     await dialog.getByText(/条符合当前条件的结果/).waitFor();
     assert.equal(await dialog.locator("tbody tr").count(),14);
     await screenshot("catalog-comparison",false);
-    const [observationsDownload]=await Promise.all([page.waitForEvent("download"),researchButton("导出当前条件实验").click()]);
-    assert(fs.readFileSync(await observationsDownload.path(),"utf8").includes("EX-001"));
+    async function readComparison(button){
+      const [download]=await Promise.all([page.waitForEvent("download"),researchButton(button).click()]);
+      const contents=fs.readFileSync(await download.path(),"utf8");
+      assert(download.suggestedFilename().startsWith("Sample-"));
+      for(const field of ["export_complete","export_query","export_scope","export_sources","example","revision"])
+        assert(contents.includes(field),field);
+      return contents
+    }
+    const compared=await readComparison("导出 14 条记录");
+    assert(compared.includes("EX-001")&&compared.includes("EX-003")&&compared.includes("observation_json"));
+    const group=dialog.getByLabel("比较资料类型");
+    for(const [type,id] of [["experiment","EX-002"],["inferred","EX-004"],["other","EX-013"]]){
+      await group.selectOption(type);
+      assert.equal(await dialog.locator("tbody tr").count(),1);
+      const raw=await readComparison("导出 1 条记录");
+      assert(raw.includes(id)&&!raw.includes("EX-001")&&!raw.includes("EX-003"));
+    }
+    await group.selectOption("pending");
+    assert.equal(await dialog.locator("tbody tr").count(),10);
+    assert((await dialog.locator("tbody tr").first().innerText()).includes("0 mg/L"));
     await researchButton("资料概览").click();
     assert.equal(await dialog.locator("tbody tr").count(),2);
+    const summary=await readComparison("导出概览");
+    assert(summary.includes("D01")&&summary.includes("D02")&&!summary.includes("EX-001")&&summary.includes("comparison_summary"));
     await screenshot("catalog-summary",false);
     await researchButton("已保存预测").click();
-    await dialog.getByText(/没有标记为模型预测/).waitFor();
+    assert.equal(await dialog.locator("tbody tr").count(),1);
+    const prediction=await readComparison("导出 1 条记录");
+    assert(prediction.includes("EX-003")&&!prediction.includes("EX-001")&&!prediction.includes("EX-002"));
+    await screenshot("catalog-predictions",false);
     await page.keyboard.press("Escape");
     await dialog.waitFor({state:"hidden"});
     await records.first().click();
@@ -311,12 +334,19 @@ async function main(){
     await search.getByRole("heading",{name:"示例物质 A"}).waitFor();
     await researchButton("Files").click();
     const [recordDownload]=await Promise.all([page.waitForEvent("download"),researchButton("Source JSON").click()]);
-    assert.equal(JSON.parse(fs.readFileSync(await recordDownload.path(),"utf8")).record.chemical_id,"D01");
+    const recordExport=JSON.parse(fs.readFileSync(await recordDownload.path(),"utf8"));
+    assert.equal(recordExport.record.chemical_id,"D01");
+    assert(recordExport.provenance.example&&recordExport.provenance.sources[0].revision&&recordExport.provenance.scope==="source_record");
     await researchButton("Substance profile").click();
     await researchButton("Read evidence").click();
     await search.locator(".reader-results .ws-name").first().click();
     await search.locator(".er-source").filter({hasText:"EX-001"}).waitFor();
+    await search.locator(".er-source h3").filter({hasText:"示例记录集 A"}).waitFor();
+    const evidenceText=await search.locator(".er-record").innerText();
+    for(const value of ["0 °C","0 mg/L","待核对记录","尚未复核"])assert(evidenceText.includes(value),evidenceText);
+    assert(!evidenceText.includes("实验结果")&&!evidenceText.includes("pending_verification"));
     await screenshot("catalog-experiment",false);
+    console.log("PASS: support and review are separate, zero conditions, unique citation, exports follow each comparison view");
     await researchButton("Network · 关系图").click();
     await page.locator(".scoped-host [data-network-complete=true]").waitFor();
     await page.locator(".scoped-host .sn-workbench-heading").filter({hasText:"1 条记录"}).waitFor();

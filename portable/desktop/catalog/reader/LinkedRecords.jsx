@@ -81,7 +81,7 @@ export function LinkedRecords({ctx,detail,open}){
    <Problem result={result}/>{problem&&<p role="alert">{problem}</p>}
    {result.data&&<>
     <div className="reader-inline"><span>{target?.source} / {target?.name}</span>
-     <button disabled={!records.length} className="ws-link" onClick={()=>csv(section+".csv",records)}>导出本页 CSV</button></div>
+     <button disabled={!records.length} className="ws-link" onClick={()=>csv(ctx,section+".csv",records,"linked_page",{...query,tables:[table.links?.[section]]})}>导出本页 CSV</button></div>
     <div className="live-table-scroll"><SortableTable title={names[section]} columns={columns} rows={records} sort={sort} onSortChange={sort=>change({...view,sort,offset:0})}/></div>
     <ResultPager kind={section} settings={view} result={{returned:records.length,has_more:result.data.more}} onChange={page=>change({...view,...page})}/>
    </>}

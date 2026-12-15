@@ -193,3 +193,13 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
  .reader-root .workspace.workspace-search-frame .live-sortable-table th[data-field=name]{min-width:155px;width:170px}
  .reader-root .workspace.workspace-search-frame .live-sortable-table th[data-field=source_id]{min-width:94px;width:108px}
 }
+.reader-root .ws-compare .ws-subtabs{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap;margin-bottom:12px}
+.reader-root .ws-compare .ws-subtabs button{font-size:14px;min-height:34px;border-bottom:2px solid transparent;padding:5px 0;color:var(--secondary);white-space:nowrap}
+.reader-root .ws-compare .ws-subtabs button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.reader-root .ws-compare .ws-subtabs select{margin-inline-start:auto;font-size:13px;min-height:34px;padding:4px 10px;border:1px solid var(--border);border-radius:7px;background:#fff;color:var(--text)}
+.reader-root .reader-results td small,.reader-root .reader-evidence button small{display:block;font-size:12px;line-height:1.55;margin-top:3px;color:#526979}
+.reader-root .reader-evidence button span{min-width:0;overflow-wrap:anywhere}
+.reader-root .reader-evidence button span:last-child{flex-shrink:0;max-width:45%;font-variant-numeric:tabular-nums}
+.reader-root .er-record :is(h1,h3,dd,.er-outcome){overflow-wrap:anywhere}
+.reader-root .profile-evidence-counts{flex-wrap:wrap;gap:6px 16px;line-height:1.6}
+.reader-root .profile-evidence-counts p+p{font-size:13px;color:var(--secondary)}
