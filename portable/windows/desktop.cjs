@@ -72,10 +72,13 @@ async function main(){
     const statusX=await page.locator(".data-support-list .status").evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().right));
     assert.equal(new Set(statusX).size,1);
     // Stub this single API only. A browser regression check never contacts a publisher.
-    let estimateCalls=0;
+    let estimateCalls=0,probes=0;
     await page.route(base+"/api/estimate",async route=>{
       estimateCalls++;
-      assert.equal(route.request().postDataJSON().kind,"pubchem");
+      if(estimateCalls===1)assert.equal(route.request().postDataJSON().kind,"pubchem");
+      probes++;assert.equal(probes,1);
+      await new Promise(resolve=>setTimeout(resolve,30));
+      probes--;
       await route.fulfill({json:{files:100,bytes:100*2**30,budget:115*2**30,
                                free:30*2**30,rounded:true,indexes_extra:true}});
     });
@@ -89,6 +92,14 @@ async function main(){
     assert.equal(estimateCalls,1);
     await screenshot("estimate");
     await click("close");
+    await click("ws-zip-list");await page.locator("#catalog-zip").waitFor();
+    await screenshot("catalog-zip");await click("close");
+    await click("ws-collect");await click("ws-pick-none");await click("ws-pick-missing");
+    assert.equal(await page.locator('[name="collect"]:checked').count(),5);
+    await click("ws-estimate-all");await page.locator("#collect-budget .notice").first().waitFor();
+    assert.equal(estimateCalls,6);
+    assert.equal(await page.locator("#collect-budget b").count(),5);
+    await screenshot("acquisition");await click("close");
     await click("audit");
     await visible("已检查 · 有待处理项");
     await screenshot("tasks");

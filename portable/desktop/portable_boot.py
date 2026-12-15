@@ -133,6 +133,10 @@ def api(s,action,data):
     if action=="copy-registration":
         store.set_registration(key,data["generation"],data["registration"])
         return {}
+    if action=="queue-sources":
+        return dict(jobs=app.queue_sources(key,data.get("kinds"),data.get("request_id")))
+    if action=="cancel-batch":
+        return dict(stopped=app.cancel_batch(key,data.get("batch")))
     if action=="cancel":
         return dict(status=app.cancel(data["job"],key))
     if action=="estimate":

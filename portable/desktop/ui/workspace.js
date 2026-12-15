@@ -334,18 +334,27 @@ function updateFileSelection(){
 }
 function collectionDialog(){
   const items=["names_online","ecotox","pathways","bioassay","pubchem"];
-  show("补齐公开资料",`<p>只获取你勾选的来源。按顺序执行，各自保留断点，单项失败不会替换原版。个人文献和需授权的资料请从原件接入。</p>
+  show("检查并补齐公开资料",`<p>先核对当前资料库，再按顺序下载和建立索引。检查中找到的有效版本会复用。已接入的来源只有主动勾选才会更新。</p>
+    <div class="group-tools">${btn("ws-pick-missing","仅选未接入","link")}${btn("ws-pick-none","清空","link")}</div>
     <div class="table-picker">${items.map(k=>{
       const v=active(k==="names_online"?"names":k);
-      return `<label><input type="checkbox" name="collect" value="${k}"><span>${esc(jobs[k])}<small>${v?"已接入，可另行更新":"未接入"}${["pubchem","bioassay","names_online"].includes(k)?" · 大型来源":""}</small></span></label>`
-    }).join("")}</div><p>仅在具备使用权限、空间充足时下载。可用 ${bytes(state.space.free)}。按新库估算，实际用量取决于已有分片。</p>
+      return `<label><input type="checkbox" name="collect" value="${k}" ${v?'data-present="yes"':"checked"}><span>${esc(jobs[k])}<small>${v?"已接入，可另行更新":"未接入"}${["pubchem","bioassay","names_online"].includes(k)?" · 大型来源":""}</small></span></label>`
+    }).join("")}</div><p>当前可用 ${bytes(state.space.free)}。大型来源可能需要数天。建议先联网估算，确认空间和使用权限后再开始。</p>
+    <p class="muted">基础分发库、个人文献和需授权原件单独接入。任务可单独续传，也可整批停止。</p>
     <div id="collect-budget" aria-live="polite"></div>`,
-    btn("close","取消")+btn("ws-estimate-all","联网估算","secondary")+btn("ws-run-all","开始获取","primary"))
+    btn("close","取消")+btn("ws-estimate-all","联网估算","secondary")+btn("ws-run-all","检查并获取","primary"),true)
 }
 const checked=name=>[...modal.querySelectorAll('input[name="'+name+'"]:checked')].map(el=>el.value);
 async function workspaceAction(a,id,b){
   if(a.startsWith("cmp-"))return compareAction(a.slice(4),id);
   if(a.startsWith("graph-")||a==="quick-graph"||a==="browse-graph"||a==="record-graph")return graphAction(a,id,b);
+  if(a==="zip-list"){
+    show("从换机包导入清单",`<p>选择原版 .21 换机 ZIP，无需另行解压。将核对并保存 5 份清单，再检查此资料库中的现有文件。</p>
+      ${pathField("catalog-zip","原换机包","选择 .21 版本 ZIP","restore")}
+      <p>只读取登记的清单，保留原 ZIP。数据库、程序和个人文献都不会从包中解压。缺失资料会分项列出。</p>`,
+      btn("close","取消")+btn("ws-zip-start","核对并导入","primary"));return
+  }
+  if(a==="zip-start")return task("catalog_zip",{path:$("#catalog-zip").value.trim().replace(/^"(.*)"$/,"$1")});
   if(a==="base-media"){
     show("基础分发库",`<p>选择本人获准取得的基础分发库清单和归档所在目录。兼容浏览器下载的整包、分片和原始附件。未下载时可先查看缺件。</p>
       ${pathField("media-path","归档所在目录（可选）","下载文件所在目录")}
@@ -409,26 +418,49 @@ async function workspaceAction(a,id,b){
     work.selection.clear();work.fileQuery=null;work.files=null;go("inventory");return
   }
   if(a==="collect")return collectionDialog();
+  if(a==="pick-missing"||a==="pick-none"){
+    modal.querySelectorAll('input[name="collect"]').forEach(el=>{el.checked=a==="pick-missing"&&!el.dataset.present});
+    $("#collect-budget").replaceChildren();return
+  }
+  if(a==="end-group"){
+    show("停止整批任务",`<p>停止这一批正在处理和等待中的任务。已完成的资料会保留，可单独继续各项任务。</p>`,
+      btn("close","取消")+btn("ws-end-confirm","停止整批","primary",id));return
+  }
+  if(a==="end-confirm"){
+    const data=await api("cancel-batch",{batch:id});
+    modal.close();message("已请求停止 "+data.stopped+" 项任务。");await refresh();return
+  }
   if(a==="estimate-all"||a==="run-all"){
     const chosen=checked("collect"),target=$("#collect-budget"),lib=state.library;
     if(!chosen.length)throw new Error("请至少选择一个来源。");
     if(a==="estimate-all"){
-      target.innerHTML=staging("正在读取目录和文件头…");
-      const data=await Promise.allSettled(chosen.map(kind=>api("estimate",{kind})));
-      if(!target.isConnected)return;
-      const amount=data.reduce((s,r)=>s+(r.value?.budget||0),0);
-      target.innerHTML=data.map((r,i)=>`<p>${esc(jobs[chosen[i]])} · ${r.value?bytes(r.value.budget)+(r.value.indexes_extra?"，另需索引空间":""):esc(r.reason?.title||"无法估算")}</p>`).join("")+
-        `<p>各项预算合计 ${bytes(amount)}，每项均含运行余量。${amount>state.space.free?"当前可用空间小于合计预算。":""}</p>`;
-      return;
+      // The service deliberately permits only one catalogue probe at a time.
+      const controls=[...modal.querySelectorAll('[name="collect"],[data-act="ws-pick-none"],[data-act="ws-pick-missing"],[data-act="ws-run-all"]')];
+      controls.forEach(el=>el.disabled=true);
+      let amount=0,failed=0,rounded=false,free=state.space.free;
+      const results=[];
+      try{
+        for(const kind of chosen){
+          if(!modal.open||!target.isConnected||lib!==state.library)return;
+          target.innerHTML=results.join("")+staging("正在读取 "+jobs[kind]+"…");
+          try{
+            const data=await api("estimate",{kind});
+            amount+=data.budget;free=data.free;rounded||=!!data.indexes_extra;
+            results.push(`<div><span>${esc(jobs[kind])}</span><b>${bytes(data.budget)}${data.indexes_extra?" + 索引":""}</b></div>`)
+          }catch(e){
+            failed++;
+            results.push(`<div><span>${esc(jobs[kind])}</span><span>${esc(e.title||"无法估算")}</span></div>`)
+          }
+        }
+        if(!modal.open||!target.isConnected||lib!==state.library)return;
+        target.innerHTML=results.join("")+`<p>${failed?"可估算部分":"新装预算合计"} ${bytes(amount)}${rounded?"，另需结构索引空间":""}。各项均含运行余量。</p>
+          ${amount>free?`<p class="notice amber">按新装计算还差 ${bytes(amount-free)}。建议减少勾选项，已有文件复用量以检查结果为准。</p>`:""}
+          ${failed?`<p class="notice amber">${failed} 项未取得估算，请核对来源后再试。</p>`:""}`
+      }finally{controls.forEach(el=>el.disabled=false)}
+      return
     }
-    const accepted=[],failed=[];
-    for(const kind of chosen){
-      if(lib!==state.library||!modal.open)break;
-      try{await api("task",{library:lib,kind,args:{},request_id:crypto.randomUUID()});accepted.push(kind)}
-      catch(e){failed.push({kind,e})}
-    }
-    if(accepted.length)go("tasks");
-    if(failed.length)show("部分来源未能加入任务",failed.map(x=>`<h3>${esc(jobs[x.kind])}</h3>${detail(x.e)}`).join(""),btn("close","关闭"));
+    await api("queue-sources",{library:lib,kinds:chosen,request_id:crypto.randomUUID()});
+    if(state.library===lib){offset=0;go("tasks")}
     return
   }
   if(a==="download")return downloadScope(id,work.scopes[id]);

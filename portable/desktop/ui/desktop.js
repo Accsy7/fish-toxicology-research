@@ -41,7 +41,7 @@ const dataViews={library:["Downloads","整库下载"],coverage:["Coverage","收�
 const views={...topViews,...dataViews,...searchViews,tasks:["Tasks","任务记录"],inventory:["Files","本地文件"]};
 const labels={...Object.fromEntries(Object.entries(extraSources).map(([k,v])=>["legacy-"+k,v])),personal:"个人文档",supplement:"其他来源",base:"基础库",names:"PubChem 同义词",documents:"个人文献",pubchem:"PubChem 分子结构",
   bioassay:"PubChem BioAssay",ecotox:"EPA ECOTOX",pathways:"Reactome 与 GOA",archive:"独立归档文件"};
-const jobs={...labels,base_media:"恢复基础分发库",restore_library:"恢复整库归档",adopt_legacy:"接入旧版资料",export_library:"导出资料",personal_import:"导入个人文档",personal_embed:"建立语义索引",personal_restore:"恢复文档备份",personal_index:"解析已有文献",ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
+const jobs={...labels,catalog_zip:"导入 .21 换机清单",base_media:"恢复基础分发库",restore_library:"恢复整库归档",adopt_legacy:"接入旧版资料",export_library:"导出资料",personal_import:"导入个人文档",personal_embed:"建立语义索引",personal_restore:"恢复文档备份",personal_index:"解析已有文献",ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
   rollback:"切换数据版本",verify:"重新核验版本",example:"建立示例库"};
 const states={queued:"排队中",running:"执行中",cancelling:"正在停止",complete:"已完成",cancelled:"已停止",
   failed:"失败",blocked:"需要处理",interrupted:"已中断"};
@@ -191,7 +191,7 @@ function library(){
   const sampleReady=!s||!!active("base")&&!!active("names");
   const buttons=!item?btn("attach","接入已有资料库","primary","","link")+btn("new","新建资料库","secondary","","plus"):
     !sampleReady?btn("goto",activeJob?"正在准备示例资料":"查看准备记录","secondary","tasks","tasks"):s?btn("look","查询示例","primary","species","queries")+btn("new","新建资料库","secondary","","plus"):
-      btn("audit","检查已有资料","primary","","shield")+btn("ws-collect","按需补齐","secondary","","download");
+      btn("audit","检查已有资料","primary","","shield")+btn("ws-collect","检查并补齐","secondary","","download");
   const meta=item?(count?btn("ws-download","SQLite only","link","sqlite3")+btn("ws-download","导出当前库","link","zip"):btn("goto","收录范围","link","coverage"))+btn("open","打开目录","link","library"):
     btn("help","换机说明","link")+btn("example","打开示例库","link");
   return `<div class="data-main-formats">
@@ -207,7 +207,7 @@ function library(){
   ${pending?`<div class="notice amber">${icon("warn")}<span>${esc(jobs[pending.kind])}　${esc(pending.error?.title||pending.stage)}</span>${btn("goto","查看处理方法","link","tasks")}</div>`:""}
   ${supporting()}
   <section class="data-support-section"><h2>Data components <span>数据组件</span></h2>${componentList()}</section>
-  ${item&&!s?`<div class="inset">${section("旧版资料","可按 .21 原清单选择基础分发库、全文、ToxRef、KEGG 和其他旧版来源。",actions(btn("ws-old-data","接入旧版资料","secondary","","link"),btn("ws-restore-library","恢复整库 ZIP","secondary","","db")))}</div>`:""}
+  ${item&&!s?`<div class="inset">${section("旧版资料","可按 .21 原清单选择基础分发库、全文、ToxRef、KEGG 和其他旧版来源。",actions(btn("ws-zip-list","导入 .21 清单","secondary","","list"),btn("ws-old-data","接入旧版资料","secondary","","link"),btn("ws-restore-library","恢复整库 ZIP","secondary","","db")))}</div>`:""}
   ${item&&!s?`<div class="inset">${section("按摘要保存归档","按 SHA-256 核验主来源和备用来源。归档文件不会自动解压或接入。",btn("archive","添加下载","secondary","","plus"))}</div>`:""}
   <div class="footnote">本版按组件接入资料，部分来源另需原件或授权。${btn("goto","查看收录范围","link","coverage")}</div>`;
 }
@@ -226,7 +226,7 @@ function taskRow(j){
       ${p.rate?`<span>${bytes(p.rate)}/s</span>`:""}${p.reused?`<span>复用 ${bytes(p.reused)}</span>`:""}
       ${p.connections?`<span>${esc(p.connections)} 个连接</span>`:""}${p.wait?`<span>等待 ${esc(p.wait)} 秒</span>`:""}</div>`;
   const retry=["cancelled","interrupted","failed","blocked"].includes(j.status);
-  const issues=ok&&["audit","adopt_legacy"].includes(j.kind)&&(r.issues||r.checked?.some(c=>c.error||c.partial||c.pending));
+  const issues=ok&&["audit","adopt_legacy","catalog_zip"].includes(j.kind)&&(r.issues||r.checked?.some(c=>c.error||c.partial||c.pending));
   const actionFor=c=>{
     if(c.error?.code!=="missing"||c.error.detail)return c.error?.action;
     const help={names:"可从资料库页导入原件或获取公开版。",documents:"请确认旧版软件目录中的资料清单。",ecotox:"可从资料库页获取，或导入获准的日期归档。"};
@@ -242,6 +242,7 @@ function taskRow(j){
     ${checks?`<ul class="checks">${checks}</ul>`:""}
     <div class="task-footer"><small>${esc(j.id.slice(0,8))} ${j.parent_id?" · 接续任务":""}</small>
     ${actions(ok&&r.file&&j.kind==="export_library"?btn("ws-digest","复制摘要","link",j.id,"copy"):"",ok&&r.file&&j.kind==="export_library"?btn("open","打开导出目录","secondary","exports","library"):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
+        b&&j.batch&&j.status!=="cancelling"?btn("ws-end-group","停止整批","link",j.batch):"",
         issues&&!sample()?btn("goto","前往资料库","secondary","library"):"",
         retry?btn("retry","继续任务","secondary",j.id,"right"):"")}</div>
     </article>`

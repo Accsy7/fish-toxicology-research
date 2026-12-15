@@ -168,6 +168,46 @@ class Documents(unittest.TestCase):
         self.app.store.set_registration(self.key,g["id"],"enabled")
         self.assertEqual(snap.inventory(dict(generation=g["id"]))["total"],2)
 
+    def test_pinned_catalog_import(self):
+        import assets_v2,media_v2
+        from pathlib import Path
+        item=self.folder/"transfer-test.zip"
+        contents={"reader-files.json.gz":b"fixture","sources/material_catalog.json":b"{}"}
+        pins={k:hashlib.sha256(v).hexdigest() for k,v in contents.items()}
+        with zipfile.ZipFile(item,"w") as z:
+            for k,v in contents.items():
+                z.writestr("FishToxicology/software/app/"+k,v)
+            z.writestr("FishToxicology/software/app/other.txt",b"do not extract")
+            z.writestr("../escape",b"do not extract")
+        with self.assertRaises(Fault):
+            media_v2.catalog_members(item,dict(pins,**{"reader-files.json.gz":"0"*64}))
+        with patch.object(media_v2,"PINS",{"reader-files.json.gz":pins["reader-files.json.gz"]}),\
+             patch.object(assets_v2,"DOC_LIST",pins["sources/material_catalog.json"]):
+            result=self.job("catalog_zip",path=str(item))
+            self.assertEqual(result["catalog_files"],2)
+            base=Path(self.app.store.get("library",self.key)["location"])/".fish-v2/catalog"
+            self.assertEqual({p.relative_to(base).as_posix():p.read_bytes()
+                              for p in base.rglob("*") if p.is_file()},contents)
+            self.assertFalse((self.folder/"escape").exists())
+            self.assertEqual(self.job("catalog_zip",path=str(item))["catalog_files"],2)
+
+    def test_grouped_queue_is_atomic_and_stoppable(self):
+        import library_v2
+        request=uid()
+        # Block the claimant until the queue is cancelled. No network request.
+        with self.app.control,patch.object(library_v2.sources,"frozen_source",side_effect=AssertionError()):
+            ids=self.app.queue_sources(self.key,["pubchem","ecotox"],request)
+            self.assertEqual(self.app.queue_sources(self.key,["pubchem","ecotox"],request),ids)
+            self.assertEqual([self.app.store.get("job",k)["kind"] for k in ids],["audit","ecotox","pubchem"])
+            with self.assertRaises(Fault):
+                self.app.queue_sources(self.key,["pathways","pubchem"],uid())
+            self.assertEqual(self.app.store.jobs(self.key)["total"],3)
+            self.assertEqual(self.app.cancel_batch(self.key,request),3)
+            self.assertEqual([self.app.store.get("job",k)["status"] for k in ids],["cancelled"]*3)
+            self.assertEqual(self.app.cancel_batch(self.key,request),0)
+            with self.assertRaises(Fault):
+                self.app.queue_sources(self.key,["archive"],uid())
+
     def test_base_media(self):
         import media_v2,public_current_base as browser
         source=self.folder/"input"

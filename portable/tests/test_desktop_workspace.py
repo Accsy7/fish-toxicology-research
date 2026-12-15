@@ -193,9 +193,22 @@ class Workspace(unittest.TestCase):
         snap=Snapshot(self.app,self.key)
         original=snap.table(self.tables["synonyms"])
         first=original["paths"][0]
-        t=dict(original,paths=[first]*70)
-        with snap.stream(original,{},None) as rows:
+        with snap.stream(dict(original,paths=[first]),{},None) as rows:
             known=list(rows)
+        # Each shard is a separate physical file. Other synonym buckets can
+        # contain a different number of records and must not enter this count.
+        from assets_v2 import relative
+        pin=snap.pins[original["component"]]
+        material=(snap.root/first).read_bytes()
+        path=snap.root/".fish-v2"/"qa-parts"
+        path.mkdir()
+        copies=[]
+        for i in range(70):
+            p=path/f"part-{i:02d}.parquet"
+            p.write_bytes(material)
+            copies.append(relative(snap.root,p))
+            pin.data["files"][copies[-1]]=pin.data["files"][first]
+        t=dict(original,paths=copies)
         with patch.object(snap,"verified_parts",wraps=snap.verified_parts) as verify:
             with snap.stream(t,{},1) as rows:
                 self.assertEqual(list(rows),known[:1])

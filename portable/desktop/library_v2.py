@@ -200,7 +200,7 @@ class Context:
             raise Fault("source_invalid","同义词索引位置未通过检查。")
         return assets.names_receipt(self,bp,source_sha=found[2])
 
-    def audit(self):
+    def audit(self,*,check_documents=True):
         notes=[]
         changes=[]
         def examine(name,fn):
@@ -236,6 +236,13 @@ class Context:
             if current:
                 def check():
                     assets.recheck(self,component,current["revision"],current["receipt"],force=False)
+                    info=current["receipt"]
+                    if (component=="base" and info.get("count",0)<400 and
+                            not info.get("example") and info.get("database","").split("/")[0] in
+                            ("base-data","public-base-data","prepared-materials","data")):
+                        more=assets.base(self)
+                        if set(info["files"])<set(more["receipt"]["files"]):
+                            return more
                     return dict(component=component,revision=current["revision"],receipt=current["receipt"],
                                 expected=current["id"])
                 examine(component,check)
@@ -250,7 +257,7 @@ class Context:
                     return assets.names_receipt(self,d/"query"/assets.BINDING)
                 examine(component,legacy_names)
             elif component=="documents":
-                if safe(self.private/"catalog/sources/material_catalog.json").is_file() and not self.owner:
+                if check_documents and safe(self.private/"catalog/sources/material_catalog.json").is_file() and not self.owner:
                     examine(component,lambda:assets.documents(self))
                 else:
                     notes.append(dict(component=component,label="个人资料需单独确认导入",pending=True))
@@ -298,6 +305,12 @@ class Context:
             return self.verify_previous()
         if self.kind=="audit":
             return self.audit()
+        if self.kind in PUBLIC and self.args.get("only_missing"):
+            component="names" if self.kind=="names_online" else self.kind
+            row=self.store.current(self.key,component)
+            if row and row["receipt"].get("count",0)>=row["receipt"].get("required",0):
+                assets.recheck(self,component,row["revision"],row["receipt"],force=False)
+                return dict(message="检查时已找到并核验此来源，已复用现有版本。",reused=True),[]
         if self.kind=="export_library":
             from exports_v2 import run
             return run(self)
@@ -305,6 +318,9 @@ class Context:
             return dict(message="示例库可用，仅供熟悉操作。"),assets.example(self)
         if self.library["mode"]=="example":
             raise Fault("no_library","请先创建或选择正式资料库。")
+        if self.kind=="catalog_zip":
+            from media_v2 import import_catalog
+            return import_catalog(self)
         if self.kind=="base_media":
             from media_v2 import recover
             return recover(self)
@@ -496,7 +512,7 @@ class LibraryService:
         if (kind=="example" and record["mode"]!="example") or (
                 record["mode"]=="example" and kind not in ("example","verify","rollback","audit","export_library")):
             raise Fault("invalid_request","示例与个人资料必须分开管理。")
-        fields={"base_media":{"owner","path"},"restore_library":{"path","token","sha256"},
+        fields={"catalog_zip":{"path"},"base_media":{"owner","path"},"restore_library":{"path","token","sha256"},
                 "adopt_legacy":{"path","owner","groups","max_copy"},
                 "export_library":{"token","scope","format","query","tables"},
                 "personal_import":{"paths"},"personal_restore":{"path"},"personal_index":{"generation"},
@@ -515,7 +531,7 @@ class LibraryService:
                     raise Fault("document","不支持此文档格式。")
         if kind in ("personal_embed","personal_index") and not args.get("generation"):
             raise Fault("version_conflict")
-        if kind in ("names_local","ecotox_local","personal_restore"):
+        if kind in ("names_local","ecotox_local","personal_restore","catalog_zip"):
             safe(args["path"],file=True)
         if kind=="export_library" and isinstance(args["query"],dict):
             from exports_v2 import output_name

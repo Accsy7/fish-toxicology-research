@@ -378,3 +378,8 @@ dialog.compare[open]{display:flex;flex-direction:column;overflow:hidden;height:m
 .export-name{margin-top:16px}
 .export-name>span{gap:8px;flex-wrap:nowrap;margin-top:4px;font-size:14px;color:var(--quiet);font-weight:400}
 .export-name>span input{flex:1;margin:0}
+.group-tools,#collect-budget>div:not(.working){display:flex;gap:20px;align-items:center}
+#collect-budget>div:not(.working){justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--rule);gap:10px;font-size:13px}
+#collect-budget b{font-variant-numeric:tabular-nums;font-weight:500}
+#collect-budget p{margin-top:10px}
+#collect-budget .working{padding:15px 0}

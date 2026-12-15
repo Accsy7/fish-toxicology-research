@@ -1,5 +1,5 @@
 """Per-user transactional state. The research databases are never opened for writes."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import hashlib
 import json
 import os
@@ -15,7 +15,7 @@ from diagnostics import Fault, classify
 
 VERSION = "2.0.0-rc.3"
 SCHEMA = 2
-KINDS = {"base_media","restore_library","adopt_legacy","personal_import","personal_index","personal_restore","personal_embed","export_library","audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
+KINDS = {"catalog_zip","base_media","restore_library","adopt_legacy","personal_import","personal_index","personal_restore","personal_embed","export_library","audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
 STATES = ("queued","running","cancelling","cancelled","complete","interrupted","failed","blocked")
 LEGACY_GROUPS=("epa-toxval","fulltext","kegg-local","molecular-sources","originals","rebuilt-sources",
                "source-catalogs","toxref","ecotox","reactome-goa","activity-source","bioassay-snapshots","synonym-source")
@@ -296,7 +296,7 @@ class Store:
                 count+=con.execute("INSERT OR IGNORE INTO legacy VALUES(?,?,?,?)",(library,key,status,tick())).rowcount
         return count
 
-    def enqueue(self,library,kind,source,request_id,*,parent=None):
+    def enqueue(self,library,kind,source,request_id,*,parent=None,transaction=None):
         if kind not in KINDS or not isinstance(source,dict) or len(pack(source))>16384:
             raise Fault("invalid_request")
         if not isinstance(request_id,str) or not re.fullmatch("[0-9A-Za-z-]{8,80}",request_id):
@@ -304,7 +304,7 @@ class Store:
         if not library:
             raise Fault("no_library")
         key=uid()
-        with self.connection(write=True) as con:
+        with (self.connection(write=True) if transaction is None else nullcontext(transaction)) as con:
             old=con.execute("SELECT * FROM job WHERE request_id=?",(request_id,)).fetchone()
             if old:
                 if old["library"]!=library or old["kind"]!=kind or old["source"]!=pack(source):
@@ -341,8 +341,8 @@ class Store:
             self._event(con,row["id"],"running",{})
             return dict(row)
 
-    def cancel(self,job,library=None):
-        with self.connection(write=True) as con:
+    def cancel(self,job,library=None,*,transaction=None):
+        with (self.connection(write=True) if transaction is None else nullcontext(transaction)) as con:
             row=con.execute("SELECT status,library FROM job WHERE id=?",(job,)).fetchone()
             if not row:
                 raise Fault("missing")
@@ -459,7 +459,8 @@ class Store:
             active=sum(pending.values())
             pending.pop(library,None)
             old=con.execute("SELECT count(*) FROM legacy WHERE library=?",(library,)).fetchone()[0]
-            rows=con.execute("""SELECT id,kind,library,status,stage,progress,receipt,error,created,updated,parent_id
+            rows=con.execute("""SELECT id,kind,library,status,stage,progress,receipt,error,created,updated,parent_id,
+                               json_extract(source,'$.batch') AS batch
                         FROM job WHERE library=? ORDER BY (status IN ('queued','running','cancelling')) DESC,
                         created DESC,rowid DESC LIMIT ? OFFSET ?""",
                     (library,limit,offset)).fetchall()

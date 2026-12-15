@@ -137,3 +137,57 @@ def recover(ctx):
         return dict(message=change["receipt"]["label"]+"。本地授权别名与其他来源另行核对。"),[change]
     except (ValueError,KeyError) as exc:
         raise Fault("source_invalid","恢复清单、分片或目标记录不符。请保留原件并核对同一版本的附件。") from exc
+
+
+def catalog_members(source,pins):
+    """Return exactly the five pinned data manifests, never extract a program."""
+    import hashlib
+    import zipfile
+    prefix="FishToxicology/software/app/"
+    found={}
+    try:
+        with zipfile.ZipFile(safe(source,file=True)) as z:
+            allow={prefix+name:name for name in pins}
+            for entry in z.infolist():
+                name=allow.get(entry.filename)
+                if not name:
+                    continue
+                if name in found or entry.is_dir() or not 0<entry.file_size<=4*1024**2 or entry.flag_bits&1:
+                    raise Fault("source_invalid","换机包中的清单重复或格式异常。")
+                data=z.read(entry)
+                if hashlib.sha256(data).hexdigest()!=pins[name]:
+                    raise Fault("hash_mismatch",name)
+                found[name]=data
+    except (ValueError,KeyError,RuntimeError,zipfile.BadZipFile,NotImplementedError) as exc:
+        if isinstance(exc,Fault):
+            raise
+        raise Fault("source_invalid","无法读取换机包的清单，请选择原版 .21 ZIP。") from exc
+    if set(found)!=set(pins):
+        raise Fault("missing","未在此 ZIP 找到完整的 .21 换机清单。")
+    return found
+
+
+def import_catalog(ctx):
+    from assets_v2 import DOC_LIST,verify
+    from store_v2 import identity
+    source=safe(ctx.args["path"],file=True)
+    prior=identity(source)
+    pins={**PINS,"sources/material_catalog.json":DOC_LIST}
+    ctx.report("核对换机包清单")
+    data=catalog_members(source,pins)
+    if identity(source)!=prior:
+        raise Fault("source_changed",source.name)
+    destinations={k:member(ctx.private/"catalog",k) for k in pins}
+    for k,p in destinations.items():
+        if p.exists():
+            verify(ctx,p,pins[k])
+    with tempfile.TemporaryDirectory(dir=ctx.private,prefix="catalog-") as td:
+        for i,(name,body) in enumerate(data.items()):
+            ctx.cancel()
+            path=safe(Path(td)/str(i))
+            path.write_bytes(body)
+            copy_verified(ctx,path,destinations[name],pins[name])
+            verify(ctx,destinations[name],pins[name])
+    receipt,changes=ctx.audit(check_documents=False)
+    receipt.update(catalog_files=len(data),message=f"已导入 {len(data)} 份资料清单，未解压程序或文献。"+receipt["message"])
+    return receipt,changes
