@@ -890,7 +890,7 @@ async function main(){
     assert.equal((await scopeCounts.innerText()).trim(),"5 个对象 · 4 条关系");
     assert.equal(await scopeButton("收起网络工具").getAttribute("aria-expanded"),"true");
     await screenshot("network-scope-1280",false);
-    const moreDisplay=scopeCanvas.locator(".sn-display-settings summary");
+    const moreDisplay=scopeCanvas.getByText("更多显示设置",{exact:true});
     await moreDisplay.click();
     const maximum=scopeCanvas.getByLabel("最多显示对象数",{exact:true});
     await maximum.fill("3");
