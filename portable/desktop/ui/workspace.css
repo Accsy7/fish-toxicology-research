@@ -104,7 +104,9 @@ input[type=checkbox]{appearance:auto;width:16px;height:16px;min-height:16px;marg
 .file-address button{flex:none}
 .file-address input{font-size:13px;background:var(--soft)}
 .inventory-table td:first-child,.inventory-table th:first-child{min-width:38px;width:38px}
-.inventory-table td:nth-child(2){width:60%;max-width:650px}
+.inventory-table td:nth-child(2){width:60%;max-width:650px;padding-block:8px}
+.inventory-name .link{min-height:24px;padding:0}
+.inventory-name small{display:block;overflow-wrap:anywhere;color:#50697a;font-size:12px;line-height:1.4}
 .inventory-table button{text-align:left;overflow-wrap:anywhere;max-width:100%}
 .inventory-table tr.chosen td{background:var(--hover)}
 .inventory-table td:nth-child(4){white-space:nowrap}

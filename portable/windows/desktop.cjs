@@ -1507,6 +1507,15 @@ async function main(){
     await page.locator(".inventory-table tbody tr").first().waitFor();
     await click("ws-file-sort","size");
     await page.locator(".inventory-table [data-id=size] svg").waitFor();
+    const compactName=page.locator(".inventory-name").filter({hasText:"…"}).first();
+    const fullRelative=await compactName.getAttribute("title");
+    assert(/[a-f0-9]{64}/.test(fullRelative));
+    const fileButton=compactName.locator("button");
+    assert.equal(await fileButton.getAttribute("aria-label"),fullRelative);
+    assert.equal(await fileButton.innerText(),path.basename(fullRelative));
+    assert(!(await compactName.locator("small").innerText()).match(/[a-f0-9]{64}/));
+    await fileButton.click();
+    assert((await page.locator("#file-location").inputValue()).endsWith(path.normalize(fullRelative)));
     await click("ws-file","0");
     assert(await page.locator("#file-location").inputValue());
     await page.check('input[name="files"][value="0"]');

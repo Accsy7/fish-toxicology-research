@@ -317,6 +317,13 @@ async function planLegacy(){
 }
 
 const fileStates={verified:"已核验",present:"待核验",changed:"需复核",missing:"缺失"};
+function inventoryName(path,index){
+  const parts=path.split(/[\\/]/),name=parts.pop();
+  // Keep the actual file name visible. Only shorten directory identifiers
+  // for display. The full relative path remains available to assistive tech.
+  const directory=parts.map(p=>/^[0-9a-f]{32,}$/i.test(p)?p.slice(0,8)+"…"+p.slice(-4):p).join("/");
+  return `<div class="inventory-name" title="${esc(path)}">${btn("ws-file",name,"link",index,"",path)}${directory?`<small aria-hidden="true">${esc(directory)}</small>`:""}</div>`;
+}
 async function showInventory(panel){
   const chosen=state.versions.find(v=>v.id===work.copy)||(work.copy&&work.copyRecord?.id===work.copy?work.copyRecord:null);
   if(work.copy&&!chosen)throw new Error("副本信息已变化，请重新选择版本。");
@@ -353,7 +360,7 @@ async function runInventory(q){
       `<th scope="col">${btn("ws-file-sort",name,"link",key,key===(q.sort||"path")?q.desc?"down":"up":"")}</th>`).join("");
     const body=r.items.map((item,i)=>`<tr>
       <td><input type="checkbox" name="files" aria-label="选择 ${esc(item.path)}" value="${i}" ${w.selection.has(item.number)?"checked":""}></td>
-      <td>${btn("ws-file",item.path,"link",i)}</td><td>${esc(labels[item.component])}</td><td>${bytes(item.size)}</td>
+      <td>${inventoryName(item.path,i)}</td><td>${esc(labels[item.component])}</td><td>${bytes(item.size)}</td>
       <td>${badge(fileStates[item.status],item.status==="verified"?"green":"amber")}</td></tr>`).join("");
     dst.innerHTML=`<div class="result-line"><h3>${nfmt(r.total)} 份文件 <small>${bytes(r.bytes)}</small> <small id="selection-elsewhere" role="status"></small></h3>
       ${actions(btn("ws-files-clear","清空选择","link"),btn("ws-files-zip","导出所选 ("+w.selection.size+")","secondary","","download"))}</div>
@@ -377,6 +384,7 @@ function updateFileSelection(){
   $("#selection-elsewhere").textContent=elsewhere>0?"当前页外已选 "+nfmt(elsewhere)+" 份":"";
 }
 const collectionPlans=new WeakMap();
+const collectionName=kind=>kind==="names_online"?labels.names:jobs[kind];
 function resetBudget(){
   const budget=$("#collect-budget",modal);
   if(!budget)return;
@@ -411,7 +419,7 @@ async function collectBudget(target,chosen,lib){
     for(const kind of chosen){
       if(!current())return;
       if(probes.has(kind))continue;
-      target.innerHTML=staging("正在读取 "+jobs[kind]+"…");
+      target.innerHTML=staging("正在读取 "+collectionName(kind)+"…");
       try{
         const data=await api("estimate",{kind});
         sourceQuote(data);
@@ -432,13 +440,13 @@ async function collectBudget(target,chosen,lib){
       const data=probes.get(kind);
       if(!data){
         const err=errors.get(kind),importable=err.code==="network_access"&&["ecotox","names_online"].includes(kind);
-        return `<div><span>${esc(jobs[kind])}</span><span>${esc(err.title||err.message||"无法估算")}${importable?" · 可从本地导入":""}</span></div>`
+        return `<div><span>${esc(collectionName(kind))}</span><span>${esc(err.title||err.message||"无法估算")}${importable?" · 可从本地导入":""}</span></div>`
       }
       if(data.volume!==latest.volume)throw new Error("目标磁盘已变化，请重新估算。");
       quotes[kind]=sourceQuote(data);
       amount+=data.budget-data.reserve;reserve=Math.max(reserve,data.reserve);
       transfer+=data.transfer_bytes;reuse+=data.reusable_bytes;scratch+=data.index_workspace;
-      return `<div><span>${esc(jobs[kind])}</span><b>${data.reuse_generation?"本版复用 "+bytes(data.reusable_bytes):bytes(data.budget-data.reserve)}</b></div>`
+      return `<div><span>${esc(collectionName(kind))}</span><b>${data.reuse_generation?"本版复用 "+bytes(data.reusable_bytes):bytes(data.budget-data.reserve)}</b></div>`
     });
     const total=amount+reserve;
     if(![total,transfer,reuse].every(Number.isSafeInteger))throw new Error("容量读数过大，请分批选择。");
@@ -446,10 +454,10 @@ async function collectBudget(target,chosen,lib){
       $("#collect-free",modal).textContent=bytes(latest.free);
       $("#collect-time",modal).textContent=latest.checked?stamp(latest.checked)+" 核对":"";
     }
-    target.innerHTML=rows.join("")+(latest?`<p>${missing.length?"已估算部分":"预计需预留"} <strong>${bytes(total)}</strong>${reserve?"，含一次 "+bytes(reserve)+" 运行余量":""}${scratch?"，含 "+bytes(scratch)+" 索引临时空间，保留的索引另计":""}。</p>
+    target.innerHTML=rows.join("")+(latest?`<p>${missing.length?"已估算部分":"预计需预留"} <strong>${bytes(total)}</strong>${reserve?"，含一次 "+bytes(reserve)+" 运行余量":""}${scratch?"、"+bytes(scratch)+" 索引临时空间，保留的索引另计":""}。</p>
       <p class="muted">预计下载 ${bytes(transfer)}　·　同版复用 ${bytes(reuse)}。${transfer?"开始后会核对断点，实际传输可能更少。":"本次仅核对已登记文件。"}</p>
       ${total>latest.free?`<p class="notice amber">还差 ${bytes(total-latest.free)}。减少勾选项，或先检查已有资料。${btn("migrate","迁移资料库","link")}</p>`:""}`:"")+
-      (missing.length?`<p class="notice amber">${missing.length} 项未取得估算。${available.length?"本次仅处理 "+esc(available.map(k=>jobs[k]).join("、"))+"，其余来源不会启动。":"请重试或检查已有资料。"}</p>`:"");
+      (missing.length?`<p class="notice amber">${missing.length} 项未取得估算。${available.length?"本次仅处理 "+esc(available.map(k=>collectionName(k)).join("、"))+"，其余来源不会启动。":"请重试或检查已有资料。"}</p>`:"");
     collectionPlans.set(target,{selection:chosen.join(),lib,volume:latest?.volume,available,missing,probes,quotes,total,request:crypto.randomUUID()});
     start.textContent=missing.length&&available.length?"仅处理可用的 "+available.length+" 项":transfer||missing.length?"检查并获取":"核对并复用";
     start.disabled=!latest||total>latest.free;
@@ -470,7 +478,7 @@ async function startCollection(target,chosen,b){
   await api("queue-sources",{library:plan.lib,kinds:plan.available,quotes:plan.quotes,request_id:plan.request});
   if(plan.lib===state.library&&target.isConnected&&modal.open){
     offset=0;await go("tasks");
-    if(plan.missing.length)message("已跳过 "+plan.missing.map(k=>jobs[k]).join("、")+"，可稍后单独获取。",8000);
+    if(plan.missing.length)message("已跳过 "+plan.missing.map(k=>collectionName(k)).join("、")+"，可稍后单独获取。",8000);
   }
 }
 function collectionDialog(){
@@ -479,7 +487,7 @@ function collectionDialog(){
     <div class="group-tools">${btn("ws-pick-missing","选择全部未接入来源","link")}${btn("ws-pick-none","清空","link")}</div>
     <div class="table-picker">${items.map(k=>{
       const v=active(k==="names_online"?"names":k),large=["pubchem","bioassay","names_online"].includes(k);
-      return `<label><input type="checkbox" name="collect" value="${k}" ${v?'data-present="yes"':large?"":"checked"}><span>${esc(jobs[k])}<small>${v?"已接入，选中后更新":"未接入"}${large?" · 大型来源":""}</small></span></label>`
+      return `<label><input type="checkbox" name="collect" value="${k}" ${v?'data-present="yes"':large?"":"checked"}><span>${esc(collectionName(k))}<small>${v?"已接入，选中后更新":"未接入"}${large?" · 大型来源":""}</small></span></label>`
     }).join("")}</div>
     <p class="muted">${esc(current().location)}</p>
     <p class="space-line">当前可用 <span id="collect-free">${bytes(state.space.free)}</span><small id="collect-time"></small></p>
