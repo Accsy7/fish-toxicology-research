@@ -4,7 +4,7 @@
 
 ## 没有用户反馈时怎么发现问题
 
-给安装、下载、切换版本和导出各保留一组能重复执行的检查。在当前仓库，推送到 `main`、`fix/portable-*` 或向 `main` 开拉取请求时，GitHub 托管环境会运行相关工作流。没有后台遥测或定时下载。默认检查使用临时环境、生成的小文件、模拟来源和本机回环地址。下载安装依赖需要联网。没有用户报告时，以最近提交的检查记录、故障样本和公开来源是否兼容作为维护依据。
+给安装、下载、切换版本和导出各保留一组能重复执行的检查。[便携版工作流](../../.github/workflows/portable.yml)在包含该文件的 `fix/portable-*`、`main` 分支推送以及相关拉取请求中由 GitHub 托管运行。没有后台遥测或定时下载。默认检查使用临时环境、生成的小文件、模拟来源和本机回环地址。下载安装依赖需要联网。没有用户报告时，以最近提交的检查记录、故障样本和公开来源是否兼容作为维护依据。
 
 | 风险 | 在哪里查 | 不能放行的情况 |
 | --- | --- | --- |
@@ -16,13 +16,15 @@
 | 导出和整库恢复 | [导出回读](../tests/test_desktop_workspace.py)、[归档与个人资料](../tests/test_desktop_documents.py)、[已安装的各来源读取器](check_components.py) | 备份在另一个资料库不能恢复，恢复后的文件仍指向旧位置，整库与当前页混用或读回摘要不符 |
 | 旧便携程序移除 | [原生工具](LegacyRemoval.cs)和[合成目录](check_removal.py) | 未登记的清单、被修改或被链接的文件、资料清单或个人材料被移除 |
 
+同机换盘在两块不同的托管卷间运行。核对旧库保留、显式切换、独立查询以及重装与卸载后原件保留。连续两次中断和移动、断点尾部残缺、目标文件冲突、空间不足与复制中止另有合成回归。确认公网入口、两种语言的指南、截图与反馈模板使用相同的公开版本。
+
 Windows 作业的 `LOOPBACK_METRICS` 记录固定延迟下的用时和连接峰值。`BLOCK_METRICS` 使用正式分块大小，记录 HTTP 请求次数及重复获取的额外请求数。`NAMES_METRICS` 在生成的 25 万行记录上比较建库、首次查询及缓存命中用时。`SHARD_METRICS` 记录两版数据中实际获取的分片数。先比较字节、次数、峰值和回读，再在相同负载下比较多次耗时。云端设备负载有差异。一次结果不能换算成真实网站的下载速度。
 
 ## 在托管环境生成候选
 
 1. 核对 [版本号和管理结构](../desktop/store_v2.py)、[安装器版本资源](setup.iss)、[构建程序](package_desktop.py)、使用说明、运行依赖的散列与许可。不要把开发资料库、历史安装目录或本人换机压缩包作为构建输入。
 2. 让 Windows 作业在临时目录用 C# 编译器编译启动、恢复、卸载和选取入口。构建程序使用 [CPython Windows 嵌入包](https://www.python.org/downloads/release/python-31411/) 和[锁定的预编译依赖](runtime-lock.txt)，逐项核对 SHA-256，提取许可，按文件清单生成 `distribution.json`，最后编译安装程序。记录源提交及本次产物摘要。编译器版本、时间戳等可能使重建的 EXE 摘要不同。
-3. 对安装包本身做安装、打开、重装、恢复和卸载检查。不同版本以独立的 [AppId](https://jrsoftware.org/inno-setup/documentation/topic_setup_appid.htm) 和目录登记，共用 [AppMutex](https://jrsoftware.org/inno-setup/documentation/topic_setup_appmutex.htm)。卸载日志位于 [maintenance 子目录](https://jrsoftware.org/inno-setup/documentation/topic_setup_uninstallfilesdir.htm)。[前一候选版](previous_candidate.py)优先取 rc.5 的原始安装程序，同时核对归档及 EXE 摘要。原产物过期或不可用时才从固定提交重建。查看日志是否有 `PRIOR_VERIFIED_INSTALLER`，分别记录原包与重建情形。旧版和检查工具不随新安装包发布。
+3. 对安装包本身做安装、打开、重装、恢复和卸载检查。不同版本以独立的 [AppId](https://jrsoftware.org/inno-setup/documentation/topic_setup_appid.htm) 和目录登记，共用 [AppMutex](https://jrsoftware.org/inno-setup/documentation/topic_setup_appmutex.htm)。卸载日志位于 [maintenance 子目录](https://jrsoftware.org/inno-setup/documentation/topic_setup_uninstallfilesdir.htm)。[前一候选版](previous_candidate.py)优先从公开发行版取 rc.6 安装程序并比对固定 SHA-256。日常回归在原包无法获取时才允许按固定提交重建。大规模验收必须取得已发布原包。检查安装后能否升级、切回并查询历史库，分别记录原包与重建情形。旧版和检查工具不随新安装包发布。
 4. 检查同一提交的各项作业和可选项，特别查看跳过的旧研究工具测试。当前 `desktop-installer` 和 `portable-removal-tool` 只保留 30 天。桌面安装程序的文件摘要应与 `APPROVED_TESTED_BYTES` 一致。旧版卸载工具对照 `Uninstall.exe SHA256`。下载产物 ZIP 的摘要只能核对外层归档。
 5. 独立记录公开来源抽查、授权范围、接收机和真实规模结果。没有完成这些验证时按候选标明限制。签名会改变文件，签名后仍须核对最终分发文件并复查安装和卸载。请勿把合成测试结果写成整库验收。
 

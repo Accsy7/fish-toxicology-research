@@ -142,7 +142,8 @@ class Downloads(unittest.TestCase):
                 self.assertEqual(info["mode"],"ranges")
                 self.assertEqual(info["done"],info["received"]+info["reused"])
                 with self.store.connection() as db:
-                    saved=db.execute("SELECT sum(length) FROM block").fetchone()[0]
+                    saved=db.execute("""SELECT sum(b.length) FROM block b JOIN checkpoint c ON b.id=c.id
+                                        WHERE c.library=?""",(self.lib,)).fetchone()[0]
                 self.assertEqual(saved,info["done"])
                 if self.cutoff and saved>=self.cutoff:
                     self.stop=True
@@ -260,6 +261,12 @@ class Downloads(unittest.TestCase):
         self.assertEqual(path.read_bytes(),PAYLOAD)
         self.assertEqual(sha,EXPECTED)
         self.assertEqual(set(self.net.count),{0,*(i*BLOCK for i in range(5,15))})
+        with self.store.connection() as db:
+            saved=db.execute("""SELECT c.library,sum(b.length) FROM block b JOIN checkpoint c ON b.id=c.id
+                                GROUP BY c.library""").fetchall()
+        self.assertEqual(len(saved),1)
+        self.assertNotEqual(saved[0][0],new)
+        self.assertEqual(saved[0][1],5*BLOCK)
         self.assertEqual(unstamped.read_bytes(),b"not portable")
         self.assertTrue(list(old.rglob("*.ranges")))
 

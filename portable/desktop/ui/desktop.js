@@ -365,6 +365,7 @@ function taskRow(j){
       ${p.total&&p.done!=null?`<span>${unit(p.done)} / ${unit(p.total)}　${percent.toFixed(1)}%</span>`:""}
       ${transferNote(j,p)}${p.reused?`<span>复用 ${bytes(p.reused)}</span>`:""}
       ${j.status==="running"&&p.connections?`<span>${esc(p.connections)} 个连接</span>`:""}${j.status==="running"&&p.wait?`<span>等待 ${esc(p.wait)} 秒</span>`:""}</div>`;
+  const ready=ok&&r.lookup&&r.revision&&active(kinds[r.lookup]?.[1])?.revision===r.revision;
   const retry=["cancelled","interrupted","failed","blocked"].includes(j.status);
   const issues=ok&&["audit","adopt_legacy","catalog_zip","verify_library"].includes(j.kind)&&(r.issues||r.checked?.some(c=>c.error||c.partial||c.pending));
   const actionFor=c=>{
@@ -382,7 +383,7 @@ function taskRow(j){
   };
   const checks=r.checked?.map(c=>`<li><b>${esc(labels[c.component])}</b><span>${esc(c.label||c.error?.title)}${c.error?` · ${esc(c.error.detail||actionFor(c))}`:""}</span>${fix(c)}</li>`).join("");
   return `<article class="panel task">
-    <div class="group"><h3>${esc(jobs[j.kind]||j.kind)} ${badge(issues?"已检查 · 有待处理项":states[j.status],issues?"amber":ok?"green":b?"blue":"amber")}</h3><small>${stamp(j.updated)}</small></div>
+    <div class="group"><h3>${esc(jobs[j.kind]||j.kind)} ${badge(issues?"已检查 · 有待处理项":ready?"已可查询":states[j.status],issues?"amber":ok?"green":b?"blue":"amber")}</h3><small>${stamp(j.updated)}</small></div>
     ${j.error&&j.status!=="cancelled"?"":`<p>${esc(r.message||j.stage)}</p>`}${extra}
     ${b?`<progress aria-label="完成进度" max="100" ${percent!=null?`value="${percent}"`:""}></progress>`:""}
     ${j.error&&j.status!=="cancelled"?detail(j.error):""}
@@ -392,6 +393,7 @@ function taskRow(j){
     ${actions(ok&&r.file&&j.kind==="export_library"?btn("ws-digest","复制摘要","link",j.id,"copy"):"",ok&&r.file&&j.kind==="export_library"?r.backup_folder?btn("open-backup","打开备份目录","secondary",j.id,"library"):btn("open","打开导出目录","secondary","exports","library"):"",!offset&&ok&&["restore_library","repair_library"].includes(j.kind)&&state.jobs.items.find(t=>["restore_library","repair_library"].includes(t.kind)&&t.status==="complete")?.id===j.id?btn("verify-library","核验当前库","secondary"):"",ok&&r.verification?btn("receipt","核验回执","secondary",j.id):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
         b&&j.batch&&j.status!=="cancelling"?btn("ws-end-group","停止整批","link",j.batch):"",
         issues&&!sample()&&j.kind!=="verify_library"?btn("goto","前往资料库","secondary","library"):"",
+        ready?btn("look","打开查询","secondary",r.lookup):"",
         ok&&j.kind==="migrate_library"&&r.destination?btn("select","切换到新库","secondary",r.destination):"",
         retry?recoveryAction(j):"")}</div>
     </article>`

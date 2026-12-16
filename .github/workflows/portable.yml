@@ -387,6 +387,18 @@ jobs:
           retention-days: 5
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
+          name: qualification-desktop
+          path: ${{ runner.temp }}/desktop-proof/desktop.json
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-preview
+          path: ${{ runner.temp }}/desktop-preview/*.png
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
           name: desktop-installer
           path: ${{ runner.temp }}/desktop/dist/*.exe
           if-no-files-found: error
@@ -608,7 +620,7 @@ jobs:
           names = {'sender','interruption','transfer','restored','restart','verification','performance'}
           require(all(p.is_file() and p.suffix == '.json' and p.stat().st_size < 65536 for p in records.iterdir()))
           data = {p.stem:json.loads(p.read_bytes()) for p in records.iterdir()}
-          required = names | {'signing'}
+          required = names | {'signing','desktop'}
           if env['SOURCES']=='success':
               required.add('public-source-check')
               headers = data['public-source-check']
@@ -645,6 +657,17 @@ jobs:
           for key, limit in [('indexed',5000),('deep_page',8000),('warm',2000)]:
               sample = bench[key]
               require(sample['samples']>=25 and 0<sample['p50_ms']<=sample['p95_ms']<limit)
+          desktop = data['desktop']
+          require(desktop['run']==env['GITHUB_RUN_ID'] and desktop['commit']==env['GITHUB_SHA'])
+          require(desktop['version']==version and desktop['setup_sha256']==env['SETUP'])
+          require(desktop['synthetic'] is True and desktop['private_library_accepted'] is False)
+          require(desktop['published_prior'] and desktop['prior_version']=='2.0.0-rc.6')
+          require(desktop['prior_setup']=='27ee63fe541d8f12bbb4c478be857677774923155405abb0a010f298a03b3147')
+          require(all(desktop[k] is True for k in ('prior_reopened','prior_query_preserved','in_place_reinstall',
+                  'cross_volume','management_recovery','uninstall_retained_data')))
+          require(len(desktop['screenshots'])==12 and all(re.fullmatch('[a-f0-9]{64}',s) for s in desktop['screenshots'].values()))
+          figure = desktop['metrics']['figure']
+          require(figure['loaded']>=figure['svgEdges']==figure['drawn']>0 and len(desktop['metrics']['scale'])==6)
           require(report['schema']==2 and report['file_integrity'] and report['readback_ok'])
           require(report['coverage_complete'] and len(report['checks'])>=10 and not report['inactive'])
           require(transfer['intact_extra_refetches']==transfer['completed_reopen_http_requests']==0)

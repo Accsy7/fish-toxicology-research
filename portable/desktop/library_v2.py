@@ -129,9 +129,24 @@ class Context:
         self.store.update(self.job,stage,**fields)
 
     def emit(self,fields):
-        if fields.get("phase"):
-            self.report(fields["phase"],done=fields.get("completed"),total=fields.get("total"),
+        phase=fields.get("phase")
+        if phase=="download":
+            self.report("获取原件",done=fields.get("object_bytes"),total=fields.get("object_total"),
+                        unit="bytes",label=fields.get("object"))
+        elif phase=="retry":
+            self.report("等待来源恢复",retry=fields.get("attempt"),wait=fields.get("wait"),label=fields.get("object"))
+        elif phase:
+            self.report(phase,done=fields.get("completed"),total=fields.get("total"),
                         unit="files",label=fields.get("object"))
+
+    @staticmethod
+    def ready(item,message,**other):
+        kind={"names":"names","base":"species","ecotox":"ecotox","pubchem":"pubchem",
+              "bioassay":"cid","pathways":"reactome"}.get(item["component"])
+        receipt=dict(message=message,**other)
+        if kind and item["receipt"].get("count",0)>0:
+            receipt.update(lookup=kind,revision=item["revision"])
+        return receipt
 
     def event(self,name,data):
         self.store.event(self.job,name,data)
@@ -326,13 +341,13 @@ class Context:
             if not row or row["id"]!=self.args["reuse_generation"]:
                 raise Fault("version_conflict","待复用的版本已切换，请重新估算。")
             n=assets.recheck(self,component,row["revision"],row["receipt"],force=False)
-            return dict(message=f"已核对并复用本版 {n:,} 个文件，无需重新下载。",reused=True),[]
+            return self.ready(row,f"已核对并复用本版 {n:,} 个文件，无需重新下载。",reused=True),[]
         if self.kind in PUBLIC and self.args.get("only_missing"):
             component="names" if self.kind=="names_online" else self.kind
             row=self.store.current(self.key,component)
             if row and row["receipt"].get("count",0)>=row["receipt"].get("required",0):
                 assets.recheck(self,component,row["revision"],row["receipt"],force=False)
-                return dict(message="检查时已找到并核验此来源，已复用现有版本。",reused=True),[]
+                return self.ready(row,"检查时已找到并核验此来源，已复用现有版本。",reused=True),[]
         if self.kind=="export_library":
             from exports_v2 import run
             return run(self)
@@ -375,7 +390,7 @@ class Context:
             change=sources.archive(self)
         else:
             raise Fault("unsupported")
-        return dict(message=change["receipt"]["label"]),[change]
+        return self.ready(change,change["receipt"]["label"]),[change]
 
 
 class LibraryService:

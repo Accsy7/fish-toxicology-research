@@ -18,7 +18,7 @@ async function main(){
       console.error("UI_EXCEPTION",errors.at(-1));
     }
   });
-  const failures=[];
+  const failures=[],metrics={scale:[]};
   page.on("response",async r=>{
     const endpoint=new URL(r.url()).pathname;
     if(r.status()>=400){
@@ -51,6 +51,7 @@ async function main(){
         await page.waitForFunction(({width,ratio})=>innerWidth===width&&devicePixelRatio===ratio,{width,ratio});
         await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done))));
         const layout=await check(width,height);
+        metrics.scale.push({section,width,height,ratio});
         console.log("SCALED_VIEW",JSON.stringify({section,width,height,ratio,layout}));
         // Playwright's normal screenshot may temporarily restore a cached
         // viewport. Capture on the same CDP session as the emulation instead.
@@ -322,9 +323,8 @@ async function main(){
     await page.fill("#location",fixed);
     await click("connect","import");
     assert.equal(fs.readFileSync(local,"utf8"),"invalid-archive");
-    await page.locator(".task").first().locator(".badge.green").waitFor();
-    await click("goto","library");
-    await click("look","names");
+    await page.locator(".task").first().getByText("已可查询",{exact:true}).waitFor();
+    await page.locator(".task").first().getByRole("button",{name:"打开查询"}).click();
     await page.fill("#term","ExampleName");
     await page.locator("#search-form button").click();
     await page.locator("td").filter({hasText:"682"}).first().waitFor();
@@ -881,8 +881,9 @@ async function main(){
     assert.equal(vector.count,figureData.drawnEdges);
     assert.deepEqual({...vector.data,created:figureData.created},figureData);
     assert(vector.description.includes("绘制")&&vector.legend.includes("物质与观测")&&vector.legend.includes("物种"));
-    console.log("FIGURE_PASS",JSON.stringify({png:[catalogPng.readUInt32BE(16),catalogPng.readUInt32BE(20)],
-      nodes:figureData.loadedObjects,loaded:figureData.loadedEdges,svgEdges:vector.count}));
+    metrics.figure={png:[catalogPng.readUInt32BE(16),catalogPng.readUInt32BE(20)],
+      nodes:figureData.loadedObjects,loaded:figureData.loadedEdges,svgEdges:vector.count,drawn:figureData.drawnEdges};
+    console.log("FIGURE_PASS",JSON.stringify(metrics.figure));
     await graphics.getByText("导出研究图件",{exact:true}).click();
     await tool("探索关系").click();
     await graphics.locator(".picker-toggle").click();
@@ -1589,6 +1590,9 @@ async function main(){
     assert.deepEqual(errors,[]);
     // Deliberate errors on attach, partial / all-failed estimates and a transient profile failure.
     assert.deepEqual(failures,[["/api/connect",409],...Array(3).fill(["/api/estimate",409]),["/api/profile",503]]);
+    metrics.atlas=stress;
+    metrics.chrome=browser.version();
+    fs.writeFileSync(path.join(folder,"ui.json"),JSON.stringify(metrics));
     console.log("PASS: installed Chrome UI on loopback, mobile and desktop layouts, query, exports, diagnostics");
   }catch(e){
     await screenshot("failure");

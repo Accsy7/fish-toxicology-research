@@ -310,6 +310,30 @@ def main():
     print("PASS: silent uninstall removed registered program and retained source bytes, state, custom files")
     verify_rollback(key)
     digest=hashof(SETUP)
+    metrics=json.loads((VENUE/"ui.json").read_bytes())
+    assert {(r["section"],r["ratio"]) for r in metrics["scale"]}=={
+        (section,ratio) for section in ("catalog","home") for ratio in (1.25,1.5,2)}
+    assert metrics["figure"]["loaded"]>=metrics["figure"]["drawn"]==metrics["figure"]["svgEdges"]>0
+    assert metrics["atlas"]["full"]["nodes"]==1058673 and metrics["atlas"]["full"]["lines"]==4356543
+    proofs=TEMP/"desktop-proof"
+    proofs.mkdir()
+    previews=TEMP/"desktop-preview"
+    previews.mkdir()
+    files={}
+    for name in ("start","catalog-search","catalog-comparison","catalog-comparison-source","network",
+                 "network-common","network-figure","network-source","estimate-partial","migration-preview","reception","catalog-mobile"):
+        image=VENUE/(name+".png")
+        data=image.read_bytes()
+        assert data.startswith(b"\x89PNG\r\n\x1a\n")
+        (previews/image.name).write_bytes(data)
+        files[image.name]=hashof(image)
+    record=dict(schema=1,commit=os.environ["GITHUB_SHA"],run=os.environ["GITHUB_RUN_ID"],
+                version=VERSION,synthetic=True,private_library_accepted=False,setup_sha256=digest,
+                prior_version=HISTORY,prior_setup=hashof(PRIOR_SETUP),published_prior=hashof(PRIOR_SETUP)==PRIOR_HASH,
+                prior_reopened=True,prior_query_preserved=True,in_place_reinstall=True,
+                cross_volume=True,management_recovery=True,uninstall_retained_data=True,
+                screenshots=files,metrics=metrics)
+    (proofs/"desktop.json").write_text(json.dumps(record,sort_keys=True)+"\n",encoding="utf-8")
     print("APPROVED_TESTED_BYTES",SETUP.name,digest)
     with open(os.environ["GITHUB_OUTPUT"],"a",encoding="ascii") as outputs:
         print("setup="+digest,file=outputs)
