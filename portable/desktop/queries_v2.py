@@ -66,13 +66,18 @@ def parse_args(args):
 
 class Pin:
     """Validate only files read by the requested partition, including cache hits."""
-    def __init__(self,service,key,component,expected):
+    def __init__(self,service,key,component,expected,*,active=None):
         self.service=service
         self.store=service.store
         self.key=key
         self.component=component
-        self.root=scoped(service,self.store.get("library",key))
-        self.g=self.store.current(key,component)
+        if active is None:
+            self.root=scoped(service,self.store.get("library",key))
+            self.g=self.store.current(key,component)
+        else:
+            self.root,self.g=active
+            if self.g["library"]!=key or self.g["component"]!=component:
+                raise Fault("version_conflict")
         if not self.g:
             raise Fault("missing","请先在「资料库」中接入对应组件。")
         if expected is not None and expected!=self.g["id"]:

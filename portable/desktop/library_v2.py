@@ -391,6 +391,8 @@ class LibraryService:
         self.stopping=threading.Event()
         self.wake=threading.Event()
         self.control=threading.RLock()
+        self.count_lock=threading.Lock()
+        self.page_counts={}
         self.probing=threading.Lock()
         self.active=None
         self.failure=None

@@ -532,7 +532,8 @@ async function main(){
     await verticalResults.evaluate(el=>{el.scrollTop=124});
     await page.waitForFunction(()=>document.querySelector(".research-host").shadowRoot?.querySelector(".live-table-scroll")?.scrollTop>=100||
       document.querySelector(".research-host .live-table-scroll")?.scrollTop>=100);
-    await click("goto","settings");await page.locator('#nav [data-id="queries"]').click();
+    await click("goto","library");await visible("查询示例");
+    await page.locator('#nav [data-id="queries"]').click();
     await catalogReady();
     assert((await verticalResults.evaluate(el=>el.scrollTop))>=100);
     await verticalResults.evaluate(el=>{el.scrollTop=0});

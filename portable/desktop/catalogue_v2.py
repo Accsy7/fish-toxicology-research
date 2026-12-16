@@ -106,12 +106,28 @@ def virtual_name(component,rel):
     return p.stem
 
 
-def stamp(service,key):
-    if not key or key!=service.store.selected():
-        raise Fault("version_conflict")
+def read_active(service,key,*,receipts=False):
+    """One read transaction for the selection, all versions and optional bindings."""
     with service.store.connection() as db:
+        db.execute("BEGIN")
+        library=db.execute("""SELECT l.* FROM library l JOIN settings s ON l.id=s.value
+                             WHERE s.key='selected' AND l.id=?""",(key,)).fetchone()
+        if not key or library is None:
+            raise Fault("version_conflict")
         ids=dict(db.execute("SELECT component,generation FROM current WHERE library=? ORDER BY component",(key,)))
-    return signature([key,ids]),ids
+        rows={}
+        if receipts:
+            rows={row["component"]:dict(row) for row in db.execute("""
+                SELECT g.* FROM current c JOIN generation g
+                  ON c.generation=g.id AND g.component=c.component AND g.library=c.library
+                WHERE c.library=?""",(key,))}
+            if rows.keys()!=ids.keys():
+                raise Fault("damaged_state","资料库版本登记不完整。")
+    return signature([key,ids]),ids,dict(library),rows
+
+
+def stamp(service,key):
+    return read_active(service,key)[:2]
 
 
 def request_int(value,low,high):
@@ -140,12 +156,16 @@ class Snapshot:
         self.service=service
         self.key=key
         self.cancel=cancel
-        self.token,self.ids=stamp(service,key)
+        self.token,self.ids,self.lib,rows=read_active(service,key,receipts=True)
         if expected is not None and self.token!=expected:
             raise Fault("version_conflict","资料库或版本已变化，请刷新后重选。")
-        self.lib=service.store.get("library",key)
         self.root=scoped(service,self.lib)
-        self.pins={k:Pin(service,key,k,v) for k,v in self.ids.items()}
+        self.pins={}
+        for component,expected_id in self.ids.items():
+            self.cancel()
+            row=rows[component]
+            row["receipt"]=json.loads(row["receipt"])
+            self.pins[component]=Pin(service,key,component,expected_id,active=(self.root,row))
         self.example=self.lib["mode"]=="example"
         self.tables={}
         self._catalogued=False
@@ -158,7 +178,7 @@ class Snapshot:
                 self.cancel()
                 if identity(path)!=expected:
                     raise Fault("source_changed",path.name)
-        if stamp(self.service,self.key)[0]!=self.token:
+        if stamp(self.service,self.key)[0]!=self.token or scoped(self.service,self.lib)!=self.root:
             raise Fault("version_conflict")
 
     def path(self,component,rel):

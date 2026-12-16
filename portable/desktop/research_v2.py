@@ -6,6 +6,7 @@ import json
 import sqlite3
 import time
 
+from assets_v2 import signature
 from catalogue_v2 import ident, request_text
 from diagnostics import Fault
 from profiles_v2 import related
@@ -162,9 +163,26 @@ def row_count(snap,t,params):
         return None
     links=Relations(snap,t)
     clause,values,_=snap.select(t,params,links=links)
+    # Only memoize completed counts, after re-pinning every referenced
+    # file. The key excludes pagination/sort and stores no plaintext terms.
+    service=snap.service
+    key=signature([snap.token,t["id"],clause,values,list(links.attached.items())])
+    for rel in [t["paths"][0],*links.attached]:
+        snap.path(t["component"],rel)
+    with service.count_lock:
+        if key in service.page_counts:
+            return service.page_counts[key]
     with links.open() as db:
         result=bounded(snap,db,"SELECT count(*) FROM "+snap.source(t)+clause,values)
-        return result[0][0] if result else None
+    if not result:
+        return None
+    total=result[0][0]
+    snap.ensure()
+    with service.count_lock:
+        if len(service.page_counts)>=64 and key not in service.page_counts:
+            service.page_counts.pop(next(iter(service.page_counts)))
+        service.page_counts[key]=total
+    return total
 
 def menus(snap,args):
     """Choose measured values from registered columns, retaining exact ID/label pairs."""
