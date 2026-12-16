@@ -50,6 +50,73 @@ class DurableState(unittest.TestCase):
         self.assertEqual(db.stat().st_size,0)
         self.assertGreater(elsewhere.stat().st_size,0)
 
+    def test_lost_restore_selector_never_falls_back_to_the_old_database(self):
+        from recovery_v2 import restore
+        manager=self.top/"manager"
+        pointer=manager/"active-store.json"
+        marker=manager/"initialized.json"
+        original=Store(manager)
+        key=original.connect(self.root,"attached")
+        backup=original.backup()
+        with original.connection(write=True) as db:
+            db.execute("INSERT INTO settings VALUES('connections','3')")
+        old=original.db.read_bytes()
+        recovered=restore(self.top,backup.name)
+        # Legacy recovery copies also prevent a fallback before the first
+        # successful rc.8 startup, when no restored marker exists yet.
+        selection=pointer.read_bytes()
+        pointer.unlink()
+        with self.assertRaises(Fault) as lost:
+            Store(manager)
+        self.assertEqual(lost.exception.code,"damaged_state")
+        atomic(pointer,selection)
+        active=Store(manager)
+        self.assertEqual(active.db,recovered)
+        with self.assertRaises(Fault) as changed:
+            with active.connection(write=True) as db:
+                db.execute("INSERT INTO settings VALUES('connections','4')")
+                pointer.unlink()
+        self.assertEqual(changed.exception.code,"damaged_state")
+        with self.assertRaises(Fault):
+            active.selected()
+        atomic(pointer,selection)
+        with Store(manager).connection() as db:
+            self.assertIsNone(db.execute("SELECT 1 FROM settings WHERE key='connections'").fetchone())
+        self.assertTrue(json.loads(marker.read_bytes())["restored"])
+        pointer.unlink()
+        recovered.rename(recovered.with_suffix(".offline"))
+        with self.assertRaises(Fault):
+            Store(manager)
+        self.assertEqual(original.db.read_bytes(),old)
+        next_copy=restore(self.top,backup.name)
+        self.assertEqual(Store(manager).db,next_copy)
+        self.assertEqual(Store(manager).selected(),key)
+        self.assertEqual(original.db.read_bytes(),old)
+
+    def test_failed_selector_publication_preserves_original_and_allows_retry(self):
+        from recovery_v2 import restore
+        from unittest.mock import patch
+        manager=self.top/"manager"
+        pointer=manager/"active-store.json"
+        current=Store(manager)
+        key=current.connect(self.root,"attached")
+        backup=current.backup()
+        previous=current.db.read_bytes()
+        replace=os.replace
+        def publish(src,dest):
+            if Path(dest)==pointer:
+                raise PermissionError("destination locked")
+            return replace(src,dest)
+        with patch.object(os,"replace",publish),self.assertRaises(PermissionError):
+            restore(self.top,backup.name)
+        self.assertFalse(pointer.exists())
+        self.assertFalse(list(manager.glob("tasks-*.sqlite")))
+        self.assertEqual(current.db.read_bytes(),previous)
+        self.assertEqual(Store(manager).selected(),key)
+        recovered=restore(self.top,backup.name)
+        self.assertEqual(Store(manager).db,recovered)
+        self.assertEqual(Store(manager).selected(),key)
+
     def test_refuse_incomplete_schema_without_rebuilding_tables(self):
         from recovery_v2 import validate
         with self.store.connection(write=True) as db:

@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sqlite3
 import sys
+import tempfile
 
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from diagnostics import Fault, classify
@@ -39,11 +40,14 @@ def restore(home,name):
     with lease(home/".service.lock"):
         db,meta=manifest(manager,name)
         folder=safe(manager/("tasks-"+uid()+".sqlite"))
+        pointer=safe(manager/"active-store.json")
         digest=hashlib.sha256()
-        created=False
-        try:
-            with db.open("rb") as src,folder.open("xb") as dest:
-                created=True
+        # A partial copy is never mistaken for a previously restored database.
+        # Prepare both files before changing anything in the active profile.
+        with tempfile.TemporaryDirectory(prefix="preparing-restore-",dir=manager) as scratch:
+            pending=safe(Path(scratch)/folder.name)
+            selection=safe(Path(scratch)/pointer.name)
+            with db.open("rb") as src,pending.open("xb") as dest:
                 while block:=src.read(4*1024**2):
                     dest.write(block)
                     digest.update(block)
@@ -51,18 +55,18 @@ def restore(home,name):
                 os.fsync(dest.fileno())
             if digest.hexdigest()!=meta["sha256"]:
                 raise Fault("hash_mismatch","管理备份的 SHA-256 不一致。")
-            validate(folder)
-        except BaseException:
-            # Keep the current database, WAL and all backups intact.
-            if created and folder.is_file():
-                safe(folder).unlink()
-            raise
-        # Publication requires only a single rename. A crash beforehand leaves
-        # the original database (including its -wal) selected and untouched.
-        pointer=safe(manager/"active-store.json")
-        if pointer.exists():
-            atomic(manager/("prior-"+uid()+".json"),pointer.read_bytes())
-        atomic(pointer,pack(dict(database=folder.name,source=name,restored=tick())).encode())
+            validate(pending)
+            atomic(selection,pack(dict(database=folder.name,source=name,restored=tick())).encode())
+            if pointer.exists():
+                atomic(manager/("prior-"+uid()+".json"),pointer.read_bytes())
+            os.rename(pending,folder)
+            try:
+                os.replace(selection,pointer)
+            except OSError:
+                # The selector was not published. Return only our new copy to
+                # the staging area and leave the old database and WAL intact.
+                os.rename(folder,pending)
+                raise
         return folder
 
 

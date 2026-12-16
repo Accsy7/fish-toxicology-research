@@ -216,13 +216,32 @@ def validate_state(con,*,full=False):
             raise Fault("damaged_state","接续任务引用了自身。")
 
 
+def selector_stamp(path):
+    try:
+        st=path.lstat()
+    except FileNotFoundError:
+        return None
+    return st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns
+
+
 class Store:
     def __init__(self,home):
         self.home=safe(home)
         self.home.mkdir(parents=True,exist_ok=True)
-        pointer=safe(self.home/"active-store.json")
-        if pointer.exists():
-            config=read_object(pointer,4096)
+        self._selector=safe(self.home/"active-store.json")
+        self._selection=selector_stamp(self._selector)
+        witness=safe(self.home/"initialized.json")
+        try:
+            history=read_object(witness,4096) if witness.exists() else {}
+        except (ValueError,Fault) as exc:
+            if self._selection is None:
+                raise Fault("damaged_state","管理记录的初始化标记损坏。请恢复管理记录。") from exc
+            history={}  # A verified offline restore can repair a damaged marker.
+        if self._selection is not None:
+            try:
+                config=read_object(self._selector,4096)
+            except (ValueError,Fault) as exc:
+                raise Fault("damaged_state","管理记录指针损坏。请恢复管理记录。") from exc
             name=config.get("database","")
             if not isinstance(name,str) or not re.fullmatch(r"tasks-[a-f0-9]{32}\.sqlite",name):
                 raise Fault("damaged_state","管理记录指针无效。")
@@ -230,6 +249,12 @@ class Store:
             if not self.db.is_file():
                 raise Fault("damaged_state","已恢复的管理记录不在原位置。")
         else:
+            # A restored profile keeps its old tasks.sqlite. If cleanup removed
+            # the selector, opening that file would silently undo the recovery.
+            # Older versions did not leave a marker, so check their copies too.
+            if (history.get("restored") or any(self.home.glob("tasks-*.sqlite"))
+                    or any(self.home.glob("prior-*.json"))):
+                raise Fault("damaged_state","找不到恢复后的管理记录指针。已保留原文件，请恢复管理记录。")
             self.db=safe(self.home/"tasks.sqlite")
         for suffix in ("-wal","-shm","-journal"):
             safe(str(self.db)+suffix)
@@ -237,10 +262,9 @@ class Store:
         self._latest={}
         self._digests=threading.local()
         self._cache_epoch=0
-        witness=safe(self.home/"initialized.json")
         new=not self.db.exists()
         if new and (witness.exists() or any(Path(str(self.db)+s).exists() for s in ("-wal","-journal","-shm"))
-                    or any(self.home.glob("tasks-*.sqlite")) or any(safe(self.home/"backups").glob("management-*.json"))):
+                    or any(safe(self.home/"backups").glob("management-*.*"))):
             raise Fault("damaged_state","检测到旧管理记录，但当前文件缺失。请核对管理目录或恢复备份。")
         if new:
             # A power loss or a full disk on first launch must not leave an
@@ -262,7 +286,9 @@ class Store:
             if con.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower()!="wal":
                 raise Fault("damaged_state","需要支持本机数据库事务的磁盘。")
             con.executescript(DDL)
-        if not witness.exists():
+        if self._selection is not None and history.get("restored") is not True:
+            atomic(witness,pack(dict(schema=SCHEMA,restored=True)).encode())
+        elif not witness.exists():
             atomic(witness,pack(dict(schema=SCHEMA)).encode())
         with self.connection(write=True) as con:
             for row in con.execute("SELECT id,stage FROM job WHERE status IN ('running','cancelling','queued')").fetchall():
@@ -271,8 +297,13 @@ class Store:
                             (pack(error),tick(),row["id"]))
                 self._event(con,row["id"],"interrupted",{})
 
+    def _check_selection(self):
+        if selector_stamp(self._selector)!=self._selection:
+            raise Fault("damaged_state","管理记录指针已变化，已停止写入。请关闭程序并核对管理记录。")
+
     @contextmanager
     def connection(self,write=False,*,timeout=10):
+        self._check_selection()
         db=safe(self.db)
         try:
             st=db.stat()
@@ -291,6 +322,7 @@ class Store:
                 con.execute("BEGIN IMMEDIATE")
             yield con
             if write:
+                self._check_selection()
                 con.execute("COMMIT")
         except BaseException:
             if con.in_transaction:

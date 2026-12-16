@@ -790,7 +790,7 @@ jobs:
               require(sample['samples']>=25 and 0<sample['p50_ms']<=sample['p95_ms']<limit)
           suite = data['regression']
           require(suite['commit']==env['GITHUB_SHA'] and suite['run']==env['GITHUB_RUN_ID'] and suite['version']==version)
-          require(suite['passed'] and suite['tests']>=len(suite['required'])>=8 and suite['synthetic'] and not suite['private_library_accepted'])
+          require(suite['passed'] and suite['tests']>=len(suite['required'])>=10 and suite['synthetic'] and not suite['private_library_accepted'])
           block = suite['transfer']
           require(block['block']==4194304 and block['bytes']==50331652 and [r['limit'] for r in block['runs']]==[1,4])
           require(all(r['repeat_requests']==0 and r['requests']==13 and len(r['sample_seconds'])==3 for r in block['runs']))
@@ -813,7 +813,7 @@ jobs:
           require(desktop['published_prior'] and desktop['prior_version']=='2.0.0-rc.7')
           require(desktop['prior_setup']=='c4ef14cc9a92ad7636cda342937ba342b3dc8a32c61a85785cbb4e9598c0ba1d')
           require(all(desktop[k] is True for k in ('prior_reopened','prior_query_preserved','in_place_reinstall',
-                  'cross_volume','management_recovery','uninstall_retained_data')))
+                  'cross_volume','management_recovery','selector_loss_blocked','uninstall_retained_data')))
           require(len(desktop['screenshots'])==13 and all(re.fullmatch('[a-f0-9]{64}',s) for s in desktop['screenshots'].values()))
           require(re.fullmatch('[a-f0-9]{64}',desktop['gallery_sha256']))
           figure = desktop['metrics']['figure']

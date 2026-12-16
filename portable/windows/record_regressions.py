@@ -20,6 +20,8 @@ checks=sorted(re.findall(r"^(test_[a-z0-9_]+) \(test_[\w.]+\)",log,re.M))
 required={
     "test_tied_sort_order_and_native_paging_match_streamed_export",
     "test_refuse_cross_library_binding_even_when_all_foreign_keys_exist",
+    "test_lost_restore_selector_never_falls_back_to_the_old_database",
+    "test_failed_selector_publication_preserves_original_and_allows_retry",
     "test_transient_management_locks_do_not_repeat_worker_effects",
     "test_validator_only_first_download_rejects_a_changed_block_before_pinning",
     "test_restoration_rechecks_early_members_after_last_binding",

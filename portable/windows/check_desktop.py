@@ -304,6 +304,25 @@ def main():
     assert hashof(data)==original
     files.extend((STATE/"manager").glob("tasks-*.sqlite"))
     print("PASS: restored the verified online backup offline and retained the prior management database")
+    # Simulate a cleanup tool removing the selector on this disposable profile.
+    # The previous, healthy tasks.sqlite must never silently take its place.
+    selector=data.parent/"active-store.json"
+    selected=data.parent/json.loads(selector.read_bytes())["database"]
+    selected_sha=hashof(selected)
+    offline=selector.with_suffix(".offline")
+    selector.rename(offline)
+    try:
+        failed=subprocess.run([APP,"--headless"],timeout=20)
+        assert failed.returncode==2
+        report=json.loads(SESSION.read_text("utf-8-sig"))
+        assert "恢复管理记录" in report["reason"],report.get("reason")
+        assert not selector.exists() and hashof(data)==original and hashof(selected)==selected_sha
+    finally:
+        offline.rename(selector)
+    with launch() as (_,api):
+        assert api("state")["library"]==key
+        assert api("acceptance",library=key)["passed"]
+    print("PASS: missing recovery selector blocks stale fallback; both copies retained and reopened")
     after={p:hashof(p) for p in files}
     uninstall()
     assert all(hashof(p)==sha for p,sha in after.items())
@@ -340,7 +359,7 @@ def main():
                 version=VERSION,synthetic=True,private_library_accepted=False,setup_sha256=digest,
                 prior_version=HISTORY,prior_setup=hashof(PRIOR_SETUP),published_prior=hashof(PRIOR_SETUP)==PRIOR_HASH,
                 prior_reopened=True,prior_query_preserved=True,in_place_reinstall=True,
-                cross_volume=True,management_recovery=True,uninstall_retained_data=True,
+                cross_volume=True,management_recovery=True,selector_loss_blocked=True,uninstall_retained_data=True,
                 screenshots=files,metrics=metrics,gallery_sha256=hashof(gallery))
     (proofs/"desktop.json").write_text(json.dumps(record,sort_keys=True)+"\n",encoding="utf-8")
     print("APPROVED_TESTED_BYTES",SETUP.name,digest)

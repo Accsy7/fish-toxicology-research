@@ -83,6 +83,7 @@ FishToxicology 2.0.0-rc.8　Windows x64 候选版
   在「本地维护」备份管理记录。若提示损坏，请保留管理目录，完全退出后用开始菜单「恢复管理记录」
   或 Restore.exe。此备份只恢复登记、任务和设置。另行保管资料库与整库 ZIP。
   保留 manager\backups 中同名的 management-*.sqlite 和 .json。恢复会保留原管理数据库。
+  若清理文件后无法识别恢复的副本，程序会停止写入。请保留整个管理目录，按上面的方法恢复。
 
 路径和卸载
   程序　　　　%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.8
