@@ -535,6 +535,42 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  endurance:
+    name: Exercise the installed reader under continuous use
+    needs: [desktop, signing-inputs]
+    if: >-
+      !cancelled() && needs.desktop.result == 'success' && needs.signing-inputs.result == 'success' &&
+      github.repository == 'Accsy7/fish-toxicology-research' &&
+      (github.ref == 'refs/heads/fix/portable-v2' || github.ref == 'refs/heads/main') &&
+      ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[desktop-pilot]') ||
+      contains(github.event.head_commit.message, '[desktop-scale]'))) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.qualification == 'pilot' || inputs.qualification == 'full')))
+    runs-on: windows-2025
+    timeout-minutes: 75
+    env:
+      PYTHONUTF8: '1'
+      FISH_ISOLATED_LIBRARY_QA: '1'
+      FISH_SCALE: ${{ (inputs.qualification == 'full' || contains(github.event.head_commit.message, '[desktop-scale]')) && 'full' || 'pilot' }}
+      VERIFIED_EXE: ${{ needs.desktop.outputs.setup }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: desktop-installer
+          path: ${{ runner.temp }}/candidate
+      - name: Require the tested installer
+        run: ./portable/windows/isolated_install.ps1
+      - name: Read, switch libraries, cancel, retry, export, verify and reopen
+        run: '& $env:READER -I -B -X utf8 portable/windows/qualify_endurance.py'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qualification-endurance
+          path: ${{ runner.temp }}/qualification/endurance.json
+          if-no-files-found: error
+          retention-days: 30
+
   sender:
     name: Generate and read back the full synthetic transfer
     needs: [desktop, signing-inputs]
@@ -643,11 +679,12 @@ jobs:
 
   provenance:
     name: Attest and verify the exact Windows candidate
-    needs: [windows, toolkit, browser, desktop, sender, receiver, publishers, guide]
+    needs: [windows, toolkit, browser, desktop, sender, receiver, publishers, guide, endurance]
     if: >-
       !cancelled() && needs.desktop.result == 'success' && needs.windows.result == 'success' &&
       needs.toolkit.result == 'success' && needs.browser.result == 'success' &&
       needs.sender.result == 'success' && needs.receiver.result == 'success' && needs.guide.result == 'success' &&
+      needs.endurance.result == 'success' &&
       (needs.publishers.result == 'skipped' || needs.publishers.result == 'success') &&
       needs.sender.outputs.tier == 'full' &&
       github.repository == 'Accsy7/fish-toxicology-research' &&
@@ -703,7 +740,7 @@ jobs:
               require(path.is_file() and not path.is_symlink())
               with path.open('rb') as src:
                   return hashlib.file_digest(src, 'sha256').hexdigest()
-          names = {'sender','interruption','transfer','restored','restart','verification','performance'}
+          names = {'sender','interruption','transfer','restored','restart','verification','performance','endurance'}
           require(all(p.is_file() and p.suffix == '.json' and p.stat().st_size < 65536 for p in records.iterdir()))
           data = {p.stem:json.loads(p.read_bytes()) for p in records.iterdir()}
           required = names | {'signing','desktop','guide'}
@@ -743,6 +780,18 @@ jobs:
           for key, limit in [('indexed',5000),('deep_page',8000),('warm',2000)]:
               sample = bench[key]
               require(sample['samples']>=25 and 0<sample['p50_ms']<=sample['p95_ms']<limit)
+          sustained = data['endurance']
+          require(sustained['passed'] and sustained['reopened'] and sustained['seconds']>=3600)
+          require(sustained['setup_sha256']==env['SETUP'] and sustained['formats']==['csv','sql','xlsx','zip'])
+          activity = sustained['activity']
+          require(activity['rounds']>=1800 and activity['queries']==activity['rounds']*2)
+          require(activity['cached']>activity['rounds']*0.9 and activity['polls']==activity['rounds'])
+          require(activity['cancel_retry']==activity['archives']==activity['management_backups']>=55)
+          require(activity['library_switches']==activity['rejected_stale_reads']*2>=110 and activity['exports']>=200)
+          require(sustained['query']['p95_ms']<1500 and sustained['status']['p95_ms']<2000)
+          memory = sustained['process']
+          require(memory['samples']>=100 and memory['high']['peak']<1024**3 and memory['high']['private']<1024**3)
+          require(memory['growth']['handles']<64 and memory['growth']['private']<128*1024**2)
           desktop = data['desktop']
           require(desktop['run']==env['GITHUB_RUN_ID'] and desktop['commit']==env['GITHUB_SHA'])
           require(desktop['version']==version and desktop['setup_sha256']==env['SETUP'])
