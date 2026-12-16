@@ -111,9 +111,16 @@ export class CatalogRenderer{
    for(let s=this.incidentStart[i];s<this.incidentStart[i+1];s++){const k=this.incidentEdges[s];if(seen[k]||this.scope&&!this.scope.edges.has(k))continue;seen[k]=1;focus.push(k);
     for(const j of [this.edgeEnds[2*k],this.edgeEnds[2*k+1]]){this.near.add(this.nodes[j].id);if(!state[j])state[j]=1;}}
   }
-  if(this.scope){
-   for(const id of this.scope.shared){
+  this.jointLabels=null;
+  if(this.scope?.joined){
+   // Label the chosen substances before their shared objects. A row's short
+   // endpoint name is often repeated on many observations in a cluster.
+   const priority=new Set([...this.scope.chemicals,...this.selected,...this.scope.shared]);
+   this.jointLabels=[];
+   for(const id of priority){
+    if(!this.scope.nodes.has(id))continue;
     const i=this.index.get(id);if(i===undefined)continue;
+    this.jointLabels.push(i);
     this.near.add(id);if(!state[i])state[i]=1;
    }
   }
@@ -136,7 +143,10 @@ export class CatalogRenderer{
    if(this.scope){
     const id=this.nodes[i].id;
     if(!this.scope.nodes.has(id))points[o+8]=.05;
-    if(this.scope.shared.has(id)){points[o+5]=Math.max(9,points[o+5]);points[o+8]=1;}
+    else if(this.scope.joined){
+     const size=this.scope.chemicals.has(id)?15:this.scope.shared.has(id)?11:5;
+     points[o+5]=Math.max(size,points[o+5]);points[o+8]=1;
+    }
    }
   }
   // The Worker keeps rare bridges and short actual neighborhoods and limits hub
@@ -153,7 +163,7 @@ export class CatalogRenderer{
   const lines=new Float32Array(list.length*13),start=new Int32Array(n+1);
   for(let line=0;line<list.length;line++){
    const k=list[line],a=ends[2*k],b=ends[2*k+1],ca=this.colors[this.nodes[a].kind],cb=this.colors[this.nodes[b].kind],cross=this.groups[a]!==this.groups[b],o=line*13;
-   const repeats=Math.max(this.degree[a],this.degree[b]),weight=this.scope?3.4:this.edgeStyle[2*k+1]*(cross?clamp(6/Math.sqrt(Math.max(1,repeats)),.18,.55):1);
+   const repeats=Math.max(this.degree[a],this.degree[b]),weight=this.scope?(this.scope.joined&&this.scope.edges.size<350?5:3.4):this.edgeStyle[2*k+1]*(cross?clamp(6/Math.sqrt(Math.max(1,repeats)),.18,.55):1);
    lines[o]=pos[2*a];lines[o+1]=pos[2*a+1];lines[o+2]=pos[2*b];lines[o+3]=pos[2*b+1];lines[o+4]=ca[0];lines[o+5]=ca[1];lines[o+6]=ca[2];lines[o+7]=cb[0];lines[o+8]=cb[1];lines[o+9]=cb[2];
    lines[o+10]=(line>=contextCount?1:0)+(this.nodes[a].pinned?2:0)+(this.nodes[b].pinned?4:0);lines[o+11]=this.edgeStyle[2*k];lines[o+12]=weight;
    start[a+1]++;start[b+1]++;
@@ -218,6 +228,24 @@ export class CatalogRenderer{
   }:{left:28,right:this.paddingRight,top:140,bottom:105});
  }
  fit(animate=true){if(!this.positions?.length)return;this.manualCamera=false;let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;for(let i=0;i<this.positions.length;i+=2){minX=Math.min(minX,this.positions[i]);maxX=Math.max(maxX,this.positions[i]);minY=Math.min(minY,this.positions[i+1]);maxY=Math.max(maxY,this.positions[i+1]);}const v=this.viewport();const z=Math.min(v.width/(maxX-minX+50),v.height/(maxY-minY+50));this.baseZoom=z;const target=centeredCamera({x:(minX+maxX)/2,y:(minY+maxY)/2},z,v,this.width,this.height);if(this.selected.size)this.focusReturnView={...target};this.to(target,animate);}
+ fitScope(animate=true){
+  const scope=this.scope;
+  if(!scope?.joined||!scope.nodes.size||!this.positions)return false;
+  let left=Infinity,top=Infinity,right=-Infinity,bottom=-Infinity;
+  for(const id of scope.nodes){
+   const i=this.index.get(id);if(i===undefined)continue;
+   const x=this.positions[i*2],y=this.positions[i*2+1];
+   left=Math.min(x,left);right=Math.max(x,right);top=Math.min(y,top);bottom=Math.max(y,bottom);
+  }
+  if(!Number.isFinite(left))return false;
+  // Reserve screen space for the labels, separate from the panel and toolbar.
+  // This moves the camera only. Dragged positions and pins remain untouched.
+  const v=this.viewport(),w=v.width-Math.min(185,v.width*.28),h=v.height-Math.min(98,v.height*.24);
+  const z=Math.min(12,w/Math.max(1,right-left),h/Math.max(1,bottom-top));
+  this.manualCamera=true;
+  this.to(centeredCamera({x:(left+right)/2,y:(top+bottom)/2},z,v,this.width,this.height),animate,{duration:360,pullback:false});
+  return true;
+ }
  to(target,animate=true,extra={}){this.restoreTarget=null;this.transition=cameraTransition(this.camera,target,{width:this.width,height:this.height,animate:animate&&this.animateCamera,...extra});this.transitionStart=performance.now();this.cameraMs=this.transition.duration;if(!this.transition.duration){this.camera={...target};this.transition=null;}this.request();}
  focus(id,animate=true){const i=this.index?.get(id);if(i===undefined)return;const target=centeredCamera({x:this.positions[2*i],y:this.positions[2*i+1]},Math.max(this.baseZoom*2.4,this.camera.z),this.viewport(),this.width,this.height);this.to(target,animate);}
  focusKind(kind){const c=this.anchors?.[kind];if(c)this.to(centeredCamera({x:c[0],y:c[1]},this.baseZoom*1.8,this.viewport(),this.width,this.height));}
@@ -238,7 +266,7 @@ export class CatalogRenderer{
   this.request();
  }
  screen(i){let x=this.positions[2*i],y=this.positions[2*i+1];if(this.motionLevel&&!this.nodes[i].pinned){const [dx,dy]=drift(x,y,this.frameTime/1000,this.motionLevel);x+=dx;y+=dy;}return{x:(x-this.camera.x)*this.camera.z+this.width/2,y:(y-this.camera.y)*this.camera.z+this.height/2};}
- pick(x,y){let best=-1,dist=100;for(let i=0;i<this.nodes.length;i++){const p=this.screen(i),d=(p.x-x)**2+(p.y-y)**2;if(d<dist){dist=d;best=i;}}return best;}
+ pick(x,y){let best=-1,dist=100;for(let i=0;i<this.nodes.length;i++){if(this.scope&&!this.scope.nodes.has(this.nodes[i].id))continue;const p=this.screen(i),d=(p.x-x)**2+(p.y-y)**2;if(d<dist){dist=d;best=i;}}return best;}
  request(){if(!this.frame)this.frame=requestAnimationFrame(t=>this.draw(t));}
  emitStats(force=false){
   // React only needs readable numbers; at most four updates per second plus a final one.
@@ -256,7 +284,9 @@ export class CatalogRenderer{
   const u=(p,name)=>this.uniform(p,name);
   const common=p=>{gl.useProgram(p);gl.uniform2f(u(p,'uViewport'),this.width,this.height);gl.uniform3f(u(p,'uCamera'),this.camera.x,this.camera.y,this.camera.z);gl.uniform1f(u(p,'uTime'),time/1000);gl.uniform1f(u(p,'uMotion'),this.motionLevel);gl.uniform1f(u(p,'uFocus'),this.focusLevel);};
   if(this.nodes.length&&this.lineData){
-   const lines=(vao,width)=>{common(this.lineProgram);gl.uniform1f(u(this.lineProgram,'uOpacity'),this.edgeOpacity);gl.uniform1f(u(this.lineProgram,'uSegments'),this.curveSegments);gl.uniform1f(u(this.lineProgram,'uStrokeWidth'),width);gl.bindVertexArray(vao);};
+   const lines=(vao,width)=>{common(this.lineProgram);
+    if(!width&&this.scope?.joined)gl.uniform1f(u(this.lineProgram,'uFocus'),0);
+    gl.uniform1f(u(this.lineProgram,'uOpacity'),this.edgeOpacity);gl.uniform1f(u(this.lineProgram,'uSegments'),this.curveSegments);gl.uniform1f(u(this.lineProgram,'uStrokeWidth'),width);gl.bindVertexArray(vao);};
    const points=()=>{common(this.pointProgram);gl.uniform1f(u(this.pointProgram,'uDpr'),this.dpr);gl.uniform1f(u(this.pointProgram,'uScale'),this.nodeScale*(this.width<700?.7:1));gl.bindVertexArray(this.points.vao);};
    lines(this.lines.vao,0);gl.drawArraysInstanced(gl.LINE_STRIP,0,this.curveSegments+1,this.contextEdgeCount);
    points();gl.drawArrays(gl.POINTS,0,this.contextPointCount);
@@ -274,7 +304,7 @@ export class CatalogRenderer{
  drawLabels(){const ctx=this.ctx;ctx.clearRect(0,0,this.width,this.height);if(!this.gl)draw2d(this,ctx);this.regionLabels=[];this.labelsList=[];if(!this.labels&&!this.box)return;
   // A cleared focus keeps its own labels while its relations fade out, and they fade with them.
   const selected=this.pendingClear?this.fadingSelected:this.selected,fading=this.pendingClear&&selected.size>0;
-  const regionBoxes=[];ctx.font='600 12px Arial, Microsoft YaHei, sans-serif';ctx.globalAlpha=1-this.focusLevel*.22;for(const region of this.regions||[]){
+  const regionBoxes=[];ctx.font='600 12px Arial, Microsoft YaHei, sans-serif';ctx.globalAlpha=1-this.focusLevel*.22;for(const region of this.scope?.joined?[]:this.regions||[]){
   if(this.width<700&&!['records','molecules','organisms','assays'].includes(region.id))continue;
   const x=(region.x-this.camera.x)*this.camera.z+this.width/2,y=(region.y-this.camera.y)*this.camera.z+this.height/2;
   const text=this.width<700?({records:'物质与观测',molecules:'分子资料',organisms:'物种',assays:'BioAssay'}[region.id]||region.label):region.label,w=ctx.measureText(text).width+16;
@@ -286,22 +316,31 @@ export class CatalogRenderer{
   regionBoxes.push({x:x-7,y:y-13,w:w+2,h:22});
  }ctx.globalAlpha=1;
  // Ordered selected -> neighbors -> by degree, so the walk can stop at the first ineligible label.
- const focused=selected.size>0||!!this.scope?.shared.size,detailed=this.camera.z/this.baseZoom>1.7,limit=detailed?18:8,boxes=[...regionBoxes];let shown=0;
+ const focused=selected.size>0||!!this.scope?.shared.size,detailed=this.camera.z/this.baseZoom>1.7,limit=detailed||this.jointLabels?18:8,boxes=[...regionBoxes];let shown=0;
  if(focused||detailed){
   ctx.font='12px Arial, Microsoft YaHei, sans-serif';
   if(fading)ctx.globalAlpha=this.focusLevel;
   const right=this.width-this.paddingRight-8;
-  for(const i of (focused?this.labelOrder:this.degreeOrder)||[]){
+  const priority=this.jointLabels;
+  if(priority){
+   for(const i of priority.slice(0,limit)){
+    const p=this.screen(i);boxes.push({x:p.x-6,y:p.y-6,w:12,h:12});
+   }
+  }
+  for(const i of priority||(focused?this.labelOrder:this.degreeOrder)||[]){
    const n=this.nodes[i],isSelected=selected.has(n.id);
    if(shown>=limit||(!isSelected&&focused&&!this.near.has(n.id)))break;
    if(this.scope&&!isSelected&&!this.scope.nodes.has(n.id))continue;
    const p=this.screen(i);
    if(p.x<0||p.y<130||p.x>right+8||p.y>this.height-60)continue;
-   const chars=Array.from(n.label),max=Math.max(64,Math.min(right-20,isSelected?245:175));
+   const caption=priority&&n.kind==="observation"?String(n.key||n.id):n.label;
+   const chars=Array.from(caption),max=Math.max(64,Math.min(right-20,isSelected?245:175));
    let length=Math.min(chars.length,45),text;
    do{text=chars.slice(0,length).join("")+(length<chars.length?"…":"");length--}while(length>0&&ctx.measureText(text).width>max);
    const w=ctx.measureText(text).width+12,h=19;
-   const positions=[[p.x+9,p.y-9],[p.x-w-9,p.y-9],[p.x-w/2,p.y-29],[p.x-w/2,p.y+10]];
+   const offset=priority?13:9;
+   const positions=[[p.x+offset,p.y-9],[p.x-w-offset,p.y-9],[p.x-w/2,p.y-20-offset],[p.x-w/2,p.y+offset]];
+   if(priority)positions.push([p.x+offset,p.y-27],[p.x-w-offset,p.y-27],[p.x+offset,p.y+8],[p.x-w-offset,p.y+8]);
    const slot=positions.find(([x,y])=>x>=8&&x+w<=right&&y>=113&&y+h<=this.height-43&&
      !boxes.some(b=>b.x<x+w+3&&b.x+b.w+3>x&&b.y<y+h+2&&b.y+b.h+2>y));
    if(!slot)continue;
@@ -316,8 +355,8 @@ export class CatalogRenderer{
  }
  bind(){const c=this.canvas;this.handlers={};const bind=(type,f)=>{this.handlers[type]=f;c.addEventListener(type,f,{passive:false});};bind('webglcontextlost',e=>{e.preventDefault();this.lostGL=this.gl;this.gl=null;c.dataset.engine="canvas2d";this.request()});
   bind('webglcontextrestored',()=>{try{this.gl=this.lostGL;this.initGL();this.upload();c.dataset.engine="webgl2"}catch{this.gl=null}this.request()});
-  bind('wheel',e=>{e.preventDefault();this.transition=null;this.manualCamera=true;this.userCameraVersion++;const r=c.getBoundingClientRect(),offset={x:e.clientX-r.left-this.width/2,y:e.clientY-r.top-this.height/2},world={x:this.camera.x+offset.x/this.camera.z,y:this.camera.y+offset.y/this.camera.z},z=clamp(this.camera.z*Math.exp(-e.deltaY*.0012),this.baseZoom*.35,12);this.to({x:world.x-offset.x/z,y:world.y-offset.y/z,z},true,{anchor:{world,offset},duration:180,responsive:true,pullback:false});});bind('pointerdown',e=>{const r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;c.setPointerCapture(e.pointerId);this.transition=null;const i=this.pick(x,y);this.pointer={x,y,lastX:x,lastY:y,kind:e.shiftKey?'box':i>=0?'node':'pan',i,id:this.nodes[i]?.id,moved:false};if(i>=0&&!e.shiftKey){this.select([this.nodes[i].id]);this.onSelect(this.nodes[i]);}});bind('pointermove',e=>{const r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,p=this.pointer;if(!p){c.style.cursor=this.pick(x,y)>=0?'pointer':'grab';return;}const dx=x-p.lastX,dy=y-p.lastY;p.moved ||=Math.hypot(x-p.x,y-p.y)>3;if(p.kind==='node'&&p.moved){const node=this.nodes[p.i];if(!node.pinned)this.setPinned(p.i,true);this.positions[2*p.i]+=dx/this.camera.z;this.positions[2*p.i+1]+=dy/this.camera.z;this.userCameraVersion++;this.onMove?.(node,this.positions[2*p.i],this.positions[2*p.i+1]);this.updateNode(p.i);}else if(p.kind==='pan'){if(p.moved){this.restoreTarget=null;this.manualCamera=true;this.userCameraVersion++;}this.camera.x-=dx/this.camera.z;this.camera.y-=dy/this.camera.z;}else if(p.kind==='box'){this.box={x:Math.min(x,p.x),y:Math.min(y,p.y),w:Math.abs(x-p.x),h:Math.abs(y-p.y)};}p.lastX=x;p.lastY=y;this.request();});bind('pointerup',()=>{const p=this.pointer;if(!p)return;if(p.kind==='box'&&this.box){const b=this.box,ids=[];this.nodes.forEach((n,i)=>{const s=this.screen(i);if(s.x>=b.x&&s.x<=b.x+b.w&&s.y>=b.y&&s.y<=b.y+b.h)ids.push(n.id);});this.select(ids);this.onSelect(ids.length===1?this.nodes[this.index.get(ids[0])]:null,ids.length);}else if(p.kind==='pan'&&!p.moved){this.select([]);this.onSelect(null);}this.pointer=null;this.box=null;this.request();});bind('pointercancel',()=>{this.pointer=null;this.box=null;this.request();});bind('dblclick',e=>{const r=c.getBoundingClientRect(),i=this.pick(e.clientX-r.left,e.clientY-r.top);if(i>=0)this.onExpand?.(this.nodes[i]);});bind('keydown',e=>{if(e.key==='Escape'){this.select([]);this.onSelect(null);}if(e.key==='+'||e.key==='=')this.zoom(1.25);if(e.key==='-')this.zoom(.8);});}
- telemetry(){const percentile=(a,p)=>a.length?[...a].sort((x,y)=>x-y)[Math.floor((a.length-1)*p)]:0;return {...this.stats,zoom:Math.round(this.camera.z/this.baseZoom*100),drawP95:percentile(this.durations,.95),frameP95:percentile(this.frameIntervals,.95),cameraMs:this.cameraMs,dragP95:percentile(this.dragDurations||[],.95),camera:{...this.camera},selected:this.selected.size,focusLevel:this.focusLevel,motionLevel:this.motionLevel,regions:this.regionLabels,labels:this.labelsList};}
+  bind('wheel',e=>{e.preventDefault();this.transition=null;this.manualCamera=true;this.userCameraVersion++;const r=c.getBoundingClientRect(),offset={x:e.clientX-r.left-this.width/2,y:e.clientY-r.top-this.height/2},world={x:this.camera.x+offset.x/this.camera.z,y:this.camera.y+offset.y/this.camera.z},z=clamp(this.camera.z*Math.exp(-e.deltaY*.0012),this.baseZoom*.35,12);this.to({x:world.x-offset.x/z,y:world.y-offset.y/z,z},true,{anchor:{world,offset},duration:180,responsive:true,pullback:false});});bind('pointerdown',e=>{const r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;c.setPointerCapture(e.pointerId);this.transition=null;const i=this.pick(x,y);this.pointer={x,y,lastX:x,lastY:y,kind:e.shiftKey?'box':i>=0?'node':'pan',i,id:this.nodes[i]?.id,moved:false};if(i>=0&&!e.shiftKey){this.select([this.nodes[i].id]);this.onSelect(this.nodes[i]);}});bind('pointermove',e=>{const r=c.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,p=this.pointer;if(!p){c.style.cursor=this.pick(x,y)>=0?'pointer':'grab';return;}const dx=x-p.lastX,dy=y-p.lastY;p.moved ||=Math.hypot(x-p.x,y-p.y)>3;if(p.kind==='node'&&p.moved){const node=this.nodes[p.i];if(!node.pinned)this.setPinned(p.i,true);this.positions[2*p.i]+=dx/this.camera.z;this.positions[2*p.i+1]+=dy/this.camera.z;this.userCameraVersion++;this.onMove?.(node,this.positions[2*p.i],this.positions[2*p.i+1]);this.updateNode(p.i);}else if(p.kind==='pan'){if(p.moved){this.restoreTarget=null;this.manualCamera=true;this.userCameraVersion++;}this.camera.x-=dx/this.camera.z;this.camera.y-=dy/this.camera.z;}else if(p.kind==='box'){this.box={x:Math.min(x,p.x),y:Math.min(y,p.y),w:Math.abs(x-p.x),h:Math.abs(y-p.y)};}p.lastX=x;p.lastY=y;this.request();});bind('pointerup',()=>{const p=this.pointer;if(!p)return;if(p.kind==='box'&&this.box){const b=this.box,ids=[];this.nodes.forEach((n,i)=>{if(this.scope&&!this.scope.nodes.has(n.id))return;const s=this.screen(i);if(s.x>=b.x&&s.x<=b.x+b.w&&s.y>=b.y&&s.y<=b.y+b.h)ids.push(n.id);});this.select(ids);this.onSelect(ids.length===1?this.nodes[this.index.get(ids[0])]:null,ids.length);}else if(p.kind==='pan'&&!p.moved){this.select([]);this.onSelect(null);}this.pointer=null;this.box=null;this.request();});bind('pointercancel',()=>{this.pointer=null;this.box=null;this.request();});bind('dblclick',e=>{const r=c.getBoundingClientRect(),i=this.pick(e.clientX-r.left,e.clientY-r.top);if(i>=0)this.onExpand?.(this.nodes[i]);});bind('keydown',e=>{if(e.key==='Escape'){this.select([]);this.onSelect(null);}if(e.key==='+'||e.key==='=')this.zoom(1.25);if(e.key==='-')this.zoom(.8);});}
+ telemetry(){const percentile=(a,p)=>a.length?[...a].sort((x,y)=>x-y)[Math.floor((a.length-1)*p)]:0;return {...this.stats,zoom:Math.round(this.camera.z/this.baseZoom*100),drawP95:percentile(this.durations,.95),frameP95:percentile(this.frameIntervals,.95),cameraMs:this.cameraMs,transitioning:!!this.transition,dragP95:percentile(this.dragDurations||[],.95),camera:{...this.camera},selected:this.selected.size,focusLevel:this.focusLevel,motionLevel:this.motionLevel,regions:this.regionLabels,labels:this.labelsList};}
  // The drawn layout and view, kept by the page when it unmounts so a remount redraws without another layout.
  snapshot(){return {nodes:this.nodes,edges:this.edges,positions:this.positions,degree:this.degree,modules:this.modules,anchors:this.anchors,groups:this.groups,regions:this.regions,layoutMs:this.layoutMs,neighborhoods:this.neighborhoods,overview:this.overview,edgeStyle:this.edgeStyle,view:{camera:{...(this.transition?.target||this.camera)},baseZoom:this.baseZoom,manualCamera:this.manualCamera,userCameraVersion:this.userCameraVersion,selected:[...this.selected],focusReturnView:this.focusReturnView&&{...this.focusReturnView}}};}
  restoreView(view){

@@ -72,7 +72,7 @@ export function observationScope(index,filters){
     recordIds.add(row.id);
   }
   for(const k of edges){nodes.add(index.edges[k].source);nodes.add(index.edges[k].target)}
-  return {owner:index.edges,edges,nodes,records:recordIds.size,common:common.sort(order),shared,descriptions,joined};
+  return {owner:index.edges,edges,nodes,records:recordIds.size,common:common.sort(order),shared,chemicals,descriptions,joined};
 }
 
 function knownId(value,types){

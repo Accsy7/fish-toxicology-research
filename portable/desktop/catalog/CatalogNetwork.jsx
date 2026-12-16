@@ -158,8 +158,13 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
    else if(module.available&&['目录检索','按编号检索'].includes(module.status))doSearch(null,false,module.id,'');
    else setTab('coverage')
  }
- function fitView(){const r=renderer.current;r.noteUserCamera();r.fit();}
- function reset(){setFilters(noFilters);requestSeq.current++;setSearching(false);cancelPendingFocus();setKind('all');setQ('');setResults(null);setSelected(null);setMulti(0);renderer.current.select([],{restoreCamera:false});fitView();}
+ const frameChange=useRef(false),beforeJoin=useRef(null);
+ function changeFilters(next){
+  frameChange.current=true;
+  setFilters(next);
+ }
+ function fitView(all=false){const r=renderer.current;r.noteUserCamera();if(all===true||!r.fitScope())r.fit();}
+ function reset(){beforeJoin.current=null;frameChange.current=false;setFilters(noFilters);requestSeq.current++;setSearching(false);cancelPendingFocus();setKind('all');setQ('');setResults(null);setSelected(null);setMulti(0);renderer.current.select([],{restoreCamera:false});fitView(true);}
  function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
  function saveLayout(exploration=false){
   const r=renderer.current;
@@ -188,7 +193,7 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
   const {x,y,z}=data.camera;
   r.noteUserCamera();r.manualCamera=true;
   if(data.format==="catalog-exploration-v1"){
-   setFilters(data.filters);setKind(data.kind);setQ(data.query);setResults(null);
+   beforeJoin.current=null;frameChange.current=false;setFilters(data.filters);setKind(data.kind);setQ(data.query);setResults(null);
    setLabels(data.labels);setOpacity(data.opacity);setScale(data.scale);
    r.fit(false);r.focusReturnView=null;r.select([],{restoreCamera:false});r.select(data.selected);
    const single=data.selected.length===1?r.nodes[r.index.get(data.selected[0])]:null;
@@ -295,7 +300,26 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
  // Scanned only when the selection or loaded graph changes, not on every canvas stats update.
  const observationData=useMemo(()=>observationIndex(graph.current),[version]);
  const scope=useMemo(()=>observationScope(observationData,filters),[observationData,filters]);
- useEffect(()=>{renderer.current?.setScope(scope)},[scope]);
+ useEffect(()=>{
+  const r=renderer.current;if(!r)return;
+  r.setScope(scope);
+  // Only an explicit change to the comparison moves the view. Importing
+  // a study or returning to the tab must keep its saved camera.
+  if(!frameChange.current)return;
+  frameChange.current=false;
+  const prior=beforeJoin.current;
+  if(scope?.joined){
+   if(!scope.nodes.size||r.scope!==scope)return;
+   if(!prior)beforeJoin.current={view:{...(r.transition?.target||r.camera)},manual:r.manualCamera,width:r.width,height:r.height};
+   r.noteUserCamera();r.fitScope();
+   beforeJoin.current.version=r.userCameraVersion;
+  }else if(prior){
+   beforeJoin.current=null;
+   if(prior.version===r.userCameraVersion&&prior.width===r.width&&prior.height===r.height){
+    r.noteUserCamera();r.manualCamera=prior.manual;r.to(prior.view);
+   }
+  }
+ },[scope]);
  const selectedId=selected?.id;
  const [linkCount,setLinkCount]=useState(30);
  useEffect(()=>setLinkCount(30),[selectedId,scope]);
@@ -325,7 +349,7 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
      {tab==='explore'&&<>
       {results&&<section className="search-results"><div className="section-title"><h3>检索结果</h3><button onClick={()=>setResults(null)}>关闭</button></div><p className="subtle">{results.scope} · 已返回 {number(results.matches.length)} 项</p>{results.matches.length?results.matches.map(n=><button className="result" key={n.id} onClick={()=>choose(n)}><i style={{background:moduleMap[n.kind]?.color}}/><span><strong>{n.label}</strong><small>{moduleMap[n.kind]?.label} · {n.key}</small></span></button>):<p className="empty">没有匹配对象。可尝试精确来源编号或切换资料类别。</p>}{results.hasMore&&<button className="more" disabled={searching} onClick={e=>doSearch(e,true)}>继续读取</button>}</section>}
       {context?.available&&<div className="current-query-entry"><span>{context.summary||'Search 当前筛选范围'}</span><button onClick={onCurrentScope}>查看当前筛选关系</button></div>}
-      <RelationScope index={observationData} filters={filters} scope={scope} change={setFilters} choose={choose} preview={setSource}/>
+      <RelationScope index={observationData} filters={filters} scope={scope} change={changeFilters} choose={choose} preview={setSource}/>
       {selected?<section className="object-panel"><div className="section-title"><span className="object-type" style={{color:selectedModule?.color}}>{selectedModule?.label}</span><button onClick={clearSelection}>清除</button></div><h3 className="object-name">{selected.label}</h3><div className="object-id">{selected.key}</div><div className="object-actions"><button className="primary" disabled={Boolean(expandingId)||(Boolean(expansion)&&!expansion.more&&!drawn)} onClick={()=>expand(selected)}>{!expansion?'展开关系':expansion.more?'继续展开':'聚焦关系'}</button><button disabled={!drawn} onClick={togglePin}>{pinned?'解除固定':'固定位置'}</button><button onClick={()=>setSource(nodeMap.get(selected.id)||selected)}>查看来源记录</button></div>{expansion?.scopeNotice&&<p className="subtle">{expansion.scopeNotice}</p>}<div className="section-title"><h3>直接关系</h3><span>{number(links.length)} 条{scope?"符合筛选":"已加载"}</span></div><div className="relations">{links.slice(0,linkCount).map(({node,edge})=><div className="relation-row" key={node.id+edge.relation}><button className="relation" title={node.label} onClick={()=>choose(node)}><small>{edge.label} · {moduleMap[node.kind]?.label}{node.kind==="observation"&&node.label!==node.key?" · "+node.key:""}</small><strong>{node.label}</strong></button><button className="peek-source" aria-label={"预览来源 "+node.key} onClick={()=>setSource(node)}>预览</button></div>)}{links.length>linkCount&&<button className="relation" onClick={()=>setLinkCount(n=>n+30)}>继续查看直接关系 · 还剩 {number(links.length-linkCount)} 条</button>}{!links.length&&<p className="empty">{scope?"当前筛选内没有直接关系，可清除筛选或展开关系。":"点击“展开关系”读取这个对象的来源邻域。"}</p>}</div><RecordFields node={selected}/></section>:<section className="explore-intro"><div className="section-title"><h3>{multi>1?`已框选 ${multi} 个对象`:'从一个对象开始'}</h3>{multi>1&&<button onClick={clearSelection}>清除</button>}</div><p>点选画布中的节点，或搜索一个来源编号，逐层查看它连接的资料。</p><div className="examples">{meta?.examples.map(e=><button key={e.id} onClick={()=>{const n=nodeMap.get(e.id);if(n)choose(n);}}>{e.label}<Icon name="chevron-right"/></button>)}</div><details open={coverage} onToggle={e=>setCoverage(e.currentTarget.open)}><summary>资料模块 <span>图上 / 目录</span></summary>
         <div className="module-compact">{modules.map(m=>{
           const count=localCounts[m.id]||0,lookup=!count&&['目录检索','按编号检索'].includes(m.status);
@@ -354,6 +378,6 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
    </aside>}
   </section>
   {source&&<div className="modal-scrim" onClick={()=>setSource(null)}><section ref={modal} className="source-modal glass" role="dialog" aria-modal="true" aria-label="来源记录" onClick={e=>e.stopPropagation()}><div className="section-title"><h2>来源记录</h2><button onClick={()=>setSource(null)}>关闭</button></div><h3>{source.label}</h3><p className="object-id">{source.key}</p><SourceRecord source={source} transport={transport}/></section></div>}
-  <output className="qa-state" data-testid="canvas-state" data-nodes={stats.nodes||0} data-edges={stats.edges||0} data-camera-x={stats.camera?.x} data-camera-y={stats.camera?.y} data-camera-z={stats.camera?.z} data-camera-ms={stats.cameraMs||0} data-selection={selected?.id||''} data-focus-level={stats.focusLevel||0} data-motion={motion} data-motion-level={stats.motionLevel||0} data-smooth={smooth} data-reduced={reduced} data-layout-ms={stats.layoutMs} data-drawn-edges={stats.drawnEdges} data-common={scope?.common.length??0} data-matching={scope?.edges.size??stats.edges} data-draw-p95={stats.drawP95} data-frame-p95={stats.frameP95} data-drag-p95={stats.dragP95} data-version={version} data-regions={JSON.stringify(stats.regions||[])} data-labels={JSON.stringify(stats.labels||[])}/>
+  <output className="qa-state" data-testid="canvas-state" data-nodes={stats.nodes||0} data-edges={stats.edges||0} data-camera-x={stats.camera?.x} data-camera-y={stats.camera?.y} data-camera-z={stats.camera?.z} data-camera-ms={stats.cameraMs||0} data-transitioning={!!stats.transitioning} data-selection={selected?.id||''} data-focus-level={stats.focusLevel||0} data-motion={motion} data-motion-level={stats.motionLevel||0} data-smooth={smooth} data-reduced={reduced} data-layout-ms={stats.layoutMs} data-drawn-edges={stats.drawnEdges} data-common={scope?.common.length??0} data-matching={scope?.edges.size??stats.edges} data-draw-p95={stats.drawP95} data-frame-p95={stats.frameP95} data-drag-p95={stats.dragP95} data-version={version} data-regions={JSON.stringify(stats.regions||[])} data-labels={JSON.stringify(stats.labels||[])}/>
  </div>;
 }

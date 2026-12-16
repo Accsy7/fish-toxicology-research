@@ -401,10 +401,20 @@ async function main(){
     await visible("请完全退出程序，重新打开后再核验。");
     assert.match(await page.locator(".receipt-view").innerText(),/文件完整性/);
     assert(!/bad_index|missing|Norfloxacin|海水青鳉/.test(await page.locator(".receipt-view").innerText()));
+    const alignedReceipt=async()=>{
+      const facts=await page.locator(".receipt-facts > div").evaluateAll(rows=>rows.map(row=>{
+        const a=row.querySelector("dt").getBoundingClientRect(),b=row.querySelector("dd").getBoundingClientRect();
+        return {x:a.x,y:a.y,valueX:b.x,aligned:Math.abs(a.y-b.y)<2&&b.x>=a.right&&row.scrollWidth<=row.clientWidth+1};
+      }));
+      assert.equal(facts.length,4);
+      assert(facts.every((r,i)=>r.aligned&&r.x===facts[0].x&&r.valueX===facts[0].valueX&&(!i||r.y>facts[i-1].y)),JSON.stringify(facts));
+    };
+    await alignedReceipt();
     await screenshot("reception");
     await page.getByText("查看回读明细",{exact:true}).click();
     await page.getByText("本次核验范围",{exact:true}).click();
     await page.setViewportSize({width:390,height:840});
+    await alignedReceipt();
     await screenshot("reception-detail");
     await page.setViewportSize({width:1440,height:960});
     const [reception]=await Promise.all([page.waitForEvent("download"),click("save-receipt")]);
@@ -612,11 +622,13 @@ async function main(){
     await dialog.getByText(/条符合当前条件的结果/).waitFor();
     assert.equal(await dialog.locator("tbody tr").count(),14);
     assert.deepEqual(await dialog.boundingBox(),initialComparison);
+    const names=await dialog.locator("tbody .ws-name").allTextContents();
+    assert.deepEqual(names.slice(0,4),["示例物质 A","示例物质 B","示例物质 A","示例物质 B"]);
     await screenshot("catalog-comparison",false);
     const reviewFields=dialog.locator(".comparison-fields");
     await reviewFields.locator("summary").click();
     const reviewText=await reviewFields.innerText();
-    for(const label of ["物种","指标","时长","未换算","浓度"])assert(reviewText.includes(label),reviewText);
+    for(const label of ["物种","指标","时长","未换算","浓度","行序不代表实验配对"])assert(reviewText.includes(label),reviewText);
     assert((await dialog.locator(".reader-results .is-different").count())>0);
     await reviewFields.locator("summary").click();
     const originalRecord=dialog.getByRole("button",{name:"查看记录 EX-001"});
@@ -639,6 +651,7 @@ async function main(){
       const list=dialog.getByRole("region",{name:"已读记录与条件"});
       await list.locator("li").first().waitFor();
       assert.equal(await list.locator("li").count(),14);
+      assert.deepEqual((await list.locator(".ws-name").allTextContents()).slice(0,2),["示例物质 A","示例物质 B"]);
       const row=await list.locator("li").first().innerText();
       for(const label of ["EX-001","0 mg/L","0 °C","待核对记录","尚未复核"])assert(row.includes(label),row);
       const bounded=await dialog.locator(".ws-compare,.reader-brief").evaluateAll(els=>els.map(el=>[el.clientWidth,el.scrollWidth,el.clientHeight]));
@@ -663,6 +676,7 @@ async function main(){
       return contents
     }
     const readerCSV=await readComparison("导出 14 条记录");
+    assert(readerCSV.includes("round_robin")&&readerCSV.includes('""paired"":false'));
     assert(readerCSV.includes("comparison")&&readerCSV.includes("converted")&&readerCSV.includes("false"));
     assert(readerCSV.includes("EX-001")&&readerCSV.includes("EX-003")&&readerCSV.includes("observation_json"));
     const group=dialog.getByLabel("比较资料类型");
@@ -945,6 +959,14 @@ async function main(){
     });
     const filteredEdges=Number(await stats.getAttribute("data-drawn-edges"));
     assert(filteredEdges<Number(graphInfo.drawnEdges));
+    await page.waitForFunction(()=>{
+      const {labels,transitioning}=document.querySelector(".qa-state").dataset,shown=JSON.parse(labels);
+      return transitioning==="false"&&["chemical:D01","chemical:D02"].every(id=>shown.some(item=>item.id===id));
+    });
+    const jointLabels=JSON.parse(await stats.getAttribute("data-labels"));
+    assert(jointLabels.length>=3&&!jointLabels.some(({id})=>id.startsWith("observation:")),JSON.stringify(jointLabels));
+    for(const [i,a] of jointLabels.map(item=>item.box).entries())for(const {box:b} of jointLabels.slice(i+1))
+      assert(a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y,"joint labels must not overlap");
     await screenshot("network-common",false);
     await tool("画布设置").click();
     await graphics.locator(".appearance details summary").first().click();

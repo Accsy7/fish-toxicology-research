@@ -122,7 +122,7 @@ function Records({items,onOpen,comparison=false,loading=false,assessment}){
  if(narrow)return <BriefList label={label} loading={loading}>{items.map((r,i)=>{
     const name=first(r.substance,r.chemical_name,r.chemical_id,r.record_id);
     return <li key={i}>
-      <div>{comparison?<button className="ws-name" onClick={()=>onOpen(r)}>{name}</button>:<button className="ws-name" onClick={()=>onOpen(r)}>{name}</button>}
+      <div><button className="ws-name" onClick={()=>onOpen(r)} aria-label={comparison?name+" · 查看记录 "+r.record_id:undefined}>{name}</button>
         <span>{measurement(r)}</span></div>
       <p>{join(first(r.property_name,r.endpoint,"指标未报告"),first(exposure(r).species,"物种未报告"))}</p>
       <p>{exposureText(r)||"暴露条件未报告"}</p>
@@ -274,6 +274,20 @@ export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,f
 
 // Page each source independently. Sorting/changing tabs never changes the source
 // records held for export. Keep large comparisons incremental and cancellable.
+// Keep the order within each source, even if profiles arrive or retry out of order.
+function alternateSubstances(batches){
+ const rows=[];
+ let active=batches.filter(batch=>batch.length);
+ for(let i=0;active.length;i++){
+   const next=[];
+   for(const batch of active){
+     rows.push(batch[i]);
+     if(batch.length>i+1)next.push(batch);
+   }
+   active=next;
+ }
+ return rows
+}
 export function Comparison({ctx,picked,facets,close}){
  const [tab,tabTo]=useState("conditions"),[group,selectGroup]=useState("all");
  const [data,set]=useState({pages:new Map(),busy:true,errors:new Map()});
@@ -313,10 +327,11 @@ export function Comparison({ctx,picked,facets,close}){
  },[revision]);
  const {pages,busy,errors}=data;
  const narrow=useNarrow(740);
- const all=picked.flatMap(item=>{
+ const bySubstance=picked.map(item=>{
    const p=pages.get(item.id);
    return p?p.observations.map(o=>({...o,substance:rowName(p.record),substance_key:p.key,identity_table:item.table,observation_table:p.source,original:o})):[]
  });
+ const all=bySubstance.flat();
  const more=pages.size<picked.length||[...pages.values()].some(p=>p.more);
  const unlinked=[...pages.values()].filter(p=>!p.source).length;
  const complete=!busy&&!more&&!errors.size&&!unlinked;
@@ -343,14 +358,15 @@ export function Comparison({ctx,picked,facets,close}){
    const p=pages.get(item.id);
    return {name:item.name,key:item.key,identity_table:item.table,families:p?.families.join(" · "),formula:p?.record.formula,
      records:p?.observations.length,reading:errors.has(item.id)?"读取失败":!p?"尚未读取":!p.source?"无法关联":p.more?"还有记录":"已读完",link:p?.link}
- }):type==="all"?all:all.filter(row=>evidenceGroup(row)===type);
+ }):alternateSubstances(type==="all"?bySubstance:bySubstance.map(batch=>batch.filter(row=>evidenceGroup(row)===type)));
  const shown=rows.slice(rowOffset,rowOffset+50);
  const assessment=!coverage&&rows.length>1?comparisonFields(rows):null;
  const download=()=>{
    const tables=[...new Set([...picked.map(i=>i.table),...[...pages.values()].map(p=>p.source)].filter(Boolean))];
    const query={tables,criteria:evidenceFilters(facets),selection_size:picked.length,loaded:pages.size,
      source_records:all.length,exported_rows:rows.length,pending_or_failed:picked.length-[...pages.values()].filter(p=>!p.more).length,
-     unlinked,group:coverage?"coverage":type,comparison:assessment?{different:assessment.different,missing:assessment.unknown,units:assessment.units,converted:false}:undefined};
+     unlinked,group:coverage?"coverage":type,order:coverage?"selection_order":"round_robin",paired:false,
+     comparison:assessment?{different:assessment.different,missing:assessment.unknown,units:assessment.units,converted:false}:undefined};
    const records=coverage?rows:rows.map(({original,...row})=>({...row,support_label:support(original),review_label:review(original),observation_json:JSON.stringify(original)}));
    csv(ctx,coverage?"selected-substances-summary.csv":"selected-"+type+".csv",records,coverage?"comparison_summary":"comparison_records",query,complete)
  };
@@ -386,7 +402,7 @@ export function Comparison({ctx,picked,facets,close}){
      <summary>{assessment.caution}<span> · 已读 {rows.length} 条，查看核对项</span></summary>
      <p>有差异　{assessment.different.join("、")||"已报告字段未见差异"}</p>
      {!!assessment.unknown.length&&<p>有缺项　{assessment.unknown.join("、")}</p>}
-     <p>报告单位　{assessment.units.join("、")||"未报告"}。保留原始数值，未换算。点击物质名称可回看来源。</p>
+     <p>报告单位　{assessment.units.join("、")||"未报告"}。保留原始数值，未换算。按物质交替显示，行序不代表实验配对。点击物质名称可回看来源。</p>
     </details>}
     {coverage&&narrow?<BriefList label="资料概览">{shown.map((item,i)=><li key={i}>
       <div><strong>{item.name}</strong><span>{item.reading}</span></div>

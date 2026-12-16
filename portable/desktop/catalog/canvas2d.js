@@ -18,7 +18,7 @@ export function draw2d(r,ctx,vector=null){
       const dx=b.x-a.x,dy=b.y-a.y,length=Math.max(.001,Math.hypot(dx,dy));
       const bend=clamp(lines[o+11],-560*r.camera.z/length,560*r.camera.z/length);
       const alpha=r.edgeOpacity*lines[o+12];
-      const opacity=clamp(mix(alpha,focus?clamp(r.edgeOpacity*10,.82,.94):alpha*.3),0,1);
+      const opacity=clamp(!focus&&r.scope?.joined?alpha:mix(alpha,focus?clamp(r.edgeOpacity*10,.82,.94):alpha*.3),0,1);
       const cx=(a.x+b.x)/2-dy*bend,cy=(a.y+b.y)/2+dx*bend;
       if(vector){
         vector.edge(a,b,cx,cy,color(lines,o+4),focus?color(lines,o+7):null,width,opacity);
