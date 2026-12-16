@@ -463,6 +463,7 @@ class LibraryService:
                     receipt,changes=ctx.work()
                 publishing.enter_context(self.control)
                 ctx.cancel()
+                scoped(self,ctx.library)
                 self.store.finish(job,"complete",receipt,changes=changes,migration=ctx.migration)
                 committed=True
                 # SQLite selected the generation atomically. An optional copy
@@ -601,8 +602,18 @@ class LibraryService:
         if kind in ("names_local","ecotox_local","personal_restore","catalog_zip"):
             safe(args["path"],file=True)
         if kind=="export_library" and isinstance(args["query"],dict):
-            from exports_v2 import output_name
-            output_name(args["format"],args["query"],False,"preview")
+            from exports_v2 import backup_id,check_backup,destination,output_name
+            query=args["query"]
+            output_name(args["format"],query,False,"preview")
+            if query.get("backup_folder"):
+                from catalogue_v2 import Snapshot
+                folder=destination(Snapshot(self,key,args["token"]),args)
+                if "backup_id" in query:
+                    check_backup(folder,query["backup_id"])
+                else:
+                    # Non-interactive callers may enqueue without opening the
+                    # preview. Pin the directory now, before the worker runs.
+                    args=dict(args,query=dict(query,backup_id=backup_id(folder)))
         if kind=="migrate_library" and (not all(isinstance(x,str) for x in args.values()) or
                 not re.fullmatch("[0-9a-f]{64}",args["quote"]) or not 1<=len(args["path"])<=2048):
             raise Fault("invalid_request")

@@ -103,6 +103,111 @@ class Desktop(unittest.TestCase):
         self.assertEqual(exc.exception.code,"hash_mismatch")
         self.assertFalse((target/lib.LEAF).exists())
 
+    def test_unplugged_backup_before_queue_and_before_first_write(self):
+        import exports_v2 as exports
+        from catalogue_v2 import Snapshot
+        note=self.root/"synthetic.txt"
+        note.write_bytes(b"do not send this to the replacement disk")
+        self.wait(self.service.enqueue(self.key,"personal_import",{"paths":[str(note)]},uid()))
+        snap=Snapshot(self.service,self.key)
+        target=self.root/"backup"
+        target.mkdir()
+        args=dict(format="documents",scope="all",tables=[],token=snap.token,query=dict(backup_folder=str(target)))
+        preview=exports.metadata(snap,args)
+        self.assertEqual(preview["files"],1)
+        self.assertEqual(preview["input_bytes"],note.stat().st_size)
+        args["query"]["backup_id"]=preview["backup_id"]
+        prior=self.root/"detached"
+        target.rename(prior)
+        target.mkdir()
+        with self.assertRaises(Fault) as caught:
+            self.service.enqueue(self.key,"export_library",args,uid())
+        self.assertEqual(caught.exception.code,"version_conflict")
+        self.assertFalse(list(target.iterdir()))
+        target.rename(self.root/"replacement")
+        prior.rename(target)
+        def swap(root,*a,**kw):
+            target.rename(prior)
+            target.mkdir()
+        with patch.object(exports,"check_room",side_effect=swap):
+            job=self.wait(self.service.enqueue(self.key,"export_library",args,uid()),"failed")
+        self.assertEqual(json.loads(job["error"])["code"],"version_conflict")
+        self.assertFalse(list(target.iterdir()))
+        self.assertFalse(list(prior.iterdir()))
+        # Retrying must not silently re-pin the replacement.
+        retry=self.wait(self.service.retry(self.key,job["id"],uid()),"failed")
+        self.assertEqual(json.loads(retry["error"])["code"],"version_conflict")
+        target.rename(self.root/"replacement2")
+        prior.rename(target)
+        restored=self.wait(self.service.retry(self.key,job["id"],uid()))
+        self.assertTrue((target/json.loads(restored["receipt"])["file"]).is_file())
+
+    def test_backup_never_published_after_target_change_or_full_disk(self):
+        import errno
+        import exports_v2 as exports
+        from catalogue_v2 import Snapshot
+        note=self.root/"note.md"
+        note.write_bytes(b"synthetic notes")
+        self.wait(self.service.enqueue(self.key,"personal_import",dict(paths=[str(note)]),uid()))
+        snap=Snapshot(self.service,self.key)
+        target=self.root/"other"
+        target.mkdir()
+        existing=target/"archive.zip"
+        existing.write_bytes(b"existing")
+        args=dict(format="zip",scope="all",tables=[],token=snap.token,
+                  query=dict(backup_folder=str(target),filename="archive"))
+        identify=exports.backup_id
+        read=exports.digests
+        replaced=False
+        def replace_after_read(*a,**kw):
+            nonlocal replaced
+            answer=read(*a,**kw)
+            replaced=True
+            return answer
+        with patch.object(exports,"digests",side_effect=replace_after_read), \
+             patch.object(exports,"backup_id",side_effect=lambda p: "changed" if replaced else identify(p)):
+            failed=self.wait(self.service.enqueue(self.key,"export_library",args,uid()),"failed")
+        self.assertTrue(replaced)
+        self.assertEqual(json.loads(failed["error"])["code"],"version_conflict")
+        with patch.object(exports,"save_archive",side_effect=OSError(errno.ENOSPC,"disk full")):
+            blocked=self.wait(self.service.enqueue(self.key,"export_library",args,uid()),"blocked")
+        self.assertEqual(json.loads(blocked["error"])["code"],"space")
+        self.assertEqual(list(target.iterdir()),[existing])
+        self.assertEqual(existing.read_bytes(),b"existing")
+        self.assertEqual(Snapshot(self.service,self.key).ids,snap.ids)
+        self.assertTrue(self.service.worker.is_alive())
+
+    def test_restoration_rechecks_early_members_after_last_binding(self):
+        import restore_v2 as restore
+        from catalogue_v2 import Snapshot
+        note=self.root/"note.md"
+        note.write_bytes(b"original content")
+        self.wait(self.service.enqueue(self.key,"personal_import",dict(paths=[str(note)]),uid()))
+        snap=Snapshot(self.service,self.key)
+        saved=self.wait(self.service.enqueue(self.key,"export_library",
+                       dict(format="zip",scope="all",tables=[],token=snap.token,query={}),uid()))
+        info=json.loads(saved["receipt"])
+        archive=snap.root/".fish-v2"/"exports"/info["file"]
+        args=dict(token=snap.token,path=str(archive),sha256=info["sha256"])
+        real=restore.rebase
+        altered=[]
+        def change(ctx,receipt,component,destinations,**kw):
+            answer=real(ctx,receipt,component,destinations,**kw)
+            path=next(iter(destinations.values()))
+            with path.open("ab") as fp:
+                fp.write(b"changed after readback")
+            altered.append(path)
+            return answer
+        with patch.object(restore,"rebase",side_effect=change):
+            failed=self.wait(self.service.enqueue(self.key,"restore_library",args,uid()),"failed")
+        self.assertTrue(altered)
+        self.assertEqual(json.loads(failed["error"])["code"],"source_changed")
+        self.assertEqual(Snapshot(self.service,self.key).ids,snap.ids)
+        self.assertEqual(note.read_bytes(),b"original content")
+        check=json.loads(self.wait(self.service.enqueue(self.key,"verify_library",{},uid()))["receipt"])
+        self.assertFalse(check["verification"]["has_baseline"])
+        self.assertTrue(check["verification"]["file_integrity"])
+
     def test_migration_loses_target_after_space_check_before_creation(self):
         import migration_v2 as migrate
         note=self.root/"example.txt"

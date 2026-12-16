@@ -169,6 +169,10 @@ def api(s,action,data,cancel=lambda:None):
                     or job["status"]!="complete"):
                 raise Fault("version_conflict")
             location=json.loads(job["receipt"]).get("backup_folder")
+            expected=json.loads(job["source"]).get("query",{}).get("backup_id")
+            if location and expected:
+                from exports_v2 import check_backup
+                check_backup(safe(location),expected)
         elif kind in ("library","exports"):
             if not key or store.selected()!=key:
                 raise Fault("version_conflict")

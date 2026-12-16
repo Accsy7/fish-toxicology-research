@@ -105,7 +105,9 @@ function exportStem(){
 }
 async function exportPlan(input,updated=false){
   const args={...input,query:{...input.query}},w=work,source=updated?$("#backup-folder"):null;
+  delete args.query.backup_id;
   const data=await api("export-plan",{args});
+  if(data.backup_id)args.query.backup_id=data.backup_id;
   if(w!==work||updated&&(!modal.open||!source?.isConnected||backupPath()!==args.query.backup_folder))return;
   const {format:fmt,scope,query:q}=args,rows=["xlsx","sql","csv"].includes(fmt),t=currentTable(q.table);
   const selection=args.tables.map(id=>currentTable(id)?.title).filter(Boolean).join("、");

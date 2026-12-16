@@ -14,7 +14,7 @@ import tempfile
 import zipfile
 from xml.sax.saxutils import escape
 
-from assets_v2 import member
+from assets_v2 import member, signature
 from catalogue_v2 import Snapshot, ident, request_int, request_text
 from diagnostics import Fault
 from store_v2 import VERSION, pack, safe, uid
@@ -67,6 +67,19 @@ def external_folder(snap,folder):
             or any(recognized(p) for p in (root,*root.parents) if p!=p.parent)):
         raise Fault("unsafe_path","请选择资料库和程序管理目录之外的文件夹。")
     return root
+
+
+def backup_id(folder):
+    # Drive letters and paths can be reused while a backup waits in the queue.
+    # Return an opaque identity, never the native volume or directory number.
+    st=safe(folder).stat()
+    return signature([os.path.normcase(str(folder)),str(st.st_dev),str(st.st_ino),
+                      getattr(st,"st_birthtime_ns",None)])
+
+
+def check_backup(folder,expected):
+    if not expected or backup_id(folder)!=expected:
+        raise Fault("version_conflict","备份目标盘或文件夹已变化，请重新选择保存位置。")
 
 
 def tables_for(snap,args):
@@ -126,7 +139,9 @@ def metadata(snap,args):
         raise Fault("invalid_request")
     proposed=output_name(fmt,args["query"],False,uid())
     target=destination(snap,args)
-    volume=snap.root if target==export_root(snap) else target
+    external=target!=export_root(snap)
+    volume=target if external else snap.root
+    folder_key=backup_id(target) if external else None
     tables=[]
     files=selected_files(snap,args)
     if fmt=="sqlite3":
@@ -135,7 +150,10 @@ def metadata(snap,args):
         if len(files)!=1:
             raise Fault("missing","请先选择已登记的数据库文件。")
     elif fmt=="documents":
-        files=list(snap.files({"personal"}))
+        originals={item["path"] for item in snap.pins["personal"].data["items"]} if "personal" in snap.pins else set()
+        files=[f for f in snap.files({"personal"}) if f[1] in originals]
+        if len(files)!=len(originals):
+            raise Fault("bad_index","个人文档登记不完整，请核对原件。")
     elif fmt not in ("zip","manifest"):
         tables=tables_for(snap,args)
         paths={r for t in tables for r in t["paths"]}
@@ -145,9 +163,14 @@ def metadata(snap,args):
     if args["scope"] in ("filtered","page") and tables:
         snap.select(tables[0],args["query"])
     size=sum(member(snap.root,rel).stat().st_size for _,rel,_ in files)
+    free=shutil.disk_usage(volume).free
+    same_volume=volume.stat().st_dev==snap.root.stat().st_dev
+    if external:
+        check_backup(target,folder_key)
+    snap.ensure()
     return dict(extension=SUFFIX.get(fmt,fmt),token=snap.token,files=len(files),tables=len(tables),input_bytes=size,
-                free=shutil.disk_usage(volume).free,example=snap.example,output=str(target),suggested_filename=proposed,
-                same_volume=volume.stat().st_dev==snap.root.stat().st_dev,
+                free=free,example=snap.example,output=str(target),suggested_filename=proposed,
+                same_volume=same_volume,backup_id=folder_key,
                 versions={k:snap.pins[k].g["revision"] for k in sorted({c for c,_,_ in files})},
                 personal=any(c in ("personal","documents") or c.startswith("legacy-") for c,_,_ in files))
 
@@ -634,7 +657,12 @@ def run(ctx):
     external=root!=export_root(snap)
     if not external:
         root.mkdir(parents=True,exist_ok=True)
-    check_room(root,meta["input_bytes"] if fmt in ("zip","sqlite3") else MIB,floor=128*MIB)
+    def guard():
+        snap.ensure()
+        if external:
+            check_backup(root,args["query"].get("backup_id"))
+    check_room(root,meta["input_bytes"] if fmt in ("zip","documents","sqlite3") else MIB,floor=128*MIB)
+    guard()
     label=output_name(fmt,args["query"],snap.example,ctx.job)
     target=safe(root/label)
     if target.exists():
@@ -660,9 +688,13 @@ def run(ctx):
         else:
             details=records_export(ctx,snap,fmt,path)
         ctx.report("校验导出文件")
+        # Flush the actual export, including ZIP directory records, before
+        # publication. A failed flush leaves an existing destination intact.
+        with path.open("r+b") as completed:
+            os.fsync(completed.fileno())
         digest=digests(path,ctx.cancel)[0]
         size=path.stat().st_size
-        snap.ensure()
+        guard()
         publish(path,target)
     amount=f' · {details["rows"]:,} 条' if "rows" in details else ""
     return dict(message=f"已保存并回读 {label}{amount}",file=label,bytes=size,sha256=digest,

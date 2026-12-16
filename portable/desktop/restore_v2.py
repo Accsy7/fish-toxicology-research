@@ -46,8 +46,14 @@ def header(archive):
         if len(members)!=len(body["files"])+1 or len({m.filename.casefold() for m in members})!=len(members):
             raise bad
         declared={}
+        portable=set()
         for row in body["files"]:
             rel=data_path(row["path"])
+            normalized=short_name(rel).casefold()
+            if (normalized in portable or type(row["bytes"]) is not int or row["bytes"]<0
+                    or body["receipts"][row["component"]]["files"].get(rel)!=row["sha256"]):
+                raise bad
+            portable.add(normalized)
             item=archive.getinfo("library/"+rel)
             if (rel in declared or item.file_size!=row["bytes"] or item.flag_bits&1 or item.is_dir()
                     or item.compress_type!=zipfile.ZIP_STORED or stat.S_ISLNK(item.external_attr>>16)
@@ -305,6 +311,7 @@ def restore(ctx):
     root=member(ctx.private,"restored/"+sha[:24])
     root.mkdir(parents=True,exist_ok=True)
     destinations={}
+    observed={}
     with zipfile.ZipFile(source) as z:
         doc=header(z)
         needed=0
@@ -314,7 +321,9 @@ def restore(ctx):
             short=short_name(rel)
             path=member(root,short)
             if path.exists():
+                expected=identity(path)
                 verify(ctx,path,row["sha256"],row["bytes"],force=True)
+                observed[path]=expected
             else:
                 needed+=row["bytes"]
             destinations[rel]=path
@@ -326,15 +335,26 @@ def restore(ctx):
                 ctx.report("恢复并核验归档资料",done=i,total=len(doc["files"]),unit="files",label=row["component"])
                 rel=row["path"]
                 dest=destinations[rel]
-                if dest.exists():
-                    verify(ctx,dest,row["sha256"],row["bytes"])
+                if dest in observed:
+                    # Reuse only files independently read during this attempt.
+                    # A file appearing after preflight must not be overwritten.
                     continue
                 tmp=member(safe(td),"incoming")
                 with z.open("library/"+rel) as stream:
                     write_member(ctx,stream,tmp,dest,row["sha256"],row["bytes"])
+                observed[dest]=identity(dest)
+    changes=[rebase(ctx,r,c,destinations) for c,r in doc["receipts"].items()]
+    # A previously read member can change while the rest of a large archive
+    # is being restored. Check the entire set again before publishing bindings.
+    ctx.report("确认恢复文件和版本",done=0,total=len(observed),unit="files")
+    for i,(path,expected) in enumerate(observed.items(),1):
+        ctx.cancel()
+        if identity(path)!=expected:
+            raise Fault("source_changed","恢复文件在接入前发生变化，原版本已保留。")
+        if i%128==0 or i==len(observed):
+            ctx.report("确认恢复文件和版本",done=i,total=len(observed),unit="files")
     if before!=identity(source) or stamp(ctx.service,ctx.key)[0]!=args["token"]:
         raise Fault("version_conflict")
-    changes=[rebase(ctx,r,c,destinations) for c,r in doc["receipts"].items()]
     # Save the baseline atomically with activation. A failed restore cannot
     # supersede the previous baseline and receipts contain no file locations.
     transfer=dict(session=ctx.service.session,sha256=sha,files=len(destinations),
