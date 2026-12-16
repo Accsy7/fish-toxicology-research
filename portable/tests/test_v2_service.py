@@ -365,7 +365,49 @@ class Desktop(unittest.TestCase):
         self.assertEqual(result["library"],self.key)
         self.assertFalse(self.service.state()["jobs"]["items"][0]["receipt"]["complete_library"])
         self.assertFalse(self.service.state()["versions"])
-        self.assertGreater(self.service.state()["jobs"]["items"][0]["receipt"]["issues"],0)
+        receipt=self.service.state()["jobs"]["items"][0]["receipt"]
+        self.assertTrue(receipt["empty"])
+        self.assertEqual(receipt["issues"],0)
+        self.assertEqual({r["component"] for r in receipt["checked"] if r.get("optional")},
+                         {"names","base","documents",*lib.sources.FOLDERS})
+
+    def test_audit_of_active_archive_distinguishes_missing_files_from_optional_sources(self):
+        import hashlib
+        root=self.parent/lib.LEAF
+        content=b"synthetic independent source"
+        sha=hashlib.sha256(content).hexdigest()
+        path=root/".fish-v2"/"archives"/sha/"source.bin"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(content)
+        hint=root/".fish-v2"/"selection"/"archive.json"
+        hint.parent.mkdir(parents=True,exist_ok=True)
+        hint.write_text(json.dumps(dict(format=1,component="archive",relative=path.relative_to(root).as_posix())),"utf8")
+        def audit():
+            return json.loads(self.wait(self.service.enqueue(self.key,"audit",{},uid()))["receipt"])
+        first=audit()
+        self.assertFalse(first["empty"])
+        self.assertEqual(first["issues"],0)
+        version=self.service.store.current(self.key,"archive")
+        self.assertIsNotNone(version)
+        path.rename(path.with_suffix(".removed"))
+        for _ in range(2):
+            failed=audit()
+            self.assertFalse(failed["empty"])
+            self.assertEqual(failed["issues"],1)
+            error,=[x for x in failed["checked"] if x.get("error")]
+            self.assertEqual((error["component"],error["error"]["code"]),("archive","missing"))
+            self.assertEqual(self.service.store.current(self.key,"archive")["id"],version["id"])
+
+    def test_audit_preserves_fault_for_incomplete_discovery_and_stale_hint(self):
+        root=self.parent/lib.LEAF
+        (root/"current-pubchem-synonyms"/("d"*32)).mkdir(parents=True)
+        hint=root/".fish-v2"/"selection"/"pubchem.json"
+        hint.parent.mkdir(parents=True,exist_ok=True)
+        hint.write_text(json.dumps(dict(format=1,component="pubchem",relative="bad/path")),"utf8")
+        receipt=json.loads(self.wait(self.service.enqueue(self.key,"audit",{},uid()))["receipt"])
+        self.assertFalse(receipt["empty"])
+        self.assertEqual(receipt["issues"],2)
+        self.assertEqual({r["component"] for r in receipt["checked"] if r.get("error")},{"names","pubchem"})
 
     def test_different_disk_same_path_never_inherits_a_library(self):
         root=self.parent/lib.LEAF

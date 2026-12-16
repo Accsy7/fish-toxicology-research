@@ -242,6 +242,10 @@ class Context:
                     info=change["receipt"]
                     notes.append(dict(component=name,label=info["label"],
                                       partial=info.get("count",0)<info.get("required",0)))
+                elif name!="archive":
+                    # Only a discovery with no binding, hint or matching source
+                    # may return None. A missing registered file is an error.
+                    notes.append(dict(component=name,label="尚未接入",optional=True))
 
         def single(folders,pattern):
             result=[]
@@ -250,9 +254,7 @@ class Context:
                     result.extend(p for p in folder.iterdir() if re.fullmatch(pattern,p.name) and safe(p).is_dir())
             if len(result)>1:
                 raise Fault("version_conflict","找到多个版本，请保留当前接入并在版本页选择。")
-            if not result:
-                raise Fault("missing")
-            return result[0]
+            return result[0] if result else None
 
         for component in ("base","names","documents",*sources.FOLDERS):
             self.report("检查资料库",label=component)
@@ -271,14 +273,14 @@ class Context:
                                 expected=current["id"])
                 examine(component,check)
             elif component=="base":
-                examine(component,lambda:assets.base(self))
+                examine(component,lambda:assets.base(self,optional=True))
             elif component=="names":
                 def legacy_names():
                     bp=self.hint("names")
                     if bp:
                         return self.read_names_hint(bp)
                     d=single([self.root/"current-pubchem-synonyms"],"[a-f0-9]{32}")
-                    return assets.names_receipt(self,d/"query"/assets.BINDING)
+                    return assets.names_receipt(self,d/"query"/assets.BINDING) if d else None
                 examine(component,legacy_names)
             elif component=="documents":
                 # A checklist alone is not consent to scan and bind personal
@@ -287,17 +289,19 @@ class Context:
                         and safe(self.private/"catalog/sources/material_catalog.json").is_file()):
                     examine(component,lambda:assets.documents(self,registered_only=True))
                 else:
-                    notes.append(dict(component=component,label="个人资料需单独确认导入",pending=True))
+                    notes.append(dict(component=component,label="需单独确认导入",optional=True))
             else:
                 sub=sources.FOLDERS[component]
                 def legacy():
                     d=self.hint(component) or single([self.root/sub,self.private/"versions"/sub],"[a-f0-9]{64}")
+                    if not d:
+                        return None
                     if d.parent.name!=sub or not re.fullmatch("[a-f0-9]{64}",d.name):
                         raise Fault("source_invalid")
                     return sources.index_receipt(self,d,component)
                 examine(component,legacy)
         for c in COMPONENTS:
-            if not c.startswith("legacy-"):
+            if c!="archive" and not c.startswith("legacy-"):
                 continue
             row=self.store.current(self.key,c)
             if row:
@@ -321,11 +325,17 @@ class Context:
             got=assets.verify(self,path,path.parent.name)
             return assets.generation(self,"archive",{path:got},label="已校验的资料文件 · 尚未建库",
                                      count=1,path=assets.relative(self.root,path))
-        if not self.store.current(self.key,"archive"):
+        if not any(c["component"]=="archive" for c in notes):
             examine("archive",archive_hint)
-        issues=sum(1 for c in notes if c.get("error") or c.get("partial") or c.get("pending"))
-        return dict(message=f"已核对 {len(changes)} 类资料。有 {issues} 类需处理或确认，未执行整库验收。",
-                    issues=issues,checked=notes,complete_library=False),changes
+        issues=sum(1 for c in notes if c.get("error") or c.get("partial"))
+        empty=not changes and not issues
+        if empty:
+            message="当前还没有可核对的资料。可在资料库按需获取或接入已有资料。"
+        else:
+            attention=f"其中 {issues} 类需处理。" if issues else ""
+            checked=sum(1 for c in notes if not c.get("optional"))
+            message=f"已检查 {checked} 类资料。{attention}未执行整库验收。"
+        return dict(message=message,issues=issues,empty=empty,checked=notes,complete_library=False),changes
 
     def work(self):
         if self.kind in ("verify","rollback"):

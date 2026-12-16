@@ -375,21 +375,25 @@ function taskRow(j){
     return help[c.component]||"已有文件请确认资料盘和版本目录，也可以按需获取。";
   };
   const fix=c=>{
-    if(sample()||(!c.error&&!c.partial&&!c.pending))return "";
+    if(sample()||(!c.error&&!c.partial&&!c.pending&&!c.optional))return "";
     if(c.component==="base")return btn("ws-base-media","核对归档","link");
     if(c.component==="documents")return btn("source","接入文献","link","documents");
     if(["names","pubchem","bioassay","ecotox","pathways"].includes(c.component))
       return btn("source","查看来源","link",c.component==="names"?"names_online":c.component);
     return "";
   };
-  const checks=r.checked?.map(c=>`<li><b>${esc(labels[c.component])}</b><span>${esc(c.label||c.error?.title)}${c.error?` · ${esc(c.error.detail||actionFor(c))}`:""}</span>${fix(c)}</li>`).join("");
-  return `<article class="panel task">
-    <div class="group"><h3>${esc(jobs[j.kind]||j.kind)} ${badge(issues?"已检查 · 有待处理项":ready?"已可查询":states[j.status],issues?"amber":ok?"green":b?"blue":"amber")}</h3><small>${stamp(j.updated)}</small></div>
+  const available=r.checked?.filter(c=>c.optional)??[];
+  const empty=ok&&r.empty&&!issues;
+  const checkRow=c=>`<li><b>${esc(labels[c.component])}</b><span>${esc(c.label||c.error?.title)}${c.error?` · ${esc(c.error.detail||actionFor(c))}`:""}</span>${fix(c)}</li>`;
+  const checks=r.checked?.filter(c=>!c.optional).map(checkRow).join("");
+  return `<article class="panel task" data-job="${esc(j.id)}">
+    <div class="group"><h3>${esc(jobs[j.kind]||j.kind)} ${badge(issues?"已检查 · 有待处理项":empty?"尚未接入资料":ready?"已可查询":states[j.status],issues?"amber":empty?"":ok?"green":b?"blue":"amber")}</h3><small>${stamp(j.updated)}</small></div>
     ${j.error&&j.status!=="cancelled"?"":`<p>${esc(r.message||j.stage)}</p>`}${extra}
     ${b?`<progress aria-label="完成进度" max="100" ${percent!=null?`value="${percent}"`:""}></progress>`:""}
     ${j.error&&j.status!=="cancelled"?detail(j.error):""}
     ${ok&&r.file&&j.kind==="export_library"?`<p class="path">${r.backup_folder?esc(r.backup_folder)+"<br>":""}${bytes(r.bytes)}　·　SHA-256　${esc(r.sha256)}</p>`:""}
     ${checks?`<ul class="checks">${checks}</ul>`:""}
+    ${available.length?`<details class="optional-checks"><summary>可按需接入 · ${available.length} 类</summary><ul class="checks">${available.map(checkRow).join("")}</ul></details>`:""}
     <div class="task-footer"><small>${esc(j.id.slice(0,8))} ${j.parent_id?" · 接续任务":""}</small>
     ${actions(ok&&r.file&&j.kind==="export_library"?btn("ws-digest","复制摘要","link",j.id,"copy"):"",ok&&r.file&&j.kind==="export_library"?r.backup_folder?btn("open-backup","打开备份目录","secondary",j.id,"library"):btn("open","打开导出目录","secondary","exports","library"):"",!offset&&ok&&["restore_library","repair_library"].includes(j.kind)&&state.jobs.items.find(t=>["restore_library","repair_library"].includes(t.kind)&&t.status==="complete")?.id===j.id?btn("verify-library","核验当前库","secondary"):"",ok&&r.verification?btn("receipt","核验回执","secondary",j.id):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
         b&&j.batch&&j.status!=="cancelling"?btn("ws-end-group","停止整批","link",j.batch):"",
@@ -558,6 +562,8 @@ function render(){
   if(key===renderKey)return;
   const focus=document.activeElement;
   const focused=main.contains(focus)&&focus.dataset?.act?[focus.dataset.act,focus.dataset.id]:null;
+  const focusedJob=focus?.closest?.(".task")?.dataset.job;
+  const expanded=new Set([...main.querySelectorAll(".optional-checks[open]")].map(d=>d.closest(".task").dataset.job));
   // Keep exports available only for this library and this exact revision.
   if(queryResult&&(!state.online||queryResult.generation!==active(kinds[queryResult.kind][1])?.id))queryResult=null;
   renderKey=key;
@@ -571,7 +577,13 @@ function render(){
   const panels={library,coverage,research:researchView,queries:queryView,tasks,versions,settings,network:networkView,browse:browseView,papers:papersView,inventory:inventoryView};
   main.innerHTML=(state.health?detail(state.health):"")+(missing?detail(state.location_error)+btn("switch","切换资料库","primary"):panels[view]());
   if(!missing)hydrateWorkspace();
-  if(focused)[...main.querySelectorAll("button")].find(b=>b.dataset.act===focused[0]&&b.dataset.id===focused[1])?.focus({preventScroll:true});
+  for(const item of main.querySelectorAll(".optional-checks")){
+    const id=item.closest(".task").dataset.job;
+    item.open=expanded.has(id);
+    if(focus?.tagName==="SUMMARY"&&id===focusedJob)item.querySelector("summary").focus({preventScroll:true});
+  }
+  if(focused)[...main.querySelectorAll("button")].find(b=>b.dataset.act===focused[0]&&b.dataset.id===focused[1]&&
+    (!focusedJob||b.closest(".task")?.dataset.job===focusedJob))?.focus({preventScroll:true});
 }
 async function refresh(){
   if(stopped)return;

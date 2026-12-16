@@ -287,7 +287,17 @@ async function main(){
     await click("close");estimateMode="fresh";
     console.log("PASS: entry paths, explicit transfers, changed disk readings, shared reserve, partial probes, local reuse");
     await click("audit");
-    await visible("已检查 · 有待处理项");
+    await visible("尚未接入资料");
+    const emptyAudit=page.locator(".task").filter({hasText:"当前还没有可核对的资料"}).first();
+    assert(!/有待处理项|已通过/.test(await emptyAudit.innerText()));
+    const optional=emptyAudit.locator("details.optional-checks");
+    assert.equal(await optional.locator(".checks li").count(),7);
+    assert(!await optional.locator(".checks").isVisible());
+    await optional.locator("summary").focus();
+    await page.keyboard.press("Enter");
+    await optional.locator(".checks").waitFor();
+    assert.equal(await optional.getByRole("button",{name:"查看来源"}).count(),5);
+    await optional.locator("summary").click();
     await screenshot("tasks");
     const local=path.join(location,"虚构同义词.gz");
     const startImport=async()=>{

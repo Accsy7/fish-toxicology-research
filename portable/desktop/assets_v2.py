@@ -102,12 +102,14 @@ def check_species_table(db):
         raise Fault("no_probe","基础物种表中没有可读取的编号和学名。")
 
 
-def base(ctx):
+def base(ctx,*,optional=False):
     root=ctx.root
     main="data/fish.sqlite3"
     candidates=[d for d in (root/"base-data",root/"public-base-data",root/"prepared-materials",root)
                 if safe(d/main).is_file()]
     if not candidates:
+        if optional:
+            return None
         raise Fault("missing","未找到 data/fish.sqlite3。基础库需要本人获准的原件。")
     rows={main:(BASE_SIZE,BASE_SHA)}
     manifest=catalog(ctx,"reader-files.json.gz",BASE_LIST)
