@@ -500,6 +500,14 @@ async function main(){
     await formulaColumn.check();
     await page.keyboard.press("Escape");
     assert.equal(await search.locator(".reader-tools[open]").count(),0);
+    const nameGrip=search.getByRole("separator",{name:"调整列宽 Record / 记录"});
+    const nameHead=search.locator('th[data-field="name"]').first();
+    const initialNameWidth=(await nameHead.boundingBox()).width;
+    await nameGrip.focus();await page.keyboard.press("Shift+ArrowRight");
+    await search.locator(".custom-widths").waitFor();
+    const adjustedWidth=(await nameHead.boundingBox()).width;
+    assert(adjustedWidth>initialNameWidth+25);
+    assert.equal(await nameHead.getAttribute("aria-sort"),"none");
     await catalogName.fill("Norfloxacin");
     await search.locator(".reader-none").filter({hasText:"没有找到符合"}).waitFor();
     await screenshot("catalog-no-hit",false);
@@ -517,7 +525,18 @@ async function main(){
     await page.keyboard.press("Escape");
     await researchButton("Reset · 重置").click();
     await catalogReady();
-    console.log("PASS: source scope, optional columns, alias-only hit, two names one CID, cross-table search and return");
+    assert(Math.abs((await nameHead.boundingBox()).width-adjustedWidth)<2,"remember resized columns across search views");
+    await nameGrip.focus();await page.keyboard.press("Home");
+    await search.locator(".custom-widths").waitFor({state:"detached"});
+    const verticalResults=search.getByRole("region",{name:"chemicals 表格区域"});
+    await verticalResults.evaluate(el=>{el.scrollTop=124});
+    await page.waitForFunction(()=>document.querySelector(".research-host").shadowRoot?.querySelector(".live-table-scroll")?.scrollTop>=100||
+      document.querySelector(".research-host .live-table-scroll")?.scrollTop>=100);
+    await click("goto","settings");await page.locator('#nav [data-id="queries"]').click();
+    await catalogReady();
+    assert((await verticalResults.evaluate(el=>el.scrollTop))>=100);
+    await verticalResults.evaluate(el=>{el.scrollTop=0});
+    console.log("PASS: keyboard column widths, scroll recovery, source scope, aliases, cross-table search and return");
     await search.getByRole("button",{name:"下一页",exact:true}).click();
     await search.locator(".result-page-status").filter({hasText:"26–50"}).waitFor();
     const longSubstance=records.filter({hasText:"长名称演示"});
@@ -568,6 +587,27 @@ async function main(){
     assert.equal(await dialog.locator("tbody tr").count(),14);
     assert.deepEqual(await dialog.boundingBox(),initialComparison);
     await screenshot("catalog-comparison",false);
+    const reviewFields=dialog.locator(".comparison-fields");
+    await reviewFields.locator("summary").click();
+    const reviewText=await reviewFields.innerText();
+    for(const label of ["物种","指标","时长","未换算","浓度"])assert(reviewText.includes(label),reviewText);
+    assert((await dialog.locator(".reader-results .is-different").count())>0);
+    await reviewFields.locator("summary").click();
+    const originalRecord=dialog.getByRole("button",{name:"查看记录 EX-001"});
+    await originalRecord.click();
+    const originalEvidence=dialog.locator(".comparison-source");
+    await originalEvidence.getByText("示例记录集 A",{exact:true}).waitFor();
+    for(const needle of ["0 mg/L","0 °C","尚未复核","EX-001"])assert((await originalEvidence.innerText()).includes(needle));
+    await screenshot("catalog-comparison-source",false);
+    await page.keyboard.press("Escape");
+    await originalRecord.waitFor();
+    assert(await originalRecord.evaluate(el=>el===el.getRootNode().activeElement));
+    const safety=await page.evaluate(()=>{
+      const rows=[{species:"s",value:0,unit:"mg/L",duration:0},{species:"s",value:0,unit:"µg/L",duration:0}];
+      return CatalogWorkbench.evidence.comparisonFields(rows);
+    });
+    assert.deepEqual(safety.keys,["unit"]);
+    assert(!safety.unknown.includes("时长")&&safety.unknown.includes("指标"));
     for(const width of [320,390]){
       await page.setViewportSize({width,height:840});
       const list=dialog.getByRole("region",{name:"已读记录与条件"});
@@ -597,6 +637,7 @@ async function main(){
       return contents
     }
     const readerCSV=await readComparison("导出 14 条记录");
+    assert(readerCSV.includes("comparison")&&readerCSV.includes("converted")&&readerCSV.includes("false"));
     assert(readerCSV.includes("EX-001")&&readerCSV.includes("EX-003")&&readerCSV.includes("observation_json"));
     const group=dialog.getByLabel("比较资料类型");
     for(const [type,id] of [["experiment","EX-002"],["inferred","EX-004"],["other","EX-013"]]){
@@ -1261,6 +1302,12 @@ async function main(){
     const widthsAfter=await columnWidths();
     assert(widthsAfter.every((w,i)=>Math.abs(w-widthsBefore[i])<5),"Comparison column jumped after reading");
     await screenshot("comparison");
+    const shownFields=await page.locator("#comparison-grid tbody th").count();
+    await click("ws-cmp-differences");
+    await visible("还原相同字段");
+    assert((await page.locator("#comparison-grid tbody th").count())<=shownFields);
+    await click("ws-cmp-differences");
+    assert.equal(await page.locator("#comparison-grid tbody th").count(),shownFields);
     await click("ws-cmp-focus");
     assert.equal(await page.locator("#comparison-grid .structure").count(),0);
     await screenshot("comparison-observations");

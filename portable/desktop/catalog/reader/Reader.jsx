@@ -1,7 +1,7 @@
 import React,{useEffect,useLayoutEffect,useRef,useState} from "react";
 import {useRead,useNarrow,Problem,contents,measurement,readValue,rowName,rawValue,domainNames,saveRecord,csv} from "./model.jsx";
 
-import {support,review,present,first,join,exposure,exposureText,evidenceCounts,evidenceGroup,withUnit} from "../evidence.mjs";
+import {support,review,present,first,join,exposure,exposureText,evidenceCounts,evidenceGroup,comparisonFields,withUnit} from "../evidence.mjs";
 import {LinkedRecords} from "./LinkedRecords.jsx";
 
 function canAttach(ctx,t){
@@ -58,6 +58,7 @@ function Evidence({row,network,open,ctx,table}){
    ["Standard error · 标准误",first(row.standard_error,row.se)],["p value · 显著性",first(row.p_value,row.pvalue)],
    ["Confidence interval · 置信区间",first(row.confidence_interval,row.ci)],["Statistics · 来源统计",row.statistics]];
  const id=row.source_id;
+ const [copyStatus,setCopyStatus]=useState("");
  // Only an explicit, unique identifier in the same component can supply a title.
  const sources=ctx.tables.filter(t=>!t.derived&&t.component===table?.component&&t.name==="sources"&&t.columns.includes("source_id"));
  const local=sources.filter(t=>t.source===table?.source);
@@ -69,6 +70,12 @@ function Evidence({row,network,open,ctx,table}){
    ["Provider","提供方",first(row.provider,item.provider)],["DOI","",first(row.doi,item.doi)],["Year","年份",first(row.publication_year,item.publication_year,item.year)],
    ["File","来源文件",first(row.asset_path,row.source_file,table?.source)],["Row","原始行号",row.source_row],["Review","复核状态",review(row)]];
  const substance=first(row.chemical_name,row.chemical_id,row.cid);
+ async function copyReference(){
+   const citation=join(title,first(row.publication_year,item.year),first(row.doi,item.doi),id,row.record_id,
+      ctx.components?.find(c=>c.key===table?.component)?.revision?.slice(0,12));
+   try{await navigator.clipboard.writeText(citation);setCopyStatus("已复制来源定位")}
+   catch{setCopyStatus(citation)}
+ }
  return <article className="er-record" aria-label="Evidence record / 资料记录">
   <div className="er-layout">
    <div className="er-primary">
@@ -90,14 +97,16 @@ function Evidence({row,network,open,ctx,table}){
    </div>
    <aside className="er-source" aria-label="Source and provenance / 来源与出处">
     <h2>Source <small lang="zh-CN">来源</small></h2>
-    <p className="er-source-type">{support(row)}</p>
+    <p className="er-source-type">{support(row)} · {review(row)==="未标注"?"复核状态未标注":review(row)}</p>
     {present(title)?<h3>{rawValue(title)}</h3>:<p className="er-muted">{ref.loading?"正在读取出处…":ref.data?.rows?.length>1||!link&&sources.length>1?"同一编号有多个可能的出处，请核对来源表。":"未找到可对应的来源标题"}</p>}
     <Problem result={ref}/>
     <dl className="er-provenance">{provenance.map(
       ([en,zh,v])=>present(v)?<div key={en}><dt>{en}{zh&&<small>{zh}</small>}</dt><dd>{rawValue(v)}</dd></div>:null)}</dl>
     {row.quality_note&&<p>{rawValue(row.quality_note)}</p>}
     <div className="ws-actions"><button className="ws-button" disabled={!network} onClick={network}>Network · 关系图</button>
-     <button className="ws-link" onClick={open}>Source JSON</button></div>
+     <button className="ws-link" onClick={open}>Source JSON</button>
+     <button className="ws-link" onClick={copyReference} disabled={ref.loading}>复制来源定位</button></div>
+    {copyStatus&&<p className="er-muted" role="status">{copyStatus}</p>}
    </aside>
   </div>
  </article>
@@ -107,12 +116,13 @@ function BriefList({label,children,loading}){
    {loading?<p className="reader-note">正在读取记录与条件…</p>:<ul>{children}</ul>}
  </div>
 }
-function Records({items,onOpen,comparison=false,loading=false}){
+function Records({items,onOpen,comparison=false,loading=false,assessment}){
+ const differs=(...keys)=>keys.some(k=>assessment?.keys.includes(k))?"is-different":undefined;
  const narrow=useNarrow(740),label=comparison?"已读记录与条件":"记录与条件";
  if(narrow)return <BriefList label={label} loading={loading}>{items.map((r,i)=>{
     const name=first(r.substance,r.chemical_name,r.chemical_id,r.record_id);
     return <li key={i}>
-      <div>{comparison?<strong>{name}</strong>:<button className="ws-name" onClick={()=>onOpen(r)}>{name}</button>}
+      <div>{comparison?<button className="ws-name" onClick={()=>onOpen(r)}>{name}</button>:<button className="ws-name" onClick={()=>onOpen(r)}>{name}</button>}
         <span>{measurement(r)}</span></div>
       <p>{join(first(r.property_name,r.endpoint,"指标未报告"),first(exposure(r).species,"物种未报告"))}</p>
       <p>{exposureText(r)||"暴露条件未报告"}</p>
@@ -129,11 +139,11 @@ function Records({items,onOpen,comparison=false,loading=false}){
   </tbody>:<tbody>{items.map((r,i)=>{
     const c=exposure(r),name=first(r.substance,r.chemical_name,r.chemical_id,r.record_id);
     return <tr key={i}>
-     <td>{comparison?name:<button className="ws-name" onClick={()=>onOpen(r)}>{name}</button>}<small>{r.record_id}</small></td>
-     <td>{rawValue(c.species)}</td>
-     <td>{exposureText(r,false)||"—"}</td>
-     <td>{r.property_name||r.endpoint||"—"}</td><td>{measurement(r)}</td><td>{rawValue(c.duration)}</td>
-     <td>{support(r)}<small>{r.source_id}</small></td><td>{review(r)}</td>
+     <td>{comparison?<button className="ws-name" onClick={()=>onOpen(r)} aria-label={"查看记录 "+r.record_id}>{name}</button>:<button className="ws-name" onClick={()=>onOpen(r)}>{name}</button>}<small>{r.record_id}</small></td>
+     <td className={differs("species")}>{rawValue(c.species)}</td>
+     <td className={differs("stage","medium","temperature","ph","treatment","concentration")}>{exposureText(r,false)||"—"}</td>
+     <td className={differs("endpoint")}>{r.property_name||r.endpoint||"—"}</td><td className={differs("unit","qualifier")}>{measurement(r)}</td><td className={differs("duration")}>{rawValue(c.duration)}</td>
+     <td className={differs("support")}>{support(r)}<small>{r.source_id}</small></td><td className={differs("review")}>{review(r)}</td>
     </tr>
   })}</tbody>}
  </table></div>
@@ -222,7 +232,7 @@ export function Reader({ctx,detail,open,onBack,network,selected,toggle,compare,f
         <p>{evidenceCounts(measurements)}</p></div>}
        {measurements.length?<div className="reader-evidence">{measurements.slice(0,3).map((v,i)=>
         <button key={i} onClick={()=>{select(v);change("evidence")}}>
-         <span>{v.property_name||v.record_id}<small>{join(v.species,v.record_id,support(v))}</small></span><span>{measurement(v)}</span></button>)}</div>:
+         <span>{v.property_name||v.record_id}<small>{join(exposure(v).species,exposure(v).duration,v.record_id,support(v))}</small></span><span>{measurement(v)}</span></button>)}</div>:
         <p className="profile-empty">No matching results <span lang="zh-CN">当前条件下未读取到可对应的结果。</span></p>}
       </>}
       <div className="reader-inline">
@@ -311,6 +321,22 @@ export function Comparison({ctx,picked,facets,close}){
  const unlinked=[...pages.values()].filter(p=>!p.source).length;
  const complete=!busy&&!more&&!errors.size&&!unlinked;
  const [rowOffset,paginate]=useState(0);
+ const [inspect,inspectRecord]=useState(null);
+ const prior=useRef(null),backButton=useRef(null);
+ function preview(row){
+   const button=dialog.current.getRootNode().activeElement;
+   const table=dialog.current.querySelector(".reader-results,.reader-brief");
+   prior.current={button,table,offset:table?.scrollTop,x:table?.scrollLeft};
+   inspectRecord(row)
+ }
+ useLayoutEffect(()=>{
+   if(inspect){backButton.current?.focus();return}
+   if(prior.current){
+     const {button,table,offset,x}=prior.current;
+     if(table){table.scrollTop=offset;table.scrollLeft=x}
+     button?.focus({preventScroll:true});prior.current=null
+   }
+ },[inspect]);
  const groups=[["all","全部类型"],["experiment","实验结果"],["inferred","推定注释"],["pending","待核对记录"],["predictions","模型预测"],["other","其他或未标注"]];
  const coverage=tab==="coverage",type=tab==="predictions"?"predictions":group;
  const rows=coverage?picked.map(item=>{
@@ -319,16 +345,23 @@ export function Comparison({ctx,picked,facets,close}){
      records:p?.observations.length,reading:errors.has(item.id)?"读取失败":!p?"尚未读取":!p.source?"无法关联":p.more?"还有记录":"已读完",link:p?.link}
  }):type==="all"?all:all.filter(row=>evidenceGroup(row)===type);
  const shown=rows.slice(rowOffset,rowOffset+50);
+ const assessment=!coverage&&rows.length>1?comparisonFields(rows):null;
  const download=()=>{
    const tables=[...new Set([...picked.map(i=>i.table),...[...pages.values()].map(p=>p.source)].filter(Boolean))];
    const query={tables,criteria:evidenceFilters(facets),selection_size:picked.length,loaded:pages.size,
      source_records:all.length,exported_rows:rows.length,pending_or_failed:picked.length-[...pages.values()].filter(p=>!p.more).length,
-     unlinked,group:coverage?"coverage":type};
+     unlinked,group:coverage?"coverage":type,comparison:assessment?{different:assessment.different,missing:assessment.unknown,units:assessment.units,converted:false}:undefined};
    const records=coverage?rows:rows.map(({original,...row})=>({...row,support_label:support(original),review_label:review(original),observation_json:JSON.stringify(original)}));
    csv(ctx,coverage?"selected-substances-summary.csv":"selected-"+type+".csv",records,coverage?"comparison_summary":"comparison_records",query,complete)
  };
- return <dialog ref={dialog} className="sn-compare-dialog" aria-label="Compare substances · 比较所选物质" onCancel={e=>{e.preventDefault();close()}}>
-  <section className="ws-compare">
+ return <dialog ref={dialog} className="sn-compare-dialog" aria-label="Compare substances · 比较所选物质" onCancel={e=>{e.preventDefault();if(inspect)inspectRecord(null);else close()}}>
+  {inspect&&<section className="comparison-source"><button className="ws-link" ref={backButton} onClick={()=>inspectRecord(null)}>← 返回比较</button>
+    <Evidence ctx={ctx} row={inspect.original} table={ctx.tables.find(t=>t.id===inspect.observation_table)}
+     open={()=>saveRecord(ctx,"observation.json",{record:inspect.original},"observation",{table:inspect.observation_table,record_id:inspect.record_id})}
+     network={present(inspect.record_id)&&inspect.observation_table?()=>{close();ctx.network({table:inspect.observation_table,
+       filters:[{field:"record_id",op:"eq",value:String(inspect.record_id)}]})}:null}/>
+  </section>}
+  <section className="ws-compare" hidden={!!inspect}>
    <div className="ws-section-title"><div><h2>已选物质比较</h2>
     <p role="status">{busy?"正在读取 · "+pages.size+" / "+picked.length+" 种物质":picked.length+" 种物质"}
       {(!busy||pages.size>0)&&<> · {all.length} 条{complete?"符合当前条件的":"已读取的"}结果</>}{!busy&&!complete?" · 仅含已读部分":""}</p></div>
@@ -349,6 +382,12 @@ export function Comparison({ctx,picked,facets,close}){
        {groups.map(([id,title])=><option key={id} value={id}>{title} · {id==="all"?all.length:all.filter(r=>evidenceGroup(r)===id).length}</option>)}
      </select>}
     </div>
+    {assessment&&<details className="comparison-fields">
+     <summary>{assessment.caution}<span> · 已读 {rows.length} 条，查看核对项</span></summary>
+     <p>有差异　{assessment.different.join("、")||"已报告字段未见差异"}</p>
+     {!!assessment.unknown.length&&<p>有缺项　{assessment.unknown.join("、")}</p>}
+     <p>报告单位　{assessment.units.join("、")||"未报告"}。保留原始数值，未换算。点击物质名称可回看来源。</p>
+    </details>}
     {coverage&&narrow?<BriefList label="资料概览">{shown.map((item,i)=><li key={i}>
       <div><strong>{item.name}</strong><span>{item.reading}</span></div>
       <p>{join(item.key,item.families,item.formula)}</p>
@@ -358,7 +397,7 @@ export function Comparison({ctx,picked,facets,close}){
      </tr></thead><tbody>{shown.map((item,i)=><tr key={i}><td>{item.name}</td><td>{item.key}</td><td>{item.families||"—"}</td>
        <td>{item.formula||"—"}</td><td>{item.records??"—"}</td><td>{item.reading}</td><td>{item.link}</td></tr>)}</tbody></table></div>:
      !rows.length&&!busy?<p className="reader-note">{type==="predictions"?"已读记录中没有标记为模型预测的资料。":"已读记录中没有符合当前类型的资料。"}</p>:
-     <Records key={type+":"+rowOffset} items={shown} comparison loading={busy&&!rows.length}/>}
+     <Records key={type+":"+rowOffset} items={shown} comparison onOpen={preview} assessment={assessment} loading={busy&&!rows.length}/>}
    {rows.length>50&&<div className="ws-actions">
      <button className="ws-link" onClick={()=>paginate(rowOffset-50)} disabled={!rowOffset}>上一页</button>
      <span>{rowOffset+1}–{rowOffset+shown.length} / {rows.length}</span>

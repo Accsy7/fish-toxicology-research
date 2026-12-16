@@ -58,6 +58,39 @@ export function exposureText(row,includeTime=true){
   const v=exposure(row);
   return join(v.medium,v.stage,v.treatment,v.concentration,v.temperature,present(v.ph)?"pH "+v.ph:null,includeTime?v.duration:null)
 }
+// Compare reported fields conservatively. Case matters for unit symbols.
+// Missing values never certify comparability or turn zero into an unknown.
+export function comparisonFields(rows){
+  const fields=[
+    ["endpoint","指标",r=>first(r.property_name,r.endpoint)],
+    ["unit","结果单位",r=>first(r.unit,r.result_unit)],
+    ["species","物种",(_,c)=>c.species],["duration","时长",(_,c)=>c.duration],
+    ["stage","发育阶段",(_,c)=>c.stage],["medium","介质",(_,c)=>c.medium],
+    ["treatment","暴露方式",(_,c)=>c.treatment],["concentration","浓度",(_,c)=>c.concentration],
+    ["temperature","温度",(_,c)=>c.temperature],["ph","pH",(_,c)=>c.ph],
+    ["qualifier","限定符",r=>r.qualifier],["support","资料类型",r=>support(r)],
+    ["review","复核状态",r=>review(r)]
+  ];
+  const values=new Map(fields.map(([key])=>[key,new Set()]));
+  const blanks=new Set();
+  for(const row of rows){
+    const c=exposure(row);
+    for(const [key,,get] of fields){
+      const value=get(row,c);
+      if(!present(value)||String(value).trim()===""){blanks.add(key);continue}
+      values.get(key).add(String(value).trim());
+    }
+  }
+  const changed=fields.filter(([key])=>values.get(key).size>1);
+  const missing=fields.filter(([key])=>blanks.has(key)&&
+    (["unit","species","endpoint","duration","stage","medium"].includes(key)||values.get(key).size));
+  const different=changed.map(([,label])=>label),unknown=missing.map(([,label])=>label);
+  const units=[...values.get("unit")],keys=changed.map(([key])=>key);
+  const caution=units.length>1?"结果单位不同，请分开核对":blanks.has("unit")?"部分记录未报告结果单位":
+    keys.some(k=>!["review","support"].includes(k))?"实验指标或条件有差异":
+    keys.includes("support")?"资料类型不同":unknown.length?"实验条件有缺项":"仍需核对实验设计";
+  return {keys,different,unknown,units,caution};
+}
 export function evidenceCounts(rows){
   const counts=new Map();
   for(const row of rows){

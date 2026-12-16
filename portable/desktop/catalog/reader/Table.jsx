@@ -1,4 +1,4 @@
-import React,{useEffect,useState} from "react";
+import React,{useEffect,useRef,useState} from "react";
 import {SearchPicker} from "../SearchPicker.jsx";
 export function ResultPager({kind,result,settings,onChange,loading=false}){
  const {offset=0,limit=25}=settings||{},page=Math.floor(offset/limit)+1,total=result?.total;
@@ -22,10 +22,58 @@ export function ResultPager({kind,result,settings,onChange,loading=false}){
  </nav>;
 }
 
-export function SortableTable({rows,columns,title,sort,onSortChange,onOpen,stale=false}){
- return <table className="live-sortable-table" aria-label={title} data-reviewed-rows><thead><tr>{columns.map(column=>{
+const clampWidth=n=>Math.max(90,Math.min(960,Math.round(n)));
+
+function Grip({column,width,resize,reset}){
+ const drag=useRef(null);
+ const [measured,measure]=useState(120);
+ const size=target=>target.parentElement.getBoundingClientRect().width;
+ const pointerEnd=e=>{
+   if(!drag.current)return;
+   drag.current=null;
+   if(e.currentTarget.hasPointerCapture(e.pointerId))e.currentTarget.releasePointerCapture(e.pointerId);
+ };
+ return <span role="separator" tabIndex={0} className="column-grip" aria-orientation="vertical"
+   aria-valuemin={90} aria-valuemax={960} aria-valuenow={clampWidth(width??measured)}
+   aria-label={"调整列宽 "+column.label} title="拖动或按左右方向键调整列宽。双击或按 Home 恢复默认列宽。"
+   onFocus={e=>measure(size(e.currentTarget))}
+   onPointerDown={e=>{
+     if(e.button!==0)return;
+     e.preventDefault();e.currentTarget.focus({preventScroll:true});
+     drag.current={start:e.clientX,width:size(e.currentTarget)};
+     e.currentTarget.setPointerCapture(e.pointerId);
+   }}
+   onPointerMove={e=>{if(drag.current)resize(column.field,drag.current.width+e.clientX-drag.current.start)}}
+   onLostPointerCapture={()=>{drag.current=null}} onPointerUp={pointerEnd} onPointerCancel={pointerEnd}
+   onDoubleClick={reset} onKeyDown={e=>{
+     if(!["ArrowLeft","ArrowRight","Home"].includes(e.key))return;
+     e.preventDefault();e.stopPropagation();
+     if(e.key==="Home")reset();
+     else resize(column.field,size(e.currentTarget)+(e.key==="ArrowLeft"?-1:1)*(e.shiftKey?32:12));
+   }}/>
+}
+
+export function SortableTable({rows,columns,title,sort,onSortChange,onOpen,stale=false,memory,layoutKey}){
+ const table=useRef(null);
+ const [widths,setWidths]=useState(()=>memory?.columnWidths?.[layoutKey]);
+ function apply(value){
+   if(memory)(memory.columnWidths??={})[layoutKey]=value;
+   setWidths(value);
+ }
+ function resize(field,width){
+   const cells=table.current.tHead.rows[0].cells;
+   const current=Object.fromEntries(columns.map((c,i)=>[c.field,Math.round(cells[i].getBoundingClientRect().width)]));
+   apply({...widths,...current,[field]:clampWidth(width)});
+ }
+ const sizes=widths&&columns.map(c=>widths[c.field]??(c.field==="__select"?54:160));
+ const style=sizes?{width:sizes.reduce((a,b)=>a+b,0),minWidth:0,tableLayout:"fixed"}:undefined;
+ return <table ref={table} className={"live-sortable-table"+(sizes?" custom-widths":"")} style={style} aria-label={title} data-reviewed-rows>
+  {sizes&&<colgroup>{columns.map((c,i)=><col key={c.field} style={{width:sizes[i]}}/>)}</colgroup>}
+  <thead><tr>{columns.map(column=>{
   const active=column.field===sort?.field,next=active&&sort.direction==='asc'?'desc':'asc';
   const order=column.sortType==='number'?(next==='asc'?'从小到大':'从大到小'):(next==='asc'?'A–Z':'Z–A');
-  return <th key={column.field} scope="col" data-field={column.field} data-numeric={column.sortType==='number'||undefined} aria-sort={column.sortable?(active?(sort.direction==='asc'?'ascending':'descending'):'none'):undefined}>{column.sortable?<button type="button" className="file-sort-button" aria-label={column.label+'按'+order+'排序'} title={column.label+' · '+order+' · 当前条件下全部匹配记录'} onClick={()=>onSortChange({field:column.field,direction:next})}><span>{column.label}</span><span className="file-sort-mark" aria-hidden="true">{active?(sort.direction==='asc'?'↑':'↓'):'↕'}</span></button>:column.label}</th>;
+  return <th key={column.field} scope="col" data-field={column.field} data-numeric={column.sortType==='number'||undefined} aria-sort={column.sortable?(active?(sort.direction==='asc'?'ascending':'descending'):'none'):undefined}>{column.sortable?<button type="button" className="file-sort-button" aria-label={column.label+'按'+order+'排序'} title={column.label+' · '+order+' · 当前条件下全部匹配记录'} onClick={()=>onSortChange({field:column.field,direction:next})}><span>{column.label}</span><span className="file-sort-mark" aria-hidden="true">{active?(sort.direction==='asc'?'↑':'↓'):'↕'}</span></button>:column.label}
+    {memory&&column.field!=="__select"&&<Grip column={column} width={widths?.[column.field]} resize={resize} reset={()=>apply(null)}/>}
+   </th>;
  })}</tr></thead><tbody>{rows.length?rows.map((row,index)=><tr key={index}>{columns.map((column,columnIndex)=><td key={column.field} data-field={column.field} data-numeric={column.sortType==='number'||undefined}>{columnIndex===0&&onOpen&&!column.renderCell?<button type="button" className="data-text-action" onClick={()=>onOpen(row)} aria-label={'Open '+index}>{column.renderCell?column.renderCell(row[column.field],row):row[column.field]??'—'}</button>:column.renderCell?column.renderCell(row[column.field],row):row[column.field]??'—'}</td>)}</tr>):<tr><td colSpan={columns.length} className="file-table-empty">{stale?'':'暂无匹配记录'}</td></tr>}</tbody></table>;
 }

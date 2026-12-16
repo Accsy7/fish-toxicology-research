@@ -185,13 +185,15 @@ function drawComparison(c){
   const group=compareGroup(c),results=group.map(i=>c.loaded.get(i.id));
   const pending=group.filter(i=>!c.loaded.has(i.id)).length;
   const n=group.length-pending;
+  const assessment=CatalogWorkbench.evidence.comparisonFields(results.flatMap(p=>p?.observations||[]));
   const button=$('[data-act="ws-cmp-export"]',modal);
   button.disabled=!c.loaded.size;
   $("#comparison-status").innerHTML=`<span>本组已读取 <b>${n} / ${group.length}</b>　·　共 ${nfmt(c.loaded.size)} 种</span>
     <progress value="${n}" max="${group.length}"></progress>
     ${c.busy?btn("ws-cmp-stop","停止读取","link"):pending?btn("ws-cmp-resume",c.stopped?"继续读取":"重试失败项","link"):""}
     ${btn("ws-cmp-focus",c.focus?"显示全部字段":"只看实验与性质","link")}
-    <small>保留来源单位。展开记录可查看原文和实验条件。</small>`;
+    ${group.length>1&&!c.focus?btn("ws-cmp-differences",c.differences?"还原相同字段":"只看差异字段","link"):""}
+    <small>${n>1?esc(assessment.caution)+"。":""}保留来源单位。展开记录可查看原文和实验条件。</small>`;
   const header=group.map((v,i)=>{
     const d=lowFields(results[i]?.record);
     const name=d.preferred_name||d.name||d.name_zh||d.title||v.name;
@@ -205,6 +207,8 @@ function drawComparison(c){
     ["物质说明",(p,d)=>d.note||d.formulation||d.description]];
   const values=keys.map(([label,read])=>{
     const cells=results.map(p=>p&&read(p,lowFields(p.record)));
+    const distinct=new Set(cells.map(v=>v==null||v===""?null:valueText(v)));
+    if(c.differences&&n===group.length&&group.length>1&&distinct.size<2)return "";
     return cells.some(v=>v!=null&&v!=="")?line(label,cells):""
   }).join("");
   const structures=results.map(p=>sourceStructure(p?.record));
@@ -293,6 +297,9 @@ async function compareAction(a,id,b){
   }
   const c=work.compare;
   if(!compareCurrent(c))return;
+  if(a==="differences"){
+    c.differences=!c.differences;drawComparison(c);$('[data-act="ws-cmp-differences"]',modal)?.focus();return
+  }
   if(a==="focus"){
     c.focus=!c.focus;
     $("#comparison-grid").scrollTop=0;drawComparison(c);return

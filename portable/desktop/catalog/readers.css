@@ -389,3 +389,37 @@ table{border-collapse:collapse;border-spacing:0;text-align:left}
     max-height:clamp(150px,calc(100dvh - 303px),260px)
   }
 }
+
+/* The natural table stays unchanged until a width is explicitly adjusted. */
+.reader-root .workspace .catalog-result-list .live-sortable-table th:has(.column-grip){position:sticky;top:0}
+.reader-root .workspace .column-grip{
+  position:absolute;inset:0 0 0 auto;width:11px;cursor:col-resize;
+  display:flex;justify-content:center;align-items:center;touch-action:none;user-select:none
+}
+.reader-root .workspace .column-grip::after{content:"";width:1px;height:42%;background:#d6e2e7}
+.reader-root .workspace .column-grip:is(:focus-visible,:hover,:active)::after{height:70%;width:2px;background:#0b7592}
+.reader-root .workspace .column-grip:focus-visible{outline:1px solid #137993;outline-offset:-1px}
+.reader-root .workspace .live-sortable-table.custom-widths :is(td,th,.file-sort-button,.ws-name){
+  min-width:0!important;width:auto!important;white-space:normal!important;overflow-wrap:anywhere;max-width:100%
+}
+.reader-root .workspace .live-sortable-table.custom-widths .file-sort-button span:first-child{min-width:0;overflow-wrap:anywhere}
+
+.reader-root .workspace .comparison-fields{
+  flex:none;margin:0 0 8px;padding:0 2px;font-size:12px;color:#526979;line-height:1.6;overflow-wrap:anywhere
+}
+.reader-root .workspace .comparison-fields summary{cursor:pointer;color:#32596c;padding:4px 0}
+.reader-root .workspace .comparison-fields summary span{color:#546b78}
+.reader-root .workspace .comparison-fields p{font-size:inherit;margin:3px 0}
+.reader-root .workspace .reader-results td.is-different{background:#f4f8fa;color:#264d5f}
+.reader-root .workspace .reader-results td.is-different:first-child{box-shadow:inset 2px 0 #c8dfe7}
+.reader-root .workspace.workspace-search-frame .sn-compare-dialog .ws-compare[hidden]{display:none}
+.reader-root .workspace .comparison-source{height:100%;box-sizing:border-box;overflow:auto;padding:18px 22px;overscroll-behavior:contain}
+.reader-root .workspace .comparison-source>.ws-link{
+  position:sticky;top:0;background:white;padding:6px 10px;z-index:2;color:#146685
+}
+.reader-root .workspace .comparison-source .er-record{margin:12px 0;padding:0;max-width:100%}
+@media(max-width:740px){
+ .reader-root .workspace .comparison-source{padding:8px 12px}
+ .reader-root .workspace .comparison-source .er-layout{display:block}
+ .reader-root .workspace .comparison-fields{line-height:1.5;margin-bottom:4px}
+}

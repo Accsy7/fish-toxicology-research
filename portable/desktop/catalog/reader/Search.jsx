@@ -29,9 +29,10 @@ function Menu({name,title,meta,facets,set,read}){
  return <SearchPicker label={title} selected={chosen} options={items} maxVisible={100} query={draft} onQueryChange={change}
   onChange={ids=>set(name,ids)} suffix={partial?"可继续输入名称或编号":undefined}/>
 }
-function Filters({read,table,kind,facets,setFacets,term,onSearch,actions,reset,meta}){
+function Filters({read,table,kind,facets,setFacets,term,onSearch,actions,reset,meta,memory}){
  const fields=meta?.options||{};
- const [expanded,toggleFilters]=useState(false);
+ const [expanded,toggleFilters]=useState(()=>!!memory.expanded);
+ useLayoutEffect(()=>{memory.expanded=expanded},[expanded,memory]);
  const count=Object.values(facets).filter(value=>value?.length).length;
  const collapsible=!!(fields.class||fields.species&&kind!=="species"||fields.support);
  const set=(key,value)=>{
@@ -77,7 +78,7 @@ function fieldsFor(kind){
  if(kind==="sources")return [["title","Source"],["publication_year","Year"],["doi","DOI"],["pmid","PMID"]];
  return [["name","Record / 记录"],[kind==="genes"?"gene_id":kind==="proteins"?"protein_id":"pathway_id","ID"],["scientific_name","Species"],["provider","Source"],["support_type","Support"]];
 }
-function CatalogTable({table,kind,hidden=[],rows,term,open,toggle,selected,identity,sort,onSort,stale}){
+function CatalogTable({table,kind,memory,layoutKey,hidden=[],rows,term,open,toggle,selected,identity,sort,onSort,stale}){
  const columns=fieldsFor(kind).filter(([field])=>!hidden.includes(field)).map(([field,label],index)=>{
   const names=contents({},field).fields;
   const key=findField(table,...names);
@@ -103,7 +104,7 @@ function CatalogTable({table,kind,hidden=[],rows,term,open,toggle,selected,ident
  const bySort=columns.find(c=>c.original===sort?.field&&c.sortable);
  return <div className={"live-table-block"+(stale?" is-stale":"")} aria-busy={!!stale}>
   <div className="dashboard-component"><div className="live-table-scroll" tabIndex={0} role="region" aria-label={kind+" 表格区域"}>
-   <SortableTable rows={rows} columns={columns} title={kind} sort={bySort&&{field:bySort.field,direction:sort.direction}}
+   <SortableTable key={layoutKey} memory={memory} layoutKey={layoutKey} rows={rows} columns={columns} title={kind} sort={bySort&&{field:bySort.field,direction:sort.direction}}
      onSortChange={s=>onSort({...s,field:columns.find(c=>c.field===s.field).original})} stale={stale}/>
   </div></div></div>
 }
@@ -127,7 +128,7 @@ function Columns({kind,hidden=[],change}){
    onChange={e=>change(e.target.checked?hidden.filter(k=>k!==key):[...hidden,key])}/>{label}</label>)}
  </fieldset>
 }
-function Result({kind,table,term,query,ctx,settings,active,hidden,toggle,selected,open,onPage,onSort,saveResult}){
+function Result({kind,table,term,query,ctx,settings,active,hidden,layoutKey,toggle,selected,open,onPage,onSort,saveResult}){
  const result=useRead(ctx.read,"browse",query,term||query.facets?.stage?260:25);
  const el=useRef(null),ready=result.data;
  const key=JSON.stringify(query);
@@ -137,6 +138,7 @@ function Result({kind,table,term,query,ctx,settings,active,hidden,toggle,selecte
      if(!scroller)return;
      const saved=ctx.memory.positions?.[kind];
      if(saved?.key===key){scroller.scrollTop=saved.top;scroller.scrollLeft=saved.left}
+     else{scroller.scrollTop=0;scroller.scrollLeft=0}
      const keep=()=>{(ctx.memory.positions??={})[kind]={key,top:scroller.scrollTop,left:scroller.scrollLeft}};
      scroller.addEventListener("scroll",keep,{passive:true});
      return ()=>scroller.removeEventListener("scroll",keep)
@@ -150,7 +152,7 @@ function Result({kind,table,term,query,ctx,settings,active,hidden,toggle,selecte
    {ready&&!rows.length&&!query.offset?
      <div className="reader-none" role="status"><p>在{table.title||table.name}中没有找到符合条件的记录。</p>
       {active&&<SearchLinks ctx={ctx} term={term} kind={kind}/>}</div>:
-     <CatalogTable {...{kind,table,term,hidden,rows,toggle,selected,onSort,identity:ctx.identity,sort:settings.sort}}
+     <CatalogTable layoutKey={layoutKey} memory={ctx.memory} {...{kind,table,term,hidden,rows,toggle,selected,onSort,identity:ctx.identity,sort:settings.sort}}
      open={index=>open({kind,table,rows,index,query})} stale={!ready}/>}
    {(!ready||rows.length>0||query.offset>0)&&<ResultPager kind={kind} settings={query} result={{total:ready?.total,returned:rows.length,has_more:!!ready?.more,error:result.error}} loading={result.loading} onChange={onPage}/>}
  </section>
@@ -194,8 +196,10 @@ export function Search(ctx){
    surface.classList.toggle("is-profile",!!detail);
    surface.classList.toggle("is-result-reading",!!domainNames[detail?.kind]);
    if(detail)frame.current.scrollTop=0;
-   else frame.current.scrollTop=memory.listScroll||0;
  },[options,detail]);
+ useLayoutEffect(()=>{
+   if(!detail&&ready)frame.current.scrollTop=memory.listScroll||0;
+ },[ready,detail,collection]);
  useLayoutEffect(()=>{
    const activeFilters=collection!=="chemicals"||term.trim()||Object.keys(facets).length;
    ctx.currentScope(ready&&activeFilters?activeQuery:null)
@@ -243,7 +247,7 @@ export function Search(ctx){
  </div>;
  return <>
    <div className="ws-search-filters" hidden={!!detail}>
-    <Filters table={first} kind={visible[0]} term={term} onSearch={term=>filter({term})} read={read} facets={facets} setFacets={facets=>filter({facets})}
+    <Filters memory={memory} table={first} kind={visible[0]} term={term} onSearch={term=>filter({term})} read={read} facets={facets} setFacets={facets=>filter({facets})}
       meta={meta.data} reset={()=>filter({term:"",facets:{}})} actions={actions}/>
     <Problem result={meta}/>
    </div>
@@ -259,7 +263,8 @@ export function Search(ctx){
        <button data-act="goto" data-id="papers" onClick={()=>go("papers")}>个人文档</button>
      </div>
     </nav>
-    <section className={"ws-catalog-body"+(!detail?" is-catalog-list":"")+(!detail&&visible.length===1?" is-single-collection":"")} ref={frame}>
+    <section className={"ws-catalog-body"+(!detail?" is-catalog-list":"")+(!detail&&visible.length===1?" is-single-collection":"")} ref={frame}
+        onScroll={e=>{if(!detail&&ready)memory.listScroll=e.currentTarget.scrollTop}}>
      {detail&&<Reader {...{ctx,detail,selected,toggle,facets,network}} key={detail.kind+":"+detail.index}
        open={setDetail} onBack={()=>setDetail(null)} compare={()=>setCompare(true)}/>}
      <div className="research-list" hidden={!!detail}>
@@ -290,7 +295,7 @@ export function Search(ctx){
       {!visible.length&&<div className="ws-empty"><p>{pickKinds?.some(([id])=>map[id])?"请选择资料类别。":"当前版本尚未接入这类资料。"}</p>
         <button className="ws-link" onClick={()=>go("library")}>Data &amp; versions · 管理资料</button></div>}
       <div className={"catalog-result-list"+(visible.length===1?" is-single":"")}>
-       {visible.map(k=><Result key={k} kind={k} table={map[k]} query={queries[k]} active={visible.length===1}
+       {visible.map(k=><Result key={k} kind={k} layoutKey={visibilityKey(k)} table={map[k]} query={queries[k]} active={visible.length===1}
          settings={pages[k]||{}} onPage={page=>configure(k,page)} onSort={sort=>configure(k,{sort,offset:0})}
          {...{term,ctx,toggle,selected,saveResult}} hidden={hiddenColumns(k)} open={openDetail}/>)}
       </div>
