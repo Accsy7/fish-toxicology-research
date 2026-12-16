@@ -391,6 +391,7 @@ async function main(){
     await page.fill("#restore-sha",sum);await click("ws-restore-plan");
     await page.locator('[data-act="ws-restore-start"]').waitFor();
     assert.equal(await page.locator(".restore-versions .version-short").count(),4);
+    await visible("仅修复异常文件");
     await screenshot("restore");
     await click("ws-restore-start");
     await page.locator(".task").first().locator(".badge.green").waitFor();
@@ -418,6 +419,13 @@ async function main(){
     assert(!record.checks.some(x=>x.kind==="species"));
     assert(!/虚构同义词|资料库接收区|合成替代原件|[a-z]:\\/i.test(proof));
     await click("close");
+    await click("goto","library");await click("ws-restore-library");
+    await page.fill("#restore-path",path.join(backupDir,libraryZip));
+    await page.fill("#restore-sha",sum);await click("ws-restore-plan");
+    await click("ws-repair-start");
+    await page.locator(".task").first().filter({hasText:"修复 0 份"}).waitFor();
+    await page.locator(".task").first().locator('[data-act="verify-library"]').waitFor();
+    console.log("PASS: matching verified archive permits repair without duplicating healthy files");
     await click("goto","library");await click("goto","settings");
     await page.locator('[data-act="verify-library"]').waitFor();
     await click("goto","library");await click("look","names");

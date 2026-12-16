@@ -140,6 +140,76 @@ class Documents(unittest.TestCase):
         with self.assertRaises(Fault):
             plan(self.app,self.key,dict(path=str(restored.root/".fish-v2"/"exports"/selected["file"])))
 
+    def test_only_damaged_files_repaired_and_relocatable_again(self):
+        import gzip
+        from restore_v2 import plan
+        from queries_v2 import match_names
+        note=self.folder/"original.txt"
+        note.write_bytes(b"keep intact")
+        self.job("personal_import",paths=[str(note)])
+        names=self.folder/"names.gz"
+        names.write_bytes(gzip.compress(b"516\tSame Version\n"))
+        self.job("names_local",path=str(names))
+        initial=Snapshot(self.app,self.key)
+        saved=self.job("export_library",format="zip",scope="all",query={},tables=[],token=initial.token)
+        archive=initial.root/".fish-v2"/"exports"/saved["file"]
+        args=dict(path=str(archive),sha256=saved["sha256"])
+        self.assertTrue(plan(self.app,self.key,args)["can_repair"])
+        same=self.job("repair_library",token=initial.token,**args)
+        self.assertEqual(same["repaired"],0)
+        self.assertNotIn("transfer",same)
+        self.assertEqual(initial.ids,Snapshot(self.app,self.key).ids)
+        target=self.folder/"restored-again"
+        target.mkdir()
+        self.key=self.app.connect("new",str(target))["library"]
+        preview=plan(self.app,self.key,args)
+        self.assertFalse(preview["can_repair"])
+        self.job("restore_library",token=preview["token"],**args)
+        snap=Snapshot(self.app,self.key)
+        bucket=next(r for r in snap.pins["names"].data["files"] if r.endswith(".parquet"))
+        index=snap.path("names",bucket)
+        item=snap.pins["personal"].data["items"][0]["path"]
+        bad=snap.path("personal",item)
+        old=bad.stat()
+        bad.write_bytes(b"?"*old.st_size)
+        os.utime(bad,ns=(old.st_atime_ns,old.st_mtime_ns))
+        index.rename(index.with_suffix(".detached"))
+        self.assertTrue(plan(self.app,self.key,args)["can_repair"])
+        for alternate,expected in [({**args,"sha256":"0"*64},"hash_mismatch"),(args,"space")]:
+            with patch("restore_v2.check_room",side_effect=Fault("space")):
+                key=self.app.enqueue(self.key,"repair_library",dict(token=snap.token,**alternate),uid())
+                end=time.monotonic()+15
+                while time.monotonic()<end:
+                    job=self.app.store.get("job",key)
+                    if job["status"] not in ("queued","running"):
+                        break
+                    time.sleep(.03)
+                self.assertEqual(json.loads(job["error"])["code"],expected)
+                self.assertEqual(snap.ids,Snapshot(self.app,self.key).ids)
+        proof=self.job("repair_library",token=snap.token,**args)
+        self.assertEqual(proof["repaired"],2)
+        self.assertGreaterEqual(proof["copied"],2)
+        self.assertGreaterEqual(proof["reused"],1)
+        self.assertFalse(index.exists())
+        self.assertEqual(bad.read_bytes(),b"?"*old.st_size)
+        self.assertEqual(note.read_bytes(),b"keep intact")
+        clean=Snapshot(self.app,self.key)
+        self.assertNotEqual(clean.ids,snap.ids)
+        self.assertEqual(clean.pins["personal"].data["database"],snap.pins["personal"].data["database"])
+        self.assertEqual(int(match_names(clean.pins["names"],"Same Version",5,0)[0][0]["cid"]),516)
+        self.assertEqual(clean.path("personal",clean.pins["personal"].data["items"][0]["path"]).read_bytes(),note.read_bytes())
+        report=self.job("verify_library")["verification"]
+        self.assertTrue(report["file_integrity"] and report["readback_ok"] and report["archive_matches"])
+        self.assertFalse(report["verified_recovery"])
+        self.assertEqual(self.job("repair_library",token=clean.token,**args)["repaired"],0)
+        again=self.job("export_library",format="zip",scope="all",query={},tables=[],token=clean.token)
+        backup=clean.root/".fish-v2"/"exports"/again["file"]
+        target=self.folder/"moved-once-more"
+        target.mkdir()
+        self.key=self.app.connect("new",str(target))["library"]
+        self.job("restore_library",token=Snapshot(self.app,self.key).token,path=str(backup),sha256=again["sha256"])
+        self.assertTrue(self.job("verify_library")["verification"]["readback_ok"])
+
     def test_standalone_backup_partial_restore_and_restart(self):
         import gzip
         from exports_v2 import metadata

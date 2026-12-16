@@ -42,7 +42,7 @@ const dataViews={library:["Downloads","整库下载"],coverage:["Coverage","收�
 const views={...topViews,...dataViews,...searchViews,tasks:["Tasks","任务记录"],inventory:["Files","本地文件"]};
 const labels={...Object.fromEntries(Object.entries(extraSources).map(([k,v])=>["legacy-"+k,v])),personal:"个人文档",supplement:"其他来源",base:"基础库",names:"PubChem 同义词",documents:"个人文献",pubchem:"PubChem 分子结构",
   bioassay:"PubChem BioAssay",ecotox:"EPA ECOTOX",pathways:"Reactome 与 GOA",archive:"独立归档文件"};
-const jobs={...labels,verify_library:"核验当前库",catalog_zip:"导入 .21 换机清单",base_media:"恢复基础分发库",restore_library:"恢复整库归档",adopt_legacy:"接入旧版资料",export_library:"导出资料",personal_import:"导入个人文档",personal_embed:"建立语义索引",personal_restore:"恢复文档备份",personal_index:"解析已有文献",ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
+const jobs={...labels,verify_library:"核验当前库",catalog_zip:"导入 .21 换机清单",base_media:"恢复基础分发库",restore_library:"恢复整库归档",repair_library:"从备份修复",adopt_legacy:"接入旧版资料",export_library:"导出资料",personal_import:"导入个人文档",personal_embed:"建立语义索引",personal_restore:"恢复文档备份",personal_index:"解析已有文献",ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
   rollback:"切换数据版本",verify:"重新核验版本",example:"建立示例库"};
 const states={queued:"排队中",running:"执行中",cancelling:"正在停止",complete:"已完成",cancelled:"已停止",
   failed:"失败",blocked:"需要处理",interrupted:"已中断"};
@@ -271,13 +271,15 @@ function recoveryAction(j){
     return btn("retry","继续任务","secondary",j.id,"right");
   const local={
     names_local:["import","重选同义词原件"],ecotox_local:["import-epa","重选归档"],
-    base_media:["ws-base-media","核对附件"],restore_library:["ws-restore-library","重选备份"],
+    base_media:["ws-base-media","核对附件"],restore_library:["ws-restore-library","重选备份"],repair_library:["ws-restore-library","重选备份"],
     catalog_zip:["ws-zip-list","重选换机包"],archive:["archive","重新核对来源"],
     adopt_legacy:["ws-old-data","重选资料目录"],personal_restore:["ws-restore-papers","重选备份"],
     personal_import:["goto","重新导入","papers"],personal_embed:["goto","查看文档设置","papers"],
     export_library:["goto","重新选择范围","library"],rollback:["goto","核对版本","versions"],
     verify:["goto","核对版本","versions"],documents:["goto","核对资料","library"]
   };
+  if(["missing","hash_mismatch","bad_index"].includes(code)&&["verify_library","verify","audit"].includes(j.kind)&&!sample())
+    return btn("ws-restore-library","从备份修复","secondary")+btn("goto","核对版本","link","versions");
   if(code==="busy"||code==="locked")return btn("retry","重新检查","secondary",j.id);
   if(["permission","space","no_library"].includes(code))
     return btn("switch","选择资料库","link")+btn("retry","处理后重试","secondary",j.id);
@@ -384,7 +386,7 @@ function taskRow(j){
     ${ok&&r.file&&j.kind==="export_library"?`<p class="path">${r.backup_folder?esc(r.backup_folder)+"<br>":""}${bytes(r.bytes)}　·　SHA-256　${esc(r.sha256)}</p>`:""}
     ${checks?`<ul class="checks">${checks}</ul>`:""}
     <div class="task-footer"><small>${esc(j.id.slice(0,8))} ${j.parent_id?" · 接续任务":""}</small>
-    ${actions(ok&&r.file&&j.kind==="export_library"?btn("ws-digest","复制摘要","link",j.id,"copy"):"",ok&&r.file&&j.kind==="export_library"?r.backup_folder?btn("open-backup","打开备份目录","secondary",j.id,"library"):btn("open","打开导出目录","secondary","exports","library"):"",!offset&&ok&&j.kind==="restore_library"&&state.jobs.items.find(t=>t.kind==="restore_library"&&t.status==="complete")?.id===j.id?btn("verify-library","核验当前库","secondary"):"",ok&&r.verification?btn("receipt","核验回执","secondary",j.id):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
+    ${actions(ok&&r.file&&j.kind==="export_library"?btn("ws-digest","复制摘要","link",j.id,"copy"):"",ok&&r.file&&j.kind==="export_library"?r.backup_folder?btn("open-backup","打开备份目录","secondary",j.id,"library"):btn("open","打开导出目录","secondary","exports","library"):"",!offset&&ok&&["restore_library","repair_library"].includes(j.kind)&&state.jobs.items.find(t=>["restore_library","repair_library"].includes(t.kind)&&t.status==="complete")?.id===j.id?btn("verify-library","核验当前库","secondary"):"",ok&&r.verification?btn("receipt","核验回执","secondary",j.id):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
         b&&j.batch&&j.status!=="cancelling"?btn("ws-end-group","停止整批","link",j.batch):"",
         issues&&!sample()&&j.kind!=="verify_library"?btn("goto","前往资料库","secondary","library"):"",
         retry?recoveryAction(j):"")}</div>

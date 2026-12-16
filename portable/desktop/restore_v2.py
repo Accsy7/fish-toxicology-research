@@ -1,6 +1,7 @@
 """Restore a complete, verified data ZIP without replacing existing files or registrations."""
 import hashlib
 import json
+import os
 from pathlib import PurePosixPath
 import re
 import stat
@@ -71,6 +72,29 @@ def header(archive):
         raise bad from exc
 
 
+def short_name(rel):
+    return data_path(re.sub(r"^\.fish-v2/restored/[0-9a-f]{24}/","",rel))
+
+
+def matching(snap,doc):
+    """Map current names to backup entries. A matching label alone is insufficient."""
+    links={}
+    for key,receipt in doc["receipts"].items():
+        pin=snap.pins.get(key)
+        if not pin or len(receipt["files"])!=len(pin.data["files"]):
+            return None
+        names={(short_name(k),sha):k for k,sha in receipt["files"].items()}
+        for current,sha in pin.data["files"].items():
+            rel=names.pop((short_name(current),sha),None)
+            if not rel or links.setdefault(current,rel)!=rel:
+                return None
+        if names:
+            return None
+    if len(links)!=len(doc["files"]) or len(set(links.values()))!=len(links):
+        return None
+    return links
+
+
 def plan(service,key,args):
     source=safe(args["path"],file=True)
     snap=Snapshot(service,key)
@@ -82,13 +106,13 @@ def plan(service,key,args):
     except zipfile.BadZipFile as exc:
         raise Fault("archive_format") from exc
     return dict(token=snap.token,files=len(doc["files"]),total=sum(r["bytes"] for r in doc["files"]),
-        retained=sorted(set(snap.ids)-set(doc["receipts"])),
+        can_repair=bool(matching(snap,doc)),retained=sorted(set(snap.ids)-set(doc["receipts"])),
         sources=[dict(component=k,count=len(v["files"]),active=k in snap.ids,
                       current=snap.pins[k].g["revision"] if k in snap.pins else None,
                       incoming=doc["versions"][k]) for k,v in doc["receipts"].items()])
 
 
-def rebase(ctx,receipt,component,destinations):
+def rebase(ctx,receipt,component,destinations,*,repair=False):
     files=receipt["files"]
     links={destinations[rel]:sha for rel,sha in files.items()}
     attrs={k:v for k,v in receipt.items() if k!="files"}
@@ -106,19 +130,162 @@ def rebase(ctx,receipt,component,destinations):
     for field in ("database","binding","proof","path"):
         if field in attrs:
             attrs[field]=rel(attrs[field])
-    if "folder" in attrs:
-        attrs["folder"]=directory(attrs["folder"])
-    if "origins" in attrs:
-        attrs["origins"]={k:directory(v) for k,v in attrs["origins"].items()}
+    if component=="pubchem" and attrs.get("bands"):
+        # Each band can live in a different generation. Derive its directory
+        # from the pinned raw file, including when relocating a repaired ZIP.
+        base=attrs["folder"]
+        attrs["folder"]=str(PurePosixPath(rel(base+"/snapshot.json")).parent)
+        origins={}
+        for stem in attrs["bands"]:
+            old=attrs.get("origins",{}).get(stem,base)
+            origin=PurePosixPath(rel(old+"/raw/"+stem+".sdf.gz")).parent.parent.as_posix()
+            if origin!=attrs["folder"]:
+                origins[stem]=origin
+        attrs["origins"]=origins
+    else:
+        if "folder" in attrs:
+            attrs["folder"]=directory(attrs["folder"])
+        if "origins" in attrs:
+            attrs["origins"]={k:directory(v) for k,v in attrs["origins"].items()}
     if component in ("documents","personal"):
         attrs["items"]=[dict(item,path=rel(item["path"])) for item in attrs["items"]]
         # A restored archive cannot authorize using another computer's local model.
-        attrs.pop("semantic",None)
+        if not repair:
+            attrs.pop("semantic",None)
     if component=="names":
         from assets_v2 import names_receipt
         # Validate the index ledger and read a real bucket before switching the binding.
         names_receipt(ctx,member(ctx.root,attrs["binding"]))
     return generation(ctx,component,links,**attrs)
+
+
+def coupled(pin):
+    """Only group files addressed relative to a reader's fixed directory."""
+    rec=pin.data
+    if pin.component=="pubchem":
+        from current_sdf_reader import TYPES
+        for stem in rec["bands"]:
+            base=rec.get("origins",{}).get(stem,rec["folder"])
+            members={base+"/"+folder+"/"+stem+suffix for folder,suffix in TYPES.values()}
+            members.add(base+"/receipts/"+stem+".sdf.gz.json")
+            if not members.issubset(rec["files"]):
+                raise Fault("bad_index")
+            yield members
+    elif pin.component in ("names","bioassay","pathways","ecotox"):
+        ref={"names":"binding","bioassay":"proof","pathways":"folder","ecotox":"database"}[pin.component]
+        base=PurePosixPath(rec[ref])
+        if ref!="folder":
+            base=base.parent
+        yield {rel for rel in rec["files"] if PurePosixPath(rel).is_relative_to(base)}
+
+
+def write_member(ctx,stream,tmp,dest,sha,size):
+    digest=hashlib.sha256()
+    written=0
+    with tmp.open("xb") as out:
+        while block:=stream.read(4*MIB):
+            ctx.cancel()
+            written+=len(block)
+            if written>size:
+                raise Fault("hash_mismatch")
+            digest.update(block)
+            out.write(block)
+        out.flush()
+        os.fsync(out.fileno())
+    if written!=size or digest.hexdigest()!=sha:
+        raise Fault("hash_mismatch","原件与归档清单不符。")
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    publish(tmp,dest)
+    verify(ctx,dest,sha,size,force=True)
+
+
+def repair(ctx,z,source,before,sha):
+    """Never overwrite a damaged file or take an index binding from the backup."""
+    from receiver_v2 import baseline
+    snap=Snapshot(ctx.service,ctx.key,ctx.args["token"],ctx.cancel)
+    if snap.example:
+        raise Fault("invalid_request")
+    doc=header(z)
+    links=matching(snap,doc)
+    if not links:
+        raise Fault("version_conflict","当前启用的文件清单与备份不一致，不能混用。")
+    rows={r["path"]:r for r in doc["files"]}
+    failed=set()
+    destinations={}
+    observed={}
+    for i,(rel,name) in enumerate(links.items()):
+        ctx.report("定位缺失或损坏文件",done=i,total=len(links),unit="files")
+        path=member(ctx.root,rel)
+        row=rows[name]
+        try:
+            expected=identity(path)
+            verify(ctx,path,row["sha256"],row["bytes"],force=True)
+            observed[path]=expected
+        except Fault as exc:
+            if exc.code not in ("hash_mismatch","missing"):
+                raise
+            failed.add(rel)
+        destinations[rel]=path
+    write=set(failed)
+    if failed:
+        for key in doc["receipts"]:
+            for group in coupled(snap.pins[key]):
+                if group & failed:
+                    write.update(group)
+    # A private, stable generation for this job permits restart without
+    # attaching incomplete files or aliasing the old files via hard links.
+    root=member(ctx.private,"restored/"+ctx.family[:24])
+    needed=0
+    ready=set()
+    for rel in write:
+        path=member(root,short_name(rel))
+        row=rows[links[rel]]
+        if path.exists():
+            verify(ctx,path,row["sha256"],row["bytes"],force=True)
+            ready.add(rel)
+            observed[path]=identity(path)
+        else:
+            needed+=row["bytes"]
+        destinations[rel]=path
+    if len(set(destinations.values()))!=len(links):
+        raise Fault("archive_format","还原相对路径冲突。")
+    if write:
+        check_room(ctx.root,needed,floor=128*MIB)
+        root.mkdir(parents=True,exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=root,prefix="preparing-") as td:
+            for i,rel in enumerate(sorted(write-ready)):
+                ctx.report("另存已核验的修复文件",done=i+len(ready),total=len(write),unit="files")
+                name=links[rel]
+                row=rows[name]
+                dest=destinations[rel]
+                with (z.open("library/"+name) if rel in failed else member(ctx.root,rel).open("rb")) as stream:
+                    write_member(ctx,stream,member(safe(td),"incoming"),dest,row["sha256"],row["bytes"])
+                observed[dest]=identity(dest)
+    changes=[]
+    versions={}
+    for key in doc["receipts"]:
+        pin=snap.pins[key]
+        versions[key]=pin.g["revision"]
+        if write.intersection(pin.data["files"]):
+            change=rebase(ctx,pin.data,key,destinations,repair=True)
+            changes.append(change)
+            versions[key]=change["revision"]
+    for path,expected in observed.items():
+        ctx.cancel()
+        if identity(path)!=expected:
+            raise Fault("source_changed")
+    if identity(source)!=before:
+        raise Fault("source_changed")
+    snap.ensure()
+    copied=len(write-failed)
+    kept=len(links)-len(write)
+    receipt=dict(repaired=len(failed),copied=copied,reused=kept,
+                 message=f"修复 {len(failed):,} 份，另存配套文件 {copied:,} 份，原位复用 {kept:,} 份。原件已保留。")
+    last=baseline(ctx)
+    # A local repair alone never counts as a cross-computer restoration.
+    if last and last["sha256"]==sha and all(snap.pins[k].g["revision"]==last["versions"].get(k) for k in versions):
+        receipt["transfer"]=dict(last,versions=versions,session=ctx.service.session,repair=True)
+    return receipt,changes
 
 
 def restore(ctx):
@@ -132,6 +299,9 @@ def restore(ctx):
     before=identity(source)
     ctx.report("核对整库 ZIP 的 SHA-256")
     verify(ctx,source,sha,force=True)
+    if ctx.kind=="repair_library":
+        with zipfile.ZipFile(source) as z:
+            return repair(ctx,z,source,before,sha)
     root=member(ctx.private,"restored/"+sha[:24])
     root.mkdir(parents=True,exist_ok=True)
     destinations={}
@@ -141,10 +311,10 @@ def restore(ctx):
         for row in doc["files"]:
             rel=row["path"]
             # Avoid repeatedly nesting prior restore prefixes on successive moves.
-            short=re.sub(r"^\.fish-v2/restored/[0-9a-f]{24}/","",rel)
+            short=short_name(rel)
             path=member(root,short)
             if path.exists():
-                verify(ctx,path,row["sha256"],row["bytes"])
+                verify(ctx,path,row["sha256"],row["bytes"],force=True)
             else:
                 needed+=row["bytes"]
             destinations[rel]=path
@@ -160,17 +330,8 @@ def restore(ctx):
                     verify(ctx,dest,row["sha256"],row["bytes"])
                     continue
                 tmp=member(safe(td),"incoming")
-                digest=hashlib.sha256()
-                with z.open("library/"+rel) as source_file,tmp.open("xb") as out:
-                    while block:=source_file.read(4*MIB):
-                        ctx.cancel()
-                        digest.update(block)
-                        out.write(block)
-                if digest.hexdigest()!=row["sha256"] or tmp.stat().st_size!=row["bytes"]:
-                    raise Fault("hash_mismatch","原件与归档清单不符。")
-                dest.parent.mkdir(parents=True,exist_ok=True)
-                publish(tmp,dest)
-                verify(ctx,dest,row["sha256"],row["bytes"])
+                with z.open("library/"+rel) as stream:
+                    write_member(ctx,stream,tmp,dest,row["sha256"],row["bytes"])
     if before!=identity(source) or stamp(ctx.service,ctx.key)[0]!=args["token"]:
         raise Fault("version_conflict")
     changes=[rebase(ctx,r,c,destinations) for c,r in doc["receipts"].items()]

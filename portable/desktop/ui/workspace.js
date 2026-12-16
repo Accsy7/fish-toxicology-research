@@ -578,9 +578,11 @@ async function workspaceAction(a,id,b){
       <ul class="picker restore-versions">${plan.sources.map(c=>`<li><span>${esc(labels[c.component]||c.component)}　·　${nfmt(c.count)} 份
         <small>当前 ${revisionText(c.current)}　归档 ${revisionText(c.incoming)}</small></span>${badge(c.current===c.incoming?"同版另存":c.active?"切换并保留旧版":"新增版本",c.current===c.incoming?"":c.active?"amber":"green")}</li>`).join("")}</ul>
       ${plan.retained.length?`<p>以下资料保持不变　${esc(plan.retained.map(k=>labels[k]||k).join("、"))}</p>`:""}
+      ${plan.can_repair?`<p>文件清单与当前版本相符。可只补回缺失或损坏的文件，按需另存索引配套文件，原件保留。</p>`:""}
       <p class="path">将另存于 ${esc(current().location)}。预览只读清单，恢复时会核对完整摘要。路径变化可能生成新的版本号。</p></div>`,
-      btn("close","取消")+btn("ws-restore-start","核对并恢复","primary"));return
+      btn("close","取消")+(plan.can_repair?btn("ws-repair-start","仅修复异常文件","primary"):"")+btn("ws-restore-start","核对并恢复",plan.can_repair?"secondary":"primary"));return
   }
+  if(a==="repair-start")return task("repair_library",work.restore);
   if(a==="restore-start")return task("restore_library",work.restore);
   if(a==="old-data")return legacyDialog();
   if(a==="legacy-plan")return planLegacy();

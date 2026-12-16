@@ -12,7 +12,8 @@ from store_v2 import COMPONENTS, VERSION, identity
 
 def baseline(ctx):
     with ctx.store.connection() as con:
-        row=con.execute("""SELECT receipt FROM job WHERE library=? AND kind='restore_library'
+        row=con.execute("""SELECT receipt FROM job WHERE library=? AND kind IN ('restore_library','repair_library')
+                        AND json_type(receipt,'$.transfer')='object'
                         AND status='complete' ORDER BY updated DESC,rowid DESC LIMIT 1""",(ctx.key,)).fetchone()
     return json.loads(row[0]).get("transfer") if row and row[0] else None
 
