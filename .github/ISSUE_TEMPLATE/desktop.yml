@@ -1,56 +1,58 @@
-name: Windows 桌面版问题
-description: 反馈安装、资料接续、下载、查询、导出或卸载问题
+name: 桌面版问题 · Desktop issue
+description: 安装、恢复、下载或界面异常 · Installation, recovery, downloads or interface
 title: "[Desktop] "
 body:
   - type: markdown
     attributes:
       value: |
         此处内容公开。请勿附上实际资料、个人目录、文献名、账户信息、完整日志或管理备份。
-        软件可从「设置」另存诊断摘要。请先检查内容，再按需提供错误代码和相关任务一行。
+        可在「本地维护」预览诊断摘要。检查后只提供必要的错误代码和任务状态。
+        This is public. Share only the necessary codes and status. Omit private data, paths, credentials and full logs.
   - type: input
     id: version
     attributes:
-      label: 桌面版版本和 Windows 版本
-      placeholder: 例如 2.0.0-rc.2，Windows 11 x64
+      label: 桌面版和 Windows 版本 · Desktop and Windows versions
+      placeholder: 例如 2.0.0-rc.6，Windows 11 x64
     validations:
       required: true
   - type: dropdown
     id: area
     attributes:
-      label: 出现问题的步骤
+      label: 出现问题的步骤 · Affected step
       options:
-        - 安装、启动或退出
-        - 旧资料库接入或换机
-        - 下载、中断或续传
-        - 原件校验或建立索引
-        - 版本切换或备份恢复
-        - 查询或导出
-        - 卸载
-        - 其他
+        - 安装、启动或退出 · Install or run
+        - 旧资料库接入或换机 · Migration
+        - 下载、中断或续传 · Download or resume
+        - 原件校验或建立索引 · Verification or indexing
+        - 版本切换或备份恢复 · Version switch or restore
+        - 查询、比较或导出 · Search, compare or export
+        - Network 关系图 · Network
+        - 卸载 · Uninstall
+        - 其他 · Other
     validations:
       required: true
   - type: input
     id: code
     attributes:
-      label: 错误代码或任务状态
+      label: 错误代码或任务状态 · Error code or task state
       description: 可以直接抄录短代码。没有代码时请填写界面显示的状态。
       placeholder: network_timeout
   - type: textarea
     id: steps
     attributes:
-      label: 你做了哪些操作，实际和预期结果分别是什么？
+      label: 操作步骤、实际和预期结果 · Steps, actual and expected results
       description: 可用示例库复现时，请优先描述示例库的操作。
     validations:
       required: true
   - type: dropdown
     id: impact
     attributes:
-      label: 是否还能使用之前的资料？
+      label: 是否还能使用之前的资料？ · Are earlier records usable?
       options:
-        - 未知或不适用
-        - 可以
-        - 原件还在，但无法查询
-        - 发现文件或数据异常
+        - 未知或不适用 · Unknown or not applicable
+        - 可以 · Yes
+        - 原件还在，但无法查询 · Files present, queries fail
+        - 发现文件或数据异常 · Possible data issue
   - type: markdown
     attributes:
       value: |

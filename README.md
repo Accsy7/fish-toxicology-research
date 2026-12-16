@@ -1,20 +1,47 @@
 <p align="right"><strong>English</strong> · <a href="README.zh-CN.md">简体中文</a></p>
 
+# FishToxicology Desktop
+
+Search fish toxicity records, compare experimental conditions and follow connections back to their sources. Export tables or back up your active library on your own computer.
+
+**[Download for Windows x64 · 2.0.0-rc.6](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.6/FishToxicology-Setup-2.0.0-rc.6-x64.exe)**　·　[Illustrated guide](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.6/FishToxicology-Guide-2.0.0-rc.6.pdf)　·　[Data and recovery](docs/Desktop.en.md)　·　[Release notes](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.6)
+
+This prerelease has a primarily Chinese interface. Download the EXE to try the built-in example. Research data is obtained separately.
+
+The installer has [GitHub build provenance](https://github.com/Accsy7/fish-toxicology-research/attestations/81802544) and no trusted Windows publisher signature yet. Check the [SHA-256](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.6/SHA256SUMS-2.0.0-rc.6.txt) before installation. [Download verification records](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.6/FishToxicology-Verification-2.0.0-rc.6.zip).
+
+![Network overview of the synthetic example library, with substances, observations, species and pathway records](docs/assets/desktop-network.png)
+
+<details>
+<summary>Filter, compare and export records in Search</summary>
+
+![Search in the example library with species and evidence filters, source identifiers and export controls](docs/assets/desktop-search.png)
+
+Open 示例物质 A for a record or select two substances and click Compare. The example uses synthetic records. Network shows a sample in its overview. Read the source records to check experimental conditions.
+
+</details>
+
+[Desktop source](https://github.com/Accsy7/fish-toxicology-research/tree/v2.0.0-rc.6/portable/desktop) · [Backup and migration](https://github.com/Accsy7/fish-toxicology-research/blob/v2.0.0-rc.6/portable/desktop/README.md) · [Report an issue](https://github.com/Accsy7/fish-toxicology-research/issues/new/choose)
+
+---
+
+## AI research plugin · 1.5.1-rc.1
+
+Use this separate package for research in an AI client. Desktop runs on its own.
+
 <p align="center">
   <img src="docs/assets/research-cover.png" alt="Fish Toxicology Research Plugin · 鱼类毒性研究插件" width="100%">
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Accsy7/fish-toxicology-research/releases/download/v1.5.1-rc.1/fish-toxicology-research-software-1.5.1-rc.1.zip">Download software prerelease</a></strong>　 /　
+  <strong><a href="https://github.com/Accsy7/fish-toxicology-research/releases/download/v1.5.1-rc.1/fish-toxicology-research-software-1.5.1-rc.1.zip">Download AI plugin ZIP</a></strong>　 /　
   <a href="https://github.com/Accsy7/fish-toxicology-research/blob/main/docs/INSTALL.en.md">Installation</a>　 /　
   <a href="docs/METHODS.en.md">How it works</a>
 </p>
 
 An AI plugin for studying **the toxicity of organic pollutants in fish**. It combines a SQLite database, a database frontend, AI analysis and computational tools to compare risks and select compounds for experiments.
 
-The [Windows Desktop 2.0.0-rc.6 candidate](portable/desktop/README.md) builds from this repository. It includes a per-user installer, a program-only uninstaller, resumable downloads and backup recovery. Search six catalogs, compare substance profiles and follow records through three views in Network. The catalog overview uses a sample. Open the complete observation index or a filtered graph for a different scope. Export selected tables or transfer the active library as a verified ZIP. See the [migration checklist](portable/desktop/原版功能核对.md) for coverage and data prerequisites. It ships without personal materials or a research database. [Windows verification and signing](portable/windows/验证与签名.md) explains the evidence for each qualified candidate, including GitHub build provenance and the separate Windows publisher check. See also the [offline synonym tool](portable/SYNONYMS.md) and [legacy recovery notes](portable/README.md). These are separate from the plugin prerelease linked above.
-
-## What is included
+### What is included
 
 <picture>
   <source media="(max-width: 600px)" srcset="docs/assets/workflow-mobile-en.svg">
@@ -23,7 +50,7 @@ The [Windows Desktop 2.0.0-rc.6 candidate](portable/desktop/README.md) builds fr
 
 The AI uses research findings and experimental conditions to make testable predictions, taking conflicting evidence into account.
 
-## Start a study
+### Start a study
 
 1. **Prepare your project.** Download and extract the software package, then create a separate folder for your study.
 2. **Load the plugin.** Follow the [client guide](https://github.com/Accsy7/fish-toxicology-research/blob/main/docs/INSTALL.en.md). Give the AI the package's `toolkit/INSTALL.md` and ask: **“Connect this research tool to the current project.”**
@@ -33,7 +60,7 @@ The AI uses research findings and experimental conditions to make testable predi
 
 Outputs are saved in your project's `research/` directory. Reopen the same project to continue.
 
-## Research outputs
+### Research outputs
 
 | Scientific figures | Analysis workbook | Interactive report |
 | :--- | :--- | :--- |
@@ -48,7 +75,7 @@ Outputs are saved in your project's `research/` directory. Reopen the same proje
 
 </details>
 
-## Version 1.5.1-rc.1 — prerelease
+### Plugin release notes
 
 This prerelease adds source-based retrieval diagnostics, per-observation experimental conditions and explicit research-completion checks. The installer binds portable external catalogs with `--catalog` and preserves existing research, data and frontend settings. Targeted engineering regressions are separate from new-topic scientific validation.
 

@@ -1,0 +1,35 @@
+name: 数据问题 · Data issue
+description: 来源、字段、索引、单位或记录不符 · Source, fields, index, units or record mismatch
+title: "[Data] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        此处公开。仅引用公开编号或合成示例。请勿附上原件、个人目录、私人文献、受限资料、日志或备份。
+        This is public. Use public identifiers or synthetic examples only. Keep originals, files, private paths, logs and backups offline.
+  - type: input
+    id: version
+    attributes:
+      label: 软件与数据版本 · Application and data versions
+      placeholder: Desktop 2.0.0-rc.6 · example library
+    validations:
+      required: true
+  - type: input
+    id: source
+    attributes:
+      label: 来源、表或公开编号 · Source, table or public ID
+      placeholder: 示例库 · Substances · D01
+    validations:
+      required: true
+  - type: textarea
+    id: discrepancy
+    attributes:
+      label: 如何复现差异 · Steps and discrepancy
+      description: 写明查询入口、字段、原值与预期，可注明公开出处。 Include the query, field, observed and expected values, and a public source if available.
+    validations:
+      required: true
+  - type: markdown
+    attributes:
+      value: |
+        若怀疑损坏，先保留原件和回执，暂停向对应组件写入。
+        If damage is suspected, keep the originals and receipts and pause writes to that component.
