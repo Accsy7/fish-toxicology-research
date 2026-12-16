@@ -11,7 +11,7 @@ import sys
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from diagnostics import Fault, classify
 from library_v2 import lease
-from store_v2 import DDL, SCHEMA, atomic, pack, read_object, safe, tick, uid
+from store_v2 import SCHEMA, atomic, pack, read_object, safe, tick, uid, validate_state
 
 NAME=re.compile(r"management-[0-9]{12,16}-[0-9a-f]{8}\.sqlite")
 
@@ -28,21 +28,10 @@ def manifest(manager,name):
 
 
 def validate(db):
-    with (closing(sqlite3.connect(safe(db,file=True).as_uri()+"?mode=ro&immutable=1",uri=True)) as src,
-          closing(sqlite3.connect(":memory:")) as expected):
+    with closing(sqlite3.connect(safe(db,file=True).as_uri()+"?mode=ro&immutable=1",uri=True)) as src:
         src.execute("PRAGMA trusted_schema=OFF")
         src.execute("PRAGMA query_only=ON")
-        expected.executescript(DDL)
-        schema="SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name"
-        # A previously issued schema-2 backup may predate the queue sorting index.
-        # Accept only the exact definitions we know, with or without that index.
-        rows=expected.execute(schema).fetchall()
-        without_history=[r for r in rows if r[:2]!=("index","history")]
-        if (src.execute("PRAGMA user_version").fetchone()[0]!=SCHEMA or
-                src.execute(schema).fetchall() not in (rows,without_history) or
-                src.execute("PRAGMA integrity_check").fetchall()!=[("ok",)] or
-                src.execute("PRAGMA foreign_key_check").fetchone()):
-            raise Fault("damaged_state","备份内容未通过结构与完整性检查。")
+        validate_state(src,full=True)
 
 
 def restore(home,name):

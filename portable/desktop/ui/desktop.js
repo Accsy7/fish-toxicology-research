@@ -391,6 +391,7 @@ function taskRow(j){
     ${j.error&&j.status!=="cancelled"?"":`<p>${esc(r.message||j.stage)}</p>`}${extra}
     ${b?`<progress aria-label="完成进度" max="100" ${percent!=null?`value="${percent}"`:""}></progress>`:""}
     ${j.error&&j.status!=="cancelled"?detail(j.error):""}
+    ${j.post_commit?`<p>结果已保存，后续整理未完成。请检查已有资料。 · ${esc(j.post_commit)}</p>`:""}
     ${ok&&r.file&&j.kind==="export_library"?`<p class="path">${r.backup_folder?esc(r.backup_folder)+"<br>":""}${bytes(r.bytes)}　·　SHA-256　${esc(r.sha256)}</p>`:""}
     ${checks?`<ul class="checks">${checks}</ul>`:""}
     ${available.length?`<details class="optional-checks"><summary>可按需接入 · ${available.length} 类</summary><ul class="checks">${available.map(checkRow).join("")}</ul></details>`:""}

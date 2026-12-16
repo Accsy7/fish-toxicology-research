@@ -349,6 +349,84 @@ class Desktop(unittest.TestCase):
             with lib.lease(self.parent/lib.LEAF/".fish-intake.lock"):
                 self.assertFalse(self.service.failure)
 
+    def test_transient_management_locks_do_not_repeat_worker_effects(self):
+        import sqlite3
+        store=self.service.store
+        claim,finish,audit=store.claim,store.finish,lib.Context.audit
+        executions=[]
+        attempts={"claim":0,"finish":0}
+        def retryable(op,original,*args,**kwargs):
+            attempts[op]+=1
+            if attempts[op]==1:
+                busy=sqlite3.OperationalError("busy")
+                busy.sqlite_errorcode=sqlite3.SQLITE_BUSY
+                raise busy
+            return original(*args,**kwargs)
+        def work(ctx):
+            executions.append(ctx.job)
+            return audit(ctx)
+        with patch.object(store,"claim",side_effect=lambda:retryable("claim",claim)), \
+             patch.object(store,"finish",side_effect=lambda *a,**k:retryable("finish",finish,*a,**k)), \
+             patch.object(lib.Context,"audit",work):
+            key=self.service.enqueue(self.key,"audit",{},uid())
+            self.wait(key)
+        self.assertEqual(executions,[key])
+        self.assertGreaterEqual(attempts["claim"],2)
+        self.assertEqual(attempts["finish"],2)
+        self.assertEqual(store.get("job",key)["attempts"],1)
+        self.assertFalse(self.service.failure)
+        self.wait(self.service.enqueue(self.key,"audit",{},uid()))
+
+    def test_post_commit_hint_and_log_faults_allow_the_next_task(self):
+        source=self.root/"one.gz"
+        source.write_bytes(gzip.compress(b"101\tFirst Name\n"))
+        with patch.object(lib.Context,"save_hint",side_effect=PermissionError()), \
+             patch.object(self.service.store,"event",side_effect=PermissionError()):
+            key=self.service.enqueue(self.key,"names_local",dict(path=str(source)),uid())
+            self.wait(key)
+            # The event log is written after the primary state commits.
+            limit=time.monotonic()+5
+            while not self.service.post_commit and time.monotonic()<limit:
+                time.sleep(.01)
+        self.assertEqual(self.service.post_commit,(key,"permission"))
+        self.assertIsNotNone(self.service.store.current(self.key,"names"))
+        self.assertFalse(self.service.failure)
+        self.assertTrue(self.service.worker.is_alive())
+        self.wait(self.service.enqueue(self.key,"audit",{},uid()))
+        self.assertEqual(self.service.store.get("job",key)["status"],"complete")
+
+    def test_batch_request_replay_cannot_substitute_silent_version_changes(self):
+        request=uid()
+        original=dict(pubchem=dict(source_version="a"*64))
+        with self.service.control:
+            batch=self.service.queue_sources(self.key,["pubchem"],request,original)
+            try:
+                self.assertEqual(batch,self.service.queue_sources(self.key,["pubchem"],request,original))
+                for change in (None,dict(pubchem=dict(source_version="b"*64)),
+                               dict(pubchem=dict(source_version="a"*64,reuse_generation="3"*64))):
+                    with self.assertRaises(Fault) as caught:
+                        self.service.queue_sources(self.key,["pubchem"],request,change)
+                    self.assertEqual(caught.exception.code,"version_conflict")
+                self.assertEqual(self.service.store.jobs(self.key)["total"],2)
+            finally:
+                self.service.cancel_batch(self.key,request)
+
+    def test_estimate_rechecks_selection_without_opening_a_database_per_file(self):
+        def many(kind,cancel,**kwargs):
+            for _ in range(2000):
+                cancel()
+            return {}
+        store=self.service.store
+        with patch.object(lib.sources,"estimate",side_effect=many), \
+             patch.object(store,"selected",wraps=store.selected) as selected:
+            self.service.estimate(self.key,"pubchem")
+            self.assertLess(selected.call_count,20)
+        with patch.object(lib.sources,"estimate",side_effect=many), \
+             patch.object(store,"selected",side_effect=[self.key,self.key,None]):
+            with self.assertRaises(Fault) as changed:
+                self.service.estimate(self.key,"pubchem")
+            self.assertEqual(changed.exception.code,"version_conflict")
+
     def test_reject_wrong_disk_and_nested_locations(self):
         with self.assertRaises(Fault):
             self.service.connect("new",str(self.parent))

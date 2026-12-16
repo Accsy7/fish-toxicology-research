@@ -1,5 +1,5 @@
 """Per-user transactional state. The research databases are never opened for writes."""
-from contextlib import contextmanager, nullcontext
+from contextlib import closing, contextmanager, nullcontext
 import hashlib
 import json
 import os
@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import sqlite3
 import stat
+import tempfile
 import threading
 import time
 import uuid
@@ -139,6 +140,59 @@ def atomic(path,data):
         temp.unlink(missing_ok=True)
 
 
+def validate_state(con,*,full=False):
+    """Accept issued management schemas only, before running any additive DDL."""
+    schema="SELECT type,name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name"
+    with closing(sqlite3.connect(":memory:")) as expected:
+        expected.executescript(DDL)
+        rows=expected.execute(schema).fetchall()
+    # Early schema-2 builds added these objects in sequence. Missing a core
+    # table must never turn into an apparently successful empty migration.
+    earlier=(set(),{"history"},{"history","source_digest"},{"history","source_digest","plan","download"})
+    actual=[tuple(row) for row in con.execute(schema)]
+    if (con.execute("PRAGMA user_version").fetchone()[0]!=SCHEMA or
+            not any(actual==[r for r in rows if r[1] not in missing] for missing in earlier)):
+        raise Fault("damaged_state","管理记录的表或索引不完整，原文件已保留。")
+    check="PRAGMA integrity_check" if full else "PRAGMA quick_check"
+    if con.execute(check).fetchone()[0]!="ok" or con.execute("PRAGMA foreign_key_check").fetchone():
+        raise Fault("damaged_state","管理记录未通过完整性检查。")
+
+    # Foreign keys alone cannot tell that a valid generation belongs to a
+    # different library, or that a retry points at another job family.
+    queries=(
+        """SELECT 1 FROM current c JOIN generation g ON c.generation=g.id
+           WHERE c.library IS NOT g.library OR c.component IS NOT g.component LIMIT 1""",
+        """SELECT 1 FROM settings s WHERE key='selected'
+           AND NOT EXISTS(SELECT 1 FROM library WHERE id=s.value) LIMIT 1""",
+        """SELECT 1 FROM job j LEFT JOIN job p ON p.id=j.parent_id
+           WHERE j.parent_id IS NOT NULL AND
+           (p.id IS NULL OR j.library IS NOT p.library OR j.kind IS NOT p.kind) LIMIT 1""",
+        """SELECT 1 FROM generation WHERE library IS NULL OR NOT json_valid(receipt)
+           OR json_type(receipt)!='object' LIMIT 1""",
+        """SELECT 1 FROM job WHERE library IS NULL OR NOT json_valid(source)
+           OR json_type(source)!='object' OR NOT json_valid(progress) OR json_type(progress)!='object'
+           OR (error IS NOT NULL AND (NOT json_valid(error) OR json_type(error)!='object'))
+           OR (receipt IS NOT NULL AND (NOT json_valid(receipt) OR json_type(receipt)!='object')) LIMIT 1""",
+    )
+    try:
+        invalid=any(con.execute(sql).fetchone() for sql in queries)
+    except sqlite3.OperationalError as exc:
+        if "malformed JSON" not in str(exc):
+            raise
+        invalid=True
+    if invalid:
+        raise Fault("damaged_state","管理记录中的资料库、任务或版本对应关系不完整。")
+    parents=dict(con.execute("SELECT id,parent_id FROM job WHERE parent_id IS NOT NULL"))
+    while parents:
+        key=next(iter(parents))
+        seen=set()
+        while key in parents:
+            seen.add(key)
+            key=parents.pop(key)
+        if key in seen:
+            raise Fault("damaged_state","接续任务引用了自身。")
+
+
 class Store:
     def __init__(self,home):
         self.home=safe(home)
@@ -149,7 +203,9 @@ class Store:
             name=config.get("database","")
             if not isinstance(name,str) or not re.fullmatch(r"tasks-[a-f0-9]{32}\.sqlite",name):
                 raise Fault("damaged_state","管理记录指针无效。")
-            self.db=safe(self.home/name,file=True)
+            self.db=safe(self.home/name)
+            if not self.db.is_file():
+                raise Fault("damaged_state","已恢复的管理记录不在原位置。")
         else:
             self.db=safe(self.home/"tasks.sqlite")
         for suffix in ("-wal","-shm","-journal"):
@@ -158,19 +214,33 @@ class Store:
         self._latest={}
         self._digests=threading.local()
         self._cache_epoch=0
+        witness=safe(self.home/"initialized.json")
         new=not self.db.exists()
+        if new and (witness.exists() or any(Path(str(self.db)+s).exists() for s in ("-wal","-journal","-shm"))
+                    or any(self.home.glob("tasks-*.sqlite")) or any(safe(self.home/"backups").glob("management-*.json"))):
+            raise Fault("damaged_state","检测到旧管理记录，但当前文件缺失。请核对管理目录或恢复备份。")
+        if new:
+            # A power loss or a full disk on first launch must not leave an
+            # empty tasks.sqlite indistinguishable from a truncated history.
+            with tempfile.TemporaryDirectory(prefix="initializing-",dir=self.home) as scratch:
+                fresh=safe(Path(scratch)/"new.sqlite")
+                with closing(sqlite3.connect(fresh,isolation_level=None)) as con:
+                    con.executescript(DDL)
+                if self.db.exists():
+                    raise Fault("busy")
+                os.rename(fresh,self.db)
+        st=self.db.stat()
+        self._file_id=(st.st_dev,st.st_ino)
         with self.connection() as con:
             rev=con.execute("PRAGMA user_version").fetchone()[0]
             if rev>SCHEMA:
                 raise Fault("version_conflict","管理记录来自更新版本。请用相同版本打开。")
-            if not new and (con.execute("PRAGMA quick_check").fetchone()[0]!="ok" or
-                    (rev==0 and con.execute("SELECT 1 FROM sqlite_master LIMIT 1").fetchone())):
-                raise Fault("damaged_state")
-            if 0<rev<SCHEMA:
-                self.backup()
+            validate_state(con)
             if con.execute("PRAGMA journal_mode=WAL").fetchone()[0].lower()!="wal":
                 raise Fault("damaged_state","需要支持本机数据库事务的磁盘。")
             con.executescript(DDL)
+        if not witness.exists():
+            atomic(witness,pack(dict(schema=SCHEMA)).encode())
         with self.connection(write=True) as con:
             for row in con.execute("SELECT id,stage FROM job WHERE status IN ('running','cancelling','queued')").fetchall():
                 error=dict(Fault("interrupted").public(),stage=row["stage"])
@@ -179,8 +249,16 @@ class Store:
                 self._event(con,row["id"],"interrupted",{})
 
     @contextmanager
-    def connection(self,write=False):
-        con=sqlite3.connect(safe(self.db),isolation_level=None,timeout=10)
+    def connection(self,write=False,*,timeout=10):
+        db=safe(self.db)
+        try:
+            st=db.stat()
+        except FileNotFoundError as exc:
+            raise Fault("damaged_state","管理文件缺失，已停止写入。") from exc
+        if not st.st_size or (st.st_dev,st.st_ino)!=self._file_id:
+            raise Fault("damaged_state","管理文件为空或已更换，已停止写入。")
+        # Never let a vanished database be silently re-created by a poll.
+        con=sqlite3.connect(db.as_uri()+"?mode=rw",uri=True,isolation_level=None,timeout=timeout)
         con.row_factory=sqlite3.Row
         try:
             con.execute("PRAGMA foreign_keys=ON")
@@ -203,16 +281,17 @@ class Store:
         folder=safe(self.home/"backups")
         folder.mkdir(exist_ok=True)
         path=safe(folder/("management-"+str(tick())+"-"+uid()[:8]+".sqlite"))
-        with self.connection() as src:
-            dest=sqlite3.connect(path)
-            try:
+        with tempfile.TemporaryDirectory(prefix="preparing-",dir=folder) as scratch:
+            pending=safe(Path(scratch)/"copy.sqlite")
+            with self.connection() as src,closing(sqlite3.connect(pending)) as dest:
+                dest.execute("PRAGMA trusted_schema=OFF")
                 src.backup(dest)
-                if dest.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
-                    raise Fault("damaged_state")
-            finally:
-                dest.close()
-        with path.open("rb") as stream:
-            sha=hashlib.file_digest(stream,"sha256").hexdigest()
+                dest.execute("PRAGMA journal_mode=DELETE")
+                validate_state(dest,full=True)
+            with pending.open("r+b") as stream:
+                os.fsync(stream.fileno())
+                sha=hashlib.file_digest(stream,"sha256").hexdigest()
+            os.rename(pending,path)
         meta=dict(schema=SCHEMA,version=VERSION,created=tick(),file=path.name,
                   sha256=sha,bytes=path.stat().st_size)
         atomic(path.with_suffix(".json"),pack(meta).encode())
@@ -311,7 +390,8 @@ class Store:
         with (self.connection(write=True) if transaction is None else nullcontext(transaction)) as con:
             old=con.execute("SELECT * FROM job WHERE request_id=?",(request_id,)).fetchone()
             if old:
-                if old["library"]!=library or old["kind"]!=kind or old["source"]!=pack(source):
+                if (old["library"]!=library or old["kind"]!=kind
+                        or old["source"]!=pack(source) or old["parent_id"]!=parent):
                     raise Fault("version_conflict","同一次点击的参数发生改变。")
                 return old["id"]
             if not con.execute("SELECT id FROM library WHERE id=?",(library,)).fetchone():
@@ -336,7 +416,7 @@ class Store:
         return self.enqueue(row["library"],row["kind"],json.loads(row["source"]),request,parent=job)
 
     def claim(self):
-        with self.connection(write=True) as con:
+        with self.connection(write=True,timeout=0.5) as con:
             row=con.execute("SELECT * FROM job WHERE status='queued' ORDER BY created,rowid LIMIT 1").fetchone()
             if row is None:
                 return None
@@ -383,7 +463,7 @@ class Store:
     def finish(self,job,status,receipt=None,*,error=None,changes=(),migration=None):
         if status not in ("complete","failed","blocked","interrupted","cancelled"):
             raise Fault("invalid_request")
-        with self.connection(write=True) as con:
+        with self.connection(write=True,timeout=2) as con:
             item=con.execute("SELECT * FROM job WHERE id=?",(job,)).fetchone()
             if item is None or item["status"] not in ("running","cancelling"):
                 raise Fault("version_conflict")
@@ -414,6 +494,7 @@ class Store:
             self._event(con,job,status,{"code":error.code} if error else {})
         self._last.pop(job,None)
         self._latest.pop(job,None)
+        return status
 
     def _activate(self,con,library,change,reason):
         component=change["component"]
@@ -441,6 +522,8 @@ class Store:
                 WHERE c.library=? AND c.component=?""",(library,component)).fetchone()
         if not row:
             return None
+        if row["library"]!=library or row["component"]!=component:
+            raise Fault("damaged_state")
         return dict(dict(row),receipt=json.loads(row["receipt"]))
 
     def set_registration(self,library,generation,action):

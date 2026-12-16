@@ -32,6 +32,80 @@ class DurableState(unittest.TestCase):
         self.assertEqual(self.store.claim()['id'],key)
         return key
 
+    def test_disappearing_history_and_zero_length_file_are_not_reinitialized(self):
+        db=self.store.db
+        elsewhere=db.with_suffix(".offline")
+        db.rename(elsewhere)
+        for action in (self.store.selected,lambda:Store(self.home)):
+            with self.assertRaises(Fault) as missing:
+                action()
+            self.assertEqual(missing.exception.code,"damaged_state")
+            self.assertFalse(db.exists())
+        db.write_bytes(elsewhere.read_bytes())
+        with self.assertRaises(Fault):
+            self.store.selected()
+        db.write_bytes(b"")
+        with self.assertRaises(Fault):
+            Store(self.home)
+        self.assertEqual(db.stat().st_size,0)
+        self.assertGreater(elsewhere.stat().st_size,0)
+
+    def test_refuse_incomplete_schema_without_rebuilding_tables(self):
+        from recovery_v2 import validate
+        with self.store.connection(write=True) as db:
+            db.execute("DROP TABLE activation")
+        with self.assertRaises(Fault):
+            Store(self.home)
+        with self.assertRaises(Fault):
+            validate(self.store.db)
+        with self.assertRaises(Fault):
+            self.store.backup()
+        self.assertFalse(list((self.home/"backups").iterdir()))
+        with self.store.connection() as db:
+            self.assertFalse(db.execute("SELECT 1 FROM sqlite_master WHERE name='activation'").fetchone())
+
+    def test_early_schema_2_migration_preserves_history(self):
+        task=self.add()
+        self.store.finish(task,"complete")
+        with self.store.connection(write=True) as db:
+            db.execute("DROP INDEX history")
+            for table in ("source_digest","plan","download"):
+                db.execute("DROP TABLE "+table)
+        old=Store(self.home)
+        self.assertEqual(old.get("job",task)["status"],"complete")
+        self.assertEqual(old.selected(),self.lib)
+        self.assertTrue(old.backup().is_file())
+
+    def test_refuse_cross_library_binding_even_when_all_foreign_keys_exist(self):
+        from recovery_v2 import validate
+        self.store.finish(self.add(),"complete",changes=[
+            dict(component="names",revision="1"*64,receipt=dict(files={}))])
+        other=self.top/"other"
+        other.mkdir()
+        new=self.store.connect(other,"attached")
+        with self.store.connection(write=True) as db:
+            db.execute("UPDATE current SET library=?",(new,))
+            self.assertIsNone(db.execute("PRAGMA foreign_key_check").fetchone())
+        for action in (lambda:Store(self.home),lambda:validate(self.store.db),
+                       lambda:self.store.current(new,"names"),self.store.backup):
+            with self.assertRaises(Fault) as corrupted:
+                action()
+            self.assertEqual(corrupted.exception.code,"damaged_state")
+
+    def test_invalid_retry_ancestry_and_damaged_receipts(self):
+        key=self.add()
+        self.store.finish(key,"failed",error=Fault("network_timeout"))
+        followup=self.store.retry(key,uid())
+        with self.store.connection(write=True) as db:
+            db.execute("UPDATE job SET parent_id=? WHERE id=?",(followup,key))
+        with self.assertRaises(Fault):
+            Store(self.home)
+        with self.store.connection(write=True) as db:
+            db.execute("UPDATE job SET parent_id=NULL,progress='{' WHERE id=?",(key,))
+        with self.assertRaises(Fault):
+            Store(self.home)
+        self.assertEqual(self.store.get("job",followup)["status"],"queued")
+
     def test_mixed_history_has_no_32_task_ceiling(self):
         for i in range(105):
             key=self.add()

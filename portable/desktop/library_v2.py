@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import sqlite3
 import threading
 import time
 
@@ -110,10 +111,16 @@ class Context:
         self.private=safe(self.root/".fish-v2")
         self.stop=stop
         self.family=self.job
+        seen=set()
         with self.store.connection() as con:
             while True:
-                parent=con.execute("SELECT parent_id FROM job WHERE id=?",(self.family,)).fetchone()
-                if not parent or not parent[0]:
+                if self.family in seen:
+                    raise Fault("damaged_state","任务接续关系异常。")
+                seen.add(self.family)
+                parent=con.execute("SELECT parent_id,library,kind FROM job WHERE id=?",(self.family,)).fetchone()
+                if not parent or parent[1]!=self.key or parent[2]!=self.kind:
+                    raise Fault("damaged_state")
+                if not parent[0]:
                     break
                 self.family=parent[0]
         self._transfer=None
@@ -424,6 +431,8 @@ class LibraryService:
         self.probing=threading.Lock()
         self.active=None
         self.failure=None
+        self.waiting_for_store=False
+        self.post_commit=None
         self.worker=threading.Thread(target=self._loop,daemon=True,name="Desktop2")
         self.worker.start()
 
@@ -441,7 +450,20 @@ class LibraryService:
             while not self.stopping.is_set():
                 try:
                     with self.control:
-                        row=self.store.claim()
+                        try:
+                            row=self.store.claim()
+                        except sqlite3.OperationalError as exc:
+                            if classify(exc).code!="busy":
+                                raise
+                            self.waiting_for_store=True
+                            row=None
+                        else:
+                            self.waiting_for_store=False
+                        if self.waiting_for_store:
+                            # Let status and stop operations through while an
+                            # external writer holds the management database.
+                            self.wake.set()
+                            break
                         if row is None:
                             break
                         cancel=threading.Event()
@@ -453,6 +475,19 @@ class LibraryService:
                 finally:
                     with self.control:
                         self.active=None
+            if self.waiting_for_store:
+                self.stopping.wait(0.25)
+
+    def _finish(self,*args,**kwargs):
+        # Retry only rolled-back SQLite transactions. Never repeat a network
+        # transfer, export, extraction or migration to recover a write lock.
+        for attempt in range(3):
+            try:
+                return self.store.finish(*args,**kwargs)
+            except sqlite3.OperationalError as exc:
+                if attempt==2 or classify(exc).code!="busy":
+                    raise
+                time.sleep(0.1*(attempt+1))
 
     def _run(self,row,cancel):
         job=row["id"]
@@ -474,11 +509,11 @@ class LibraryService:
                 publishing.enter_context(self.control)
                 ctx.cancel()
                 scoped(self,ctx.library)
-                self.store.finish(job,"complete",receipt,changes=changes,migration=ctx.migration)
+                final=self._finish(job,"complete",receipt,changes=changes,migration=ctx.migration)
                 committed=True
                 # SQLite selected the generation atomically. An optional copy
                 # hint can never turn a successful commit into a second finish.
-                if self.store.get("job",job)["status"]=="complete":
+                if final=="complete":
                     for change in changes:
                         try:
                             ctx.save_hint(change["component"])
@@ -489,11 +524,11 @@ class LibraryService:
             if committed:
                 # A failed secondary write or lease close cannot roll back
                 # the already committed generation or finish the job twice.
-                self.failure=err.public(local=True)
+                self.post_commit=(job,err.code)
                 return
             status=("blocked" if err.code in BLOCKED else err.code if err.code in (
                     "cancelled","interrupted") else "failed")
-            self.store.finish(job,status,error=err)
+            self._finish(job,status,error=err)
 
     def connect(self,kind,location="",owner="",request_id=None):
         if kind=="example":
@@ -560,15 +595,20 @@ class LibraryService:
         if not self.probing.acquire(blocking=False):
             raise Fault("busy","正在读取一份公开清单，请稍后再查。")
         try:
-            def cancel():
+            next_check=0.
+            def cancel(*,force=False):
+                nonlocal next_check
                 if self.stopping.is_set():
                     raise Fault("interrupted")
-                if key!=self.store.selected():
-                    raise Fault("version_conflict")
+                now=time.monotonic()
+                if force or now>=next_check:
+                    if key!=self.store.selected():
+                        raise Fault("version_conflict")
+                    next_check=now+0.15
             component="names" if kind=="names_online" else kind
             result=sources.estimate(kind,cancel,root=scoped(self,item),
                                     current=self.store.current(key,component),store=self.store)
-            cancel()
+            cancel(force=True)
             volume=scoped(self,item)
             result["free"]=shutil.disk_usage(volume).free
             result["volume"]=str(volume.stat().st_dev)
@@ -656,12 +696,17 @@ class LibraryService:
         with self.store.connection(write=True) as db:
             if not db.execute("SELECT 1 FROM settings WHERE key='selected' AND value=?",(key,)).fetchone():
                 raise Fault("version_conflict")
-            prior=db.execute("""SELECT id,kind FROM job WHERE library=?
+            prior=db.execute("""SELECT id,kind,source FROM job WHERE library=?
                              AND json_extract(source,'$.batch')=? AND parent_id IS NULL ORDER BY rowid""",
                              (key,request)).fetchall()
             if prior:
                 if [r["kind"] for r in prior]!=queue:
                     raise Fault("version_conflict")
+                for row in prior:
+                    pinned=json.loads(row["source"])
+                    quote={k:v for k,v in pinned.items() if k not in ("batch","only_missing")}
+                    if quote!=(quotes or {}).get(row["kind"],{}):
+                        raise Fault("version_conflict","同一批任务的来源版本发生变化，请重新估算。")
                 return [r["id"] for r in prior]
             active={r[0] for r in db.execute("SELECT component FROM current WHERE library=?",(key,))}
             result=[]
@@ -709,6 +754,11 @@ class LibraryService:
         with self.control:
             key=self.store.selected()
             jobs=self.store.jobs(key,offset)
+            for item in jobs["items"]:
+                if self.waiting_for_store and item["status"]=="queued":
+                    item["stage"]="管理记录被占用，等待后自动继续"
+                if self.post_commit and self.post_commit[0]==item["id"]:
+                    item["post_commit"]=self.post_commit[1]
         result=dict(version=VERSION,library=key,libraries=self.store.libraries(),
                     jobs=jobs,versions=self.store.versions(key) if key else [],
                     home=str(self.home),installation=str(APP_ROOT),connections=self.connections(),cache=self.store.count_cache(),
