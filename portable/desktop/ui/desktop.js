@@ -436,7 +436,7 @@ function versions(){
   const items=page.items.map(v=>`<li class="item"><span class="glyph small">${icon("versions")}</span>
     <div class="copy"><h3>${esc(labels[v.component])} ${badge(v.active?"当前使用":"已保留",v.active?"green":"")}</h3>
     <p>${esc(v.label)}</p><small>${esc(v.revision.slice(0,12))}　核对时间 ${new Date(v.checked).getFullYear()}/${stamp(v.checked)}</small></div>
-    ${v.registration==="removed"?btn("ws-manage","恢复登记","link",v.id):""}
+    ${v.registration==="enabled"?btn("ws-copy-files","文件明细","link",v.id):btn("ws-manage",v.registration==="removed"?"恢复登记":"启用管理入口","link",v.id)}
     ${btn(v.active?"verify":"rollback",v.active?"重新核验":"切换至此版本","secondary",v.id)}</li>`).join("");
   return `${section("数据版本","切换前会重新核对所选文件。原版本将保留在资料盘。")}
     ${filter}
@@ -700,9 +700,30 @@ function scopeDetails(includePublic=true){
 function scope(){
   show("资料与版本范围",scopeDetails(),btn("close","知道了","primary"))
 }
+// A failed response does not say whether the worker received the request.
+// Keep the id only for this confirmation form and the exact same inputs.
+const confirmations=new WeakMap();
 async function task(kind,args={}){
-  await api("task",{kind,args,request_id:crypto.randomUUID()});
-  modal.close();offset=0;go("tasks");
+  const form=modal.open?$("#modal-title",modal):null;
+  const key=JSON.stringify([state.library,kind,args]);
+  const previous=form&&confirmations.get(form);
+  const request_id=previous?.key===key?previous.request_id:crypto.randomUUID();
+  if(form)confirmations.set(form,{key,request_id});
+  try{
+    await api("task",{kind,args,request_id});
+  }catch(error){
+    if(error instanceof TypeError||error instanceof SyntaxError){
+      const title="未收到任务回执";
+      if(form&&(!form.isConnected||!modal.open)){message(title+"，请检查任务记录。");return}
+      throw {title,action:form?"任务可能已提交。保持内容不变再次确认，可找回同一任务。也可检查任务记录。":"请先检查任务记录，确认提交结果。"};
+    }
+    if(form&&(!form.isConnected||!modal.open)){message(error?.title||"任务未能提交。");return}
+    throw error;
+  }
+  if(form&&(!form.isConnected||!modal.open)){
+    message("任务已提交，可在任务记录中查看。");return refresh()
+  }
+  modal.close();offset=0;return go("tasks");
 }
 function sourceQuote(p){
   if(![p.free,p.bytes,p.budget,p.reserve,p.reusable_bytes,p.transfer_bytes,p.index_workspace].every(n=>Number.isSafeInteger(n)&&n>=0)||

@@ -318,12 +318,13 @@ async function planLegacy(){
 
 const fileStates={verified:"已核验",present:"待核验",changed:"需复核",missing:"缺失"};
 async function showInventory(panel){
-  const chosen=state.versions.find(v=>v.id===work.copy);
+  const chosen=state.versions.find(v=>v.id===work.copy)||(work.copy&&work.copyRecord?.id===work.copy?work.copyRecord:null);
+  if(work.copy&&!chosen)throw new Error("副本信息已变化，请重新选择版本。");
   const q=(work.fileQuery?.generation===work.copy?work.fileQuery:null)||(chosen?{generation:chosen.id}:{});
   if(chosen&&chosen.registration!=="enabled"){
     panel.innerHTML=empty("settings","管理入口已停用","请在本地维护中启用副本，再查看文件。",false)+btn("goto","本地维护","secondary","settings");return
   }
-  const components=state.versions.filter(v=>v.active).map(v=>[v.component,labels[v.component]]);
+  const components=(chosen?[chosen]:state.versions.filter(v=>v.active)).map(v=>[v.component,labels[v.component]]);
   panel.innerHTML=`<div class="section"><h2>Local files <small>本地文件</small></h2>${actions(btn("goto","本地维护","link","settings","back"),btn("open","打开目录","secondary","library","library"))}</div>
     ${chosen?`<div class="notice">${esc(chosen.label)}　·　${esc(chosen.revision.slice(0,12))} ${btn("ws-current-files","查看当前库的全部文件","link")}</div>`:""}
     <form class="query-tools" id="file-form">
@@ -342,15 +343,16 @@ async function runInventory(q){
   const dst=$("#file-list"),w=work;
   if(!dst)return;
   const run=dst.dataset.run=crypto.randomUUID();
-  dst.innerHTML=staging();
+  dst.innerHTML=staging("正在核对文件…")+btn("ws-files-stop","停止读取","secondary");
   try{
-    const r=await api("inventory",{args:q});
+    const r=await readData(w.pageRead,"inventory",q);
     if(!dst.isConnected||dst.dataset.run!==run||w!==work)return;
+    if(w.files&&w.files.selection_key!==r.selection_key)w.selection.clear();
     w.files=r;w.fileQuery={...q,token:r.token};
     const head=Object.entries({path:"文件名与相对路径",component:"来源",size:"大小",status:"状态"}).map(([key,name])=>
       `<th scope="col">${btn("ws-file-sort",name,"link",key,key===(q.sort||"path")?q.desc?"down":"up":"")}</th>`).join("");
     const body=r.items.map((item,i)=>`<tr>
-      <td><input type="checkbox" name="files" aria-label="选择 ${esc(item.path)}" value="${i}" ${w.selection.has(item.path)?"checked":""}></td>
+      <td><input type="checkbox" name="files" aria-label="选择 ${esc(item.path)}" value="${i}" ${w.selection.has(item.number)?"checked":""}></td>
       <td>${btn("ws-file",item.path,"link",i)}</td><td>${esc(labels[item.component])}</td><td>${bytes(item.size)}</td>
       <td>${badge(fileStates[item.status],item.status==="verified"?"green":"amber")}</td></tr>`).join("");
     dst.innerHTML=`<div class="result-line"><h3>${nfmt(r.total)} 份文件 <small>${bytes(r.bytes)}</small></h3>
@@ -365,7 +367,7 @@ async function runInventory(q){
 function updateFileSelection(){
   const all=$("#all-files"),items=[...document.querySelectorAll('[name="files"]')];
   if(!all)return;
-  for(const el of items)el.checked=work.selection.has(work.files.items[Number(el.value)].path);
+  for(const el of items)el.checked=work.selection.has(work.files.items[Number(el.value)].number);
   all.checked=!!items.length&&items.every(el=>el.checked);
   all.indeterminate=!all.checked&&items.some(el=>el.checked);
   const action=$('[data-act="ws-files-zip"]');
@@ -596,6 +598,7 @@ async function workspaceAction(a,id,b){
   }
   if(a==="copy-files"||a==="current-files"){
     work.copy=a==="copy-files"?id:undefined;
+    work.copyRecord=work.copy?versionById(id):null;
     work.selection.clear();work.fileQuery=null;work.files=null;go("inventory");return
   }
   if(a==="collect")return collectionDialog();
@@ -670,7 +673,24 @@ async function workspaceAction(a,id,b){
     catch{message("路径已选中，按 Ctrl+C 复制。")}return
   }
   if(a==="files-clear"){work.selection.clear();updateFileSelection();return}
-  if(a==="files-zip")return exportPlan(exportArgs("zip","files",{files:[...work.selection]}));
+  if(a==="files-stop"){
+    const dst=$("#file-list");delete dst.dataset.run;stopReading(work.pageRead);
+    dst.innerHTML='<p class="subtle">已停止读取。点击「筛选」可重新开始。</p>';return
+  }
+  if(a==="files-zip"){
+    const chosen=work.selection;
+    if(!chosen.size||work.copy!==work.fileQuery.generation)throw new Error("请重新选择文件。");
+    let max=0;
+    for(const index of chosen){
+      if(!Number.isSafeInteger(index)||index<0||index>=300000)throw new Error("文件编号超出可选范围。");
+      max=Math.max(max,index);
+    }
+    const bits=new Uint8Array((max>>3)+1);
+    for(const index of chosen)bits[index>>3]|=1<<(index&7);
+    const query={selection_key:work.files.selection_key,file_bits:btoa(String.fromCharCode(...bits))};
+    if(work.copy)query.file_generation=work.copy;
+    return exportPlan({...exportArgs("zip","files",query),token:work.files.token})
+  }
   if(a==="file-sort")return runInventory({...work.fileQuery,sort:id,desc:(work.fileQuery.sort||"path")===id&&!work.fileQuery.desc,offset:0});
   if(a==="files-page")return runInventory({...work.fileQuery,offset:Number(id)});
   return personalAction(a,id,b)
@@ -706,7 +726,7 @@ document.addEventListener("change",async e=>{
     }
     if(el.id==="all-files"||el.name==="files"){
       for(const item of el.id==="all-files"?work.files.items:[work.files.items[Number(el.value)]])
-        if(el.checked)work.selection.add(item.path);else work.selection.delete(item.path);
+        if(el.checked)work.selection.add(item.number);else work.selection.delete(item.number);
       updateFileSelection()
     }
   }catch(e){failure(e)}

@@ -77,6 +77,24 @@ def pack(obj):
     return json.dumps(obj, ensure_ascii=False, separators=(",",":"), sort_keys=True, allow_nan=False)
 
 
+def verified_receipt(row):
+    """Verify the exact canonical text persisted by _activate before decoding it."""
+    component=row["component"]
+    raw=row["receipt"]
+    revision=row["revision"]
+    # signature([component,receipt]) is a compact JSON array. Reading the
+    # persisted payload avoids re-sorting and serializing thousands of paths.
+    expected=hashlib.sha256(pack([row["library"],component,revision]).encode()).hexdigest()
+    if expected!=row["id"] or component not in COMPONENTS or not isinstance(raw,str):
+        raise Fault("damaged_state")
+    h=hashlib.sha256(b"["+pack(component).encode()+b",")
+    h.update(raw.encode())
+    h.update(b"]")
+    if h.hexdigest()!=revision:
+        raise Fault("damaged_state","登记内容与版本摘要不符。")
+    return json.loads(raw)
+
+
 def tick():
     return time.time_ns()//1000000
 
@@ -182,6 +200,11 @@ def validate_state(con,*,full=False):
         invalid=True
     if invalid:
         raise Fault("damaged_state","管理记录中的资料库、任务或版本对应关系不完整。")
+    if full:
+        cursor=con.execute("SELECT id,library,component,revision,receipt FROM generation")
+        cursor.row_factory=sqlite3.Row
+        for generation in cursor:
+            verified_receipt(generation)
     parents=dict(con.execute("SELECT id,parent_id FROM job WHERE parent_id IS NOT NULL"))
     while parents:
         key=next(iter(parents))
@@ -380,7 +403,15 @@ class Store:
         return count
 
     def enqueue(self,library,kind,source,request_id,*,parent=None,transaction=None):
-        if kind not in KINDS or not isinstance(source,dict) or len(pack(source))>16384:
+        if kind not in KINDS or not isinstance(source,dict):
+            raise Fault("invalid_request")
+        # A 300,000-entry selection occupies at most 50,000 Base64 characters.
+        limit=16384
+        if kind=="export_library" and source.get("scope")=="files" and isinstance(source.get("query"),dict):
+            bits=source["query"].get("file_bits")
+            if isinstance(bits,str) and len(bits)<=50000:
+                limit+=len(bits)
+        if len(pack(source))>limit:
             raise Fault("invalid_request")
         if not isinstance(request_id,str) or not re.fullmatch("[0-9A-Za-z-]{8,80}",request_id):
             raise Fault("invalid_request")
@@ -542,10 +573,7 @@ class Store:
             return dict(record),None
         if row["id"] is None:
             raise Fault("damaged_state")
-        generation=dict(row)
-        if metadata:
-            generation["receipt"]=json.loads(generation["receipt"])
-        return dict(record),generation
+        return dict(record),dict(row)
 
     def set_registration(self,library,generation,action):
         # The management entry and the read-only query binding are independent.

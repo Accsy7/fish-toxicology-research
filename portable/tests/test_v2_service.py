@@ -517,6 +517,66 @@ class Desktop(unittest.TestCase):
         self.assertFalse(self.service.state()["versions"])
         self.assertNotIn(str(self.root),json.dumps(self.service.summary(),ensure_ascii=False))
 
+    def test_historical_file_export_keeps_the_selected_copy_and_does_not_activate_it(self):
+        import base64
+        import zipfile
+        from catalogue_v2 import Snapshot
+        from exports_v2 import metadata
+        versions=[]
+        for n in (31,42):
+            path=self.root/f"source-{n}.gz"
+            path.write_bytes(gzip.compress(f"{n}\tName-{n}\n".encode()))
+            self.wait(self.service.enqueue(self.key,"names_local",dict(path=str(path)),uid()))
+            versions.append(self.service.store.current(self.key,"names"))
+        first,second=versions
+        snap=Snapshot(self.service,self.key)
+        listing=snap.inventory(dict(generation=first["id"],sort="size",desc=True,term="synonym-binding"))
+        item=next(row for row in listing["items"] if row["path"]==first["receipt"]["binding"])
+        number=item["number"]
+        selection=(1<<number).to_bytes(number//8+1,"little")
+        query=dict(file_generation=first["id"],file_bits=base64.b64encode(selection).decode(),
+                   selection_key=listing["selection_key"])
+        args=dict(token=snap.token,scope="files",format="zip",query=query,tables=[])
+        self.assertEqual(metadata(snap,args)["versions"],{"names":first["revision"]})
+        self.assertEqual(snap.pins["names"].g["id"],second["id"])
+        for bad in (dict(query,file_generation=second["id"]),dict(query,file_bits="%%%"),dict(query,file_bits="AA=="),
+                    dict(query,files=[item["path"]]),dict(query,selection_key="f"*64)):
+            with self.assertRaises(Fault):
+                metadata(snap,dict(args,query=bad))
+        job=self.wait(self.service.enqueue(self.key,"export_library",args,uid()))
+        saved=json.loads(job["receipt"])
+        self.assertEqual(saved["versions"],{"names":first["revision"]})
+        with zipfile.ZipFile(snap.root/".fish-v2/exports"/saved["file"]) as doc:
+            manifest=json.loads(doc.read("library-manifest.json"))
+            self.assertEqual(manifest["scope"],"files")
+            self.assertEqual(manifest["versions"],{"names":first["revision"]})
+            self.assertEqual(doc.read("library/"+item["path"]),(snap.root/item["path"]).read_bytes())
+        self.assertEqual(self.service.store.current(self.key,"names")["id"],second["id"])
+        self.service.store.set_registration(self.key,first["id"],"disabled")
+        with self.assertRaises(Fault):
+            metadata(snap,args)
+        rejected=self.wait(self.service.enqueue(self.key,"export_library",args,uid()),"failed")
+        self.assertEqual(json.loads(rejected["error"])["code"],"version_conflict")
+
+    def test_binding_digest_rejects_changed_canonical_json_before_file_use_and_backup(self):
+        from catalogue_v2 import Snapshot
+        from store_v2 import pack
+        source=self.root/"document.txt"
+        source.write_text("Synthetic data","utf8")
+        self.wait(self.service.enqueue(self.key,"personal_import",dict(paths=[str(source)]),uid()))
+        store=self.service.store
+        version=store.current(self.key,"personal")
+        self.assertEqual(Snapshot(self.service,self.key).pins["personal"].data,version["receipt"])
+        self.assertTrue(store.backup().is_file())
+        with store.connection(write=True) as db:
+            db.execute("UPDATE generation SET receipt=? WHERE id=?",
+                       (pack(dict(version["receipt"],label="damaged")),version["id"]))
+        for action in (lambda:Snapshot(self.service,self.key),store.backup):
+            with self.assertRaises(Fault) as caught:
+                action()
+            self.assertEqual(caught.exception.code,"damaged_state")
+        self.assertEqual(len(list((store.home/"backups").glob("*.sqlite"))),1)
+
     def test_real_names_worker_switch_and_refuse_corrupt_rollback(self):
         versions=[]
         for n in (10,20):

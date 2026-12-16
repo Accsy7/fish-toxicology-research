@@ -20,10 +20,10 @@ import current_sdf_reader as sdf
 from components import current_bioassay as bio
 from software.toolkit.tools.export_jobs import ExportJobs, native, safe_cell
 
-from assets_v2 import member, relative, signature, LEDGER
+from assets_v2 import member, relative, LEDGER
 from diagnostics import Fault, classify
 from library_v2 import scoped
-from store_v2 import VERSION, identity, read_object, safe
+from store_v2 import VERSION, identity, read_object, safe, verified_receipt
 from transport import check_room, MIB
 
 KINDS={"species":"base","names":"names","ecotox":"ecotox","pubchem":"pubchem","aid":"bioassay",
@@ -82,9 +82,8 @@ class Pin:
             raise Fault("missing","请先在「资料库」中接入对应组件。")
         if expected is not None and expected!=self.g["id"]:
             raise Fault("version_conflict")
-        self.data=self.g["receipt"]
-        if signature([component,self.data])!=self.g["revision"]:
-            raise Fault("damaged_state")
+        self.data=verified_receipt(self.g)
+        self.g=dict(self.g,receipt=self.data)
         self.seen={}
 
     def file(self,path,cancel=lambda:None):

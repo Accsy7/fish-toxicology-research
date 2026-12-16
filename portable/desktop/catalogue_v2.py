@@ -1,6 +1,7 @@
 """A snapshot of verified, active generations. No paths or SQL accepted from the UI."""
 from collections import defaultdict
 from contextlib import closing, contextmanager
+from copy import copy
 import base64
 import datetime
 import decimal
@@ -163,15 +164,30 @@ class Snapshot:
         self.pins={}
         for component,expected_id in self.ids.items():
             self.cancel()
-            row=rows[component]
-            row["receipt"]=json.loads(row["receipt"])
-            self.pins[component]=Pin(service,key,component,expected_id,active=(self.root,row))
+            self.pins[component]=Pin(service,key,component,expected_id,active=(self.root,rows[component]))
+        self.file_generation=None
         self.example=self.lib["mode"]=="example"
         self.tables={}
         self._catalogued=False
 
+    def file_view(self,generation):
+        """Isolate a historical file selection without switching query versions."""
+        if self.file_generation==generation:
+            return self
+        store=self.service.store
+        row=store.get("generation",request_text(generation,80))
+        if row["library"]!=self.key or store.registration(row["id"])!="enabled":
+            raise Fault("version_conflict","该副本的管理入口已停用或移除。")
+        view=copy(self)
+        component=row["component"]
+        view.file_generation=generation
+        view.pins={component:Pin(self.service,self.key,component,generation,active=(self.root,row))}
+        return view
+
     def ensure(self):
         self.cancel()
+        if self.file_generation and self.service.store.registration(self.file_generation)!="enabled":
+            raise Fault("version_conflict","副本登记状态已改变，请重新选择。")
         # The stamp covers every active component in a single transaction.
         for pin in self.pins.values():
             for path,expected in pin.seen.items():
@@ -366,6 +382,14 @@ class Snapshot:
         order=[ident(sort)+(" DESC" if params.get("desc") is True else " ASC")] if sort else []
         if order or not summary or params.get("filters") or params.get("term"):
             order.extend(ident(k) for k in t["primary"] if k!=sort)
+        if sort and t["engine"]=="sqlite" and not t["primary"]:
+            # Ordinary tables without a declared key still have a stable
+            # row identifier within the pinned database.
+            names={name.casefold() for name in columns}
+            for alias in ("_rowid_","rowid","oid"):
+                if alias not in names:
+                    order.append(alias)
+                    break
         clause=" WHERE "+" AND ".join(sql) if sql else ""
         return clause,values,(" ORDER BY "+",".join(order)) if order else ""
 
@@ -401,6 +425,11 @@ class Snapshot:
         pos=0
         remaining=limit
         width=len(parts) if sorted_query else (1 if limit is not None else 64)
+        # Batches differ between a short page and a streaming export. Preserve
+        # the pinned input order, including ties in a parallel top-N sort.
+        db.execute("SET preserve_insertion_order=true")
+        if sorted_query:
+            order+=",row_number() OVER ()"
         source=" FROM read_parquet(?,union_by_name=true,hive_partitioning=false)"
         while pos<len(parts):
             paths=self.verified_parts(t,parts[pos:pos+width])
@@ -532,6 +561,9 @@ class Snapshot:
                     version=self.pins[t["component"]].g["revision"][:12],example=self.example,
                     elapsed_ms=round((time.monotonic()-start)*1000,1))
 
+    def file_selection_key(self):
+        return signature(["file-selection-by-path-v1",self.token,self.file_generation])
+
     def inventory(self,params):
         term=request_text(params.get("term","")).lower()
         status=params.get("status","")
@@ -543,17 +575,13 @@ class Snapshot:
         if order not in ("path","component","size","status") or status not in ("","present","missing","changed","verified"):
             raise Fault("invalid_request")
         result=[]
-        files=self.files()
-        if params.get("generation"):
-            g=self.service.store.get("generation",request_text(params["generation"],80))
-            if g["library"]!=self.key or self.service.store.registration(g["id"])!="enabled":
-                raise Fault("version_conflict","该副本的管理入口已停用或移除。")
-            receipt=json.loads(g["receipt"])
-            if signature([g["component"],receipt])!=g["revision"]:
-                raise Fault("damaged_state")
-            files=((g["component"],rel,sha) for rel,sha in receipt["files"].items())
+        view=self.file_view(params.get("generation"))
+        # Positions belong to the entire immutable selection, not a filtered
+        # page. The same canonical order is used when reading the ZIP request.
+        files=sorted(view.files(),key=lambda row:row[1])
         with self.service.store.connection() as con:
-            for component,rel,sha in files:
+            for number,(component,rel,sha) in enumerate(files):
+                self.cancel()
                 if params.get("databases") is True and not rel.lower().endswith((".sqlite3",".sqlite",".db")):
                     continue
                 if term not in rel.lower() or (params.get("component") and component!=params["component"]):
@@ -569,8 +597,8 @@ class Snapshot:
                         state="verified" if cached[0]==identity(path) and cached[1]==sha else "changed"
                 if (status and status!=state) or not minimum<=size<=maximum:
                     continue
-                result.append(dict(component=component,path=rel,location=str(path),size=size,status=state,sha=sha))
+                result.append(dict(component=component,path=rel,location=str(path),size=size,status=state,sha=sha,number=number))
         result.sort(key=lambda r:(r[order],r["path"]),reverse=params.get("desc") is True)
-        self.ensure()
+        view.ensure()
         return dict(items=result[begin:begin+limit],offset=begin,limit=limit,total=len(result),
-                    bytes=sum(x["size"] for x in result),token=self.token)
+                    bytes=sum(x["size"] for x in result),token=self.token,selection_key=view.file_selection_key())

@@ -401,6 +401,46 @@ class Workspace(unittest.TestCase):
                 self.assertEqual([n["key"] for n in graph["nodes"] if n["kind"]=="identity"],["PubChemCID:72"])
                 self.assertEqual(len(graph["edges"]),3)
 
+    def test_tied_sort_order_and_native_paging_match_streamed_export(self):
+        from types import SimpleNamespace
+        from catalogue_v2 import parquet
+        from exports_v2 import records_export
+        snap=Snapshot(self.app,self.key)
+        snap._catalogued=True
+        with tempfile.TemporaryDirectory(dir=snap.root) as scratch:
+            folder=Path(scratch)
+            parts=[]
+            with parquet() as db:
+                for shard in range(17):
+                    path=folder/f"test-{shard:02}.parquet"
+                    start=shard*57
+                    db.sql(f"SELECT i AS serial, i % 4 AS band FROM range({start},{start+57}) t(i)").write_parquet(str(path))
+                    rel=path.relative_to(snap.root).as_posix()
+                    snap.pins["names"].data["files"][rel]=hashlib.sha256(path.read_bytes()).hexdigest()
+                    parts.append(rel)
+            snap.add("names",parts,"synthetic","parquet",["serial","band"],["BIGINT","BIGINT"],[])
+            key,=snap.tables
+            for label,opts in [("natural",{}),("ascending",dict(sort="band")),("descending",dict(sort="band",desc=True))]:
+                expected=list(range(17*57))
+                if opts:
+                    expected.sort(key=lambda i:i%4,reverse=bool(opts.get("desc")))
+                params=dict(table=key,**opts)
+                paged=[]
+                while True:
+                    page=snap.query(dict(params,limit=83,offset=len(paged)))
+                    paged.extend(row["serial"] for row in page["rows"])
+                    if not page["more"]:
+                        break
+                    self.assertLess(len(paged),len(expected))
+                self.assertEqual(paged,expected)
+                args=dict(scope="filtered",query=params)
+                ctx=SimpleNamespace(args=args,report=lambda *a,**kw:None)
+                path=folder/(label+".csv")
+                self.assertEqual(records_export(ctx,snap,"csv",path)["rows"],len(paged))
+                with path.open(encoding="utf-8-sig",newline="") as src:
+                    self.assertEqual([int(row["serial"]) for row in csv.DictReader(src)],paged)
+            snap.ensure()
+
     def test_partition_paging(self):
         snap=Snapshot(self.app,self.key)
         original=snap.table(self.tables["synonyms"])

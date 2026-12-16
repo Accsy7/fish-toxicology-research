@@ -391,8 +391,29 @@ async function main(){
     assert((await page.locator(".export-destination").innerText()).includes("同卷"));
     await screenshot("backup");
     const archiveStem=await page.inputValue("#export-filename");
+    const attempts=[];
+    const dropOneAck=async route=>{
+      const body=route.request().postDataJSON();
+      const response=await route.fetch();
+      const job=(await response.json()).job;
+      attempts.push({id:body.request_id,job,folder:body.args.query.backup_id});
+      if(attempts.length===1)return route.abort("failed");
+      await route.fulfill({response});
+    };
+    await page.route(base+"/api/task",dropOneAck);
+    await click("ws-start-export");
+    await visible("未收到任务回执");
+    // Ensure the first task is no longer active. Coalescing in-flight work
+    // alone cannot protect a completed export from a lost acknowledgement.
+    await page.waitForFunction(async job=>(await api("state")).jobs.items.some(j=>j.id===job&&j.status==="complete"),attempts[0].job);
     await click("ws-start-export");
     await page.locator(".task").first().locator('[data-act="open-backup"]').waitFor();
+    await page.unroute(base+"/api/task",dropOneAck);
+    assert.equal(attempts.length,2);
+    assert.match(attempts[0].folder,/^[0-9a-f]{64}$/);
+    assert.deepEqual(attempts[0],attempts[1]);
+    assert.equal(fs.readdirSync(backupDir).filter(f=>f.endsWith(".zip")).length,1);
+    console.log("PASS: lost acknowledgement returned the same completed backup, no duplicate ZIP");
     const zipReceipt=await page.locator(".task").first().innerText();
     const sum=zipReceipt.match(/[a-f0-9]{64}/)[0];
     const libraryZip=fs.readdirSync(backupDir).find(f=>f.includes("-zip-")&&f.endsWith(".zip"));
@@ -1539,6 +1560,13 @@ async function main(){
     await page.locator("#version-term").press("Enter");
     await page.getByText(/没有匹配的版本/).waitFor();
     await click("version-reset");await page.locator('[data-act="verify"]').first().waitFor();
+    await click("ws-copy-files");await visible("查看当前库的全部文件");
+    await page.locator(".inventory-table tbody tr").first().waitFor();
+    await page.check('input[name="files"][value="0"]');
+    await click("ws-files-zip");
+    await page.locator('[data-act="ws-start-export"]').waitFor();
+    assert.equal(await page.locator(".export-plan .version-short").count(),1);
+    await click("close");
     await click("goto","settings");
     await page.selectOption("#connections","2");
     await visible("下载上限已更新。");

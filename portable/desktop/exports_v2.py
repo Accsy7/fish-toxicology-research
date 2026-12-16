@@ -1,4 +1,5 @@
 """Persistent, bounded-memory export tasks. Publication follows independent readback."""
+import base64
 import csv
 import gzip
 from contextlib import closing
@@ -103,7 +104,21 @@ def tables_for(snap,args):
 def selected_files(snap,args):
     files=list(snap.files())
     if args.get("scope")=="files":
-        selected=args["query"].get("files")
+        query=args["query"]
+        if "file_bits" in query:
+            encoded=query["file_bits"]
+            if (args.get("format")!="zip" or not isinstance(encoded,str) or not 0<len(encoded)<=50000
+                    or "files" in query or query.get("selection_key")!=snap.file_selection_key()):
+                raise Fault("version_conflict","所选资料版本已变化，请重新选择文件。")
+            try:
+                bits=base64.b64decode(encoded,validate=True)
+            except (ValueError,TypeError) as exc:
+                raise Fault("invalid_request") from exc
+            if not bits or not bits[-1] or (len(bits)-1)*8+bits[-1].bit_length()>len(files):
+                raise Fault("invalid_request","文件选集含无效编号。")
+            files.sort(key=lambda row:row[1])
+            return [row for i,row in enumerate(files[:len(bits)*8]) if bits[i//8]&(1<<(i%8))]
+        selected=query.get("files")
         if (args.get("format")!="zip" or not isinstance(selected,list) or not selected
                 or not all(isinstance(n,str) for n in selected)):
             raise Fault("invalid_request")
@@ -131,7 +146,17 @@ def output_name(fmt,query,example,job):
     return ("Sample-" if example else "")+name+suffix
 
 
+def file_scope(snap,args):
+    query=args.get("query")
+    if not isinstance(query,dict) or "file_generation" not in query:
+        return snap
+    if args.get("scope")!="files" or args.get("format")!="zip" or not query["file_generation"]:
+        raise Fault("invalid_request")
+    return snap.file_view(query["file_generation"])
+
+
 def metadata(snap,args):
+    snap=file_scope(snap,args)
     fmt=args.get("format")
     if fmt not in FORMATS or not isinstance(args.get("query"),dict) or args.get("scope") not in ("all","selection","page","filtered","files"):
         raise Fault("invalid_request")
@@ -651,7 +676,7 @@ def records_export(ctx,snap,fmt,path):
 def run(ctx):
     args=ctx.args
     fmt=args["format"]
-    snap=Snapshot(ctx.service,ctx.key,args["token"],ctx.cancel)
+    snap=file_scope(Snapshot(ctx.service,ctx.key,args["token"],ctx.cancel),args)
     meta=metadata(snap,args)
     root=safe(meta["output"])
     external=root!=export_root(snap)

@@ -106,6 +106,25 @@ class DurableState(unittest.TestCase):
             Store(self.home)
         self.assertEqual(self.store.get("job",followup)["status"],"queued")
 
+    def test_maximum_compact_selection_fits_without_relaxing_unrelated_input_limits(self):
+        from exports_v2 import selected_files
+        from types import SimpleNamespace
+        import base64
+        selection=bytearray(37500)
+        selection[0]=1
+        selection[-1]=128
+        data=dict(file_bits=base64.b64encode(selection).decode(),selection_key="a"*64)
+        args=dict(scope="files",format="zip",query=data)
+        key=self.store.enqueue(self.lib,"export_library",args,uid())
+        self.assertEqual(json.loads(self.store.get("job",key)["source"]),args)
+        snap=SimpleNamespace(file_selection_key=lambda:"a"*64,
+                             files=lambda:(("names",f"p-{i:06}","b"*64) for i in reversed(range(300000))))
+        self.assertEqual([x[1] for x in selected_files(snap,args)],["p-000000","p-299999"])
+        with self.assertRaises(Fault):
+            self.store.enqueue(self.lib,"audit",args,uid())
+        with self.assertRaises(Fault):
+            self.store.enqueue(self.lib,"export_library",dict(args,other="z"*17000),uid())
+
     def test_mixed_history_has_no_32_task_ceiling(self):
         for i in range(105):
             key=self.add()
