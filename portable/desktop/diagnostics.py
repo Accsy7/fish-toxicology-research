@@ -24,6 +24,7 @@ MESSAGES = {
     "tls": ("无法验证安全连接", "核对系统时间和官方地址，保持证书校验开启。", False),
     "source_changed": ("来源版本已改变", "原版本与断点已保留。请重新核对清单并另建版本。", False),
     "source_invalid": ("来源不符合下载清单", "核对文件名、登记地址、长度与摘要。", False),
+    "response_invalid": ("来源返回的内容不完整或范围异常", "已保留核验通过的断点。请稍后继续，若反复出现请核对来源清单。", False),
     "range": ("来源不接受分块续传", "已有断点不会被覆盖。请从同版可续传的来源继续。", False),
     "hash_mismatch": ("文件校验不通过", "保留原件，核对同一版本的完整归档后重试。", False),
     "space": ("可用空间不足", "腾出足够空间或选择其他资料盘，再继续任务。", False),
@@ -110,11 +111,16 @@ def classify(exc):
     if isinstance(exc,PermissionError):
         return Fault("permission")
     if isinstance(exc,sqlite3.DatabaseError):
-        code=getattr(exc,"sqlite_errorcode",0)
+        # Primary result codes are shared by their extended variants (e.g. BUSY_SNAPSHOT).
+        code=(getattr(exc,"sqlite_errorcode",0) or 0) & 0xff
         if code in (sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED):
             return Fault("busy")
         if code==sqlite3.SQLITE_FULL:
             return Fault("space")
+        if code in (sqlite3.SQLITE_READONLY,sqlite3.SQLITE_PERM):
+            return Fault("permission")
+        if code==sqlite3.SQLITE_NOMEM:
+            return Fault("memory")
         return Fault("damaged_state")
     if isinstance(exc,(ValueError,RuntimeError,OSError)):
         message=str(exc)

@@ -49,6 +49,19 @@ def after(headers):
         return None
 
 
+def response_size(headers, expected=None):
+    """Validate the wire length before treating a response as a saved block."""
+    value=headers.get("Content-Length")
+    if value is None:
+        return None
+    if not re.fullmatch(r"[0-9]{1,20}",value.strip()):
+        raise Fault("response_invalid","来源返回的文件长度无效。")
+    length=int(value)
+    if expected is not None and length!=expected:
+        raise Fault("response_invalid","返回的字节数与请求范围不一致。")
+    return length
+
+
 def wait_until(deadline,cancel):
     while True:
         cancel()
@@ -144,7 +157,7 @@ class Web:
             raise error
         if reply.headers.get("Content-Encoding","identity").lower()!="identity":
             self.close(reply)
-            raise Fault("source_invalid","不接受改变传输字节的编码。")
+            raise Fault("response_invalid","不接受改变传输字节的编码。")
         return reply
 
     def close(self,response):
@@ -270,12 +283,13 @@ class Transfer:
                 wait_until(time.monotonic()+seconds,cancel)
         raise Fault("disconnected")
 
-    def _read(self,response,want,cancel):
+    def _read(self,response,want,cancel,*,check_end=False):
         output=bytearray()
-        while len(output)<want:
+        while len(output)<want or check_end:
             cancel()
+            remaining=want-len(output)
             try:
-                chunk=response.read(min(256*1024,want-len(output)))
+                chunk=response.read(min(256*1024,remaining) if remaining else 1)
             except TimeoutError:
                 raise Fault("network_timeout") from None
             except Exception as err:
@@ -283,7 +297,11 @@ class Transfer:
                     raise Fault("network_timeout") from None
                 raise Fault("disconnected") from None
             if not chunk:
+                if not remaining:
+                    break
                 raise Fault("disconnected","数据块提前结束。")
+            if len(chunk)>remaining:
+                raise Fault("response_invalid","来源返回了请求范围以外的内容。")
             output.extend(chunk)
         return bytes(output)
 
@@ -322,28 +340,38 @@ class Transfer:
             self.event("reused",{"bytes":target.stat().st_size})
             return target,sha
         initial=min(self.block,256*1024)
+        # Weak ETags cannot identify ranges of a byte-exact representation.
+        if validator and validator.startswith("W/") and not (sha256 or md5):
+            return self._whole(target,urls,sha256,md5,size,validator,max_size,key)
         def probe(url):
             reply=self.web.open(url,{"Range":f"bytes=0-{initial-1}"},self.cancel)
+            # A server ignoring Range has already sent the full response.
+            # Hand the open stream to the whole-file path, including ownership.
+            if reply.status==200:
+                return None,None,reply
             try:
-                if reply.status==200:
-                    return None,None,None
                 m=re.fullmatch(r"bytes 0-(\d+)/(\d+)",reply.headers.get("Content-Range",""))
                 if not m:
                     raise Fault("range")
                 end,total=map(int,m.groups())
                 if not 0<total<=max_size or end!=min(initial,total)-1 or (size and size!=total):
                     raise Fault("source_changed")
-                ver=version_of(reply.headers,validator)
-                if validator and validator!=ver:
+                if validator and version_of(reply.headers,validator)!=validator:
                     raise Fault("source_changed")
-                return self._read(reply,end+1,self.cancel),total,ver
+                declared=response_size(reply.headers,end+1)
+                data=self._read(reply,end+1,self.cancel,check_end=declared is None)
+                return data,total,version_of(reply.headers)
             finally:
                 self.web.close(reply)
         first,total,version=self._retry(probe,urls,self.cancel)
         if first is None:
-            if part.exists() and part.stat().st_size:
-                raise Fault("range")
-            return self._whole(target,urls,sha256,md5,size,validator,max_size,key)
+            try:
+                if part.exists() and part.stat().st_size:
+                    raise Fault("range")
+            except BaseException:
+                self.web.close(version)
+                raise
+            return self._whole(target,urls,sha256,md5,size,validator,max_size,key,opened=version)
         metadata=dict(size=total,block=self.block,version=None if sha256 or md5 else version,
                       pinned=sha256 or md5 or validator)
         book=RangeBook(part,disk_key,metadata) if (sha256 or md5) else None
@@ -464,12 +492,11 @@ class Transfer:
                             raise Fault("source_changed" if version else "range")
                         if response.headers.get("Content-Range")!=f"bytes {n}-{end}/{total}":
                             raise Fault("source_changed")
-                        if len(urls)==1 and version and version_of(response.headers,validator)!=version:
+                        if (len(urls)==1 and version and version_of(response.headers)!=version
+                                or validator and version_of(response.headers,validator)!=validator):
                             raise Fault("source_changed")
-                        declared=response.headers.get("Content-Length")
-                        if declared and int(declared)!=lengths[n]:
-                            raise Fault("range")
-                        return self._read(response,lengths[n],cancel)
+                        declared=response_size(response.headers,lengths[n])
+                        return self._read(response,lengths[n],cancel,check_end=declared is None)
                     finally:
                         self.web.close(response)
                 return self._retry(obtain,urls,cancel)
@@ -528,17 +555,22 @@ class Transfer:
         self.store.close_checkpoint(key)
         return target,sha
 
-    def _whole(self,target,urls,sha256,md5,size,validator,max_size,key):
-        self.event("whole_file",{"resume_supported":False})
+    def _whole(self,target,urls,sha256,md5,size,validator,max_size,key,*,opened=None):
         def transfer(url):
+            nonlocal opened
             self.latest={}
-            response=self.web.open(url,{},self.cancel)
             # This file is disposable only because it was created with 'xb'
             # by this attempt. Existing partial files are never truncated.
             temp=safe(target.parent/(".whole-"+os.urandom(16).hex()+".tmp"))
             mine=False
+            if opened is not None:
+                response,opened=opened,None
+            else:
+                response=self.web.open(url,{},self.cancel)
             try:
-                total=int(response.headers.get("Content-Length","0"))
+                total=response_size(response.headers)
+                if total is None:
+                    raise Fault("response_invalid","来源没有提供完整文件的长度。")
                 if (response.status!=200 or not 0<total<=max_size or (size and total!=size)
                         or (validator and version_of(response.headers,validator)!=validator)):
                     raise Fault("source_changed")
@@ -571,10 +603,17 @@ class Transfer:
                 publish(temp,target)
                 return target,sha.hexdigest()
             finally:
-                self.web.close(response)
-                if mine:
-                    temp.unlink(missing_ok=True)
-        return self._retry(transfer,urls,self.cancel)
+                try:
+                    self.web.close(response)
+                finally:
+                    if mine:
+                        temp.unlink(missing_ok=True)
+        try:
+            self.event("whole_file",{"resume_supported":False})
+            return self._retry(transfer,urls,self.cancel)
+        finally:
+            if opened is not None:
+                self.web.close(opened)
 
 
 def version_of(headers,expected=None):

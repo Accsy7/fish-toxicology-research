@@ -47,6 +47,11 @@ class Fixture(BaseHTTPRequestHandler):
             if fixture.delay:
                 time.sleep(fixture.delay)
             mode=fixture.mode
+            if mode=="long-throttle":
+                self.send_response(429)
+                self.send_header("Retry-After","3600")
+                self.end_headers()
+                return
             if mode=="denied":
                 self.send_error(403)
                 return
@@ -58,17 +63,31 @@ class Fixture(BaseHTTPRequestHandler):
             if mode=="unavailable" and first==0 and number==1:
                 self.send_error(503)
                 return
-            if mode=="whole":
+            if mode in ("whole","weak","whole-short","whole-bad-length"):
                 self.send_response(200)
                 first,last=0,len(PAYLOAD)-1
             else:
                 self.send_response(206)
                 begin=first+1 if mode=="wrong-offset" and first else first
                 self.send_header("Content-Range",f"bytes {begin}-{last}/{len(PAYLOAD)}")
-            self.send_header("ETag",'"v2"' if mode=="changed" and first else '"v1"')
+            self.send_header("ETag",'W/"v1"' if mode=="weak" else
+                             '"v2"' if mode in ("changed","same-date") and first else '"v1"')
+            if mode=="same-date":
+                self.send_header("Last-Modified","Wed, 21 Oct 2015 07:28:00 GMT")
             data=PAYLOAD[first:last+1]
-            self.send_header("Content-Length",str(len(data)))
+            if mode in ("bad-length","whole-bad-length"):
+                self.send_header("Content-Length","-1")
+            elif mode=="wrong-first" and first==0:
+                self.send_header("Content-Length",str(len(data)+1))
+            elif mode=="wrong-piece" and first>0:
+                self.send_header("Content-Length",str(len(data)+1))
+            elif mode=="extra" and first:
+                data+=b"unexpected"
+            elif mode!="no-length":
+                self.send_header("Content-Length",str(len(data)))
             self.end_headers()
+            if mode=="whole-short" and number==1:
+                data=data[:500]
             if mode=="short" and first==BLOCK and number==1:
                 data=data[:100]
             if mode=="corrupt" and first==BLOCK:
@@ -323,6 +342,61 @@ class Downloads(unittest.TestCase):
                 self.assertEqual(len(self.net.hosts),1)
         self.net.mode="whole"
         self.assertEqual(self.download("whole")[0].read_bytes(),PAYLOAD)
+
+    def test_whole_reuses_first_response_and_retries_only_after_failure(self):
+        self.net.mode="whole"
+        self.assertEqual(self.download("full")[1],EXPECTED)
+        self.assertEqual(self.net.count,{0:1})
+        self.net.mode="whole-short"
+        self.net.count.clear()
+        with patch.object(transport,"wait_until",side_effect=lambda when,cancel:cancel()):
+            self.assertEqual(self.download("truncated")[0].read_bytes(),PAYLOAD)
+        self.assertEqual(self.net.count,{0:2})
+        self.assertFalse(list(self.root.glob(".whole-*")))
+
+    def test_wrong_lengths_are_not_confused_with_bad_input_or_published(self):
+        for i,mode in enumerate(("bad-length","whole-bad-length","wrong-first","wrong-piece","extra")):
+            self.net.mode=mode
+            dest="wire-"+str(i)
+            with self.assertRaises(Fault) as error:
+                self.download(dest,workers=1)
+            self.assertEqual(error.exception.code,"response_invalid",mode)
+            self.assertFalse((self.root/dest).exists())
+            self.net.mode="no-length"
+            self.assertEqual(self.download(dest,workers=1)[1],EXPECTED)
+
+    def test_weak_validator_uses_whole_and_date_does_not_mask_tag_change(self):
+        obj=transport.Transfer(self.store,self.lib,self.root,self.net,lambda:None,lambda *a,**k:None,
+                               lambda *a:None,block=BLOCK,floor=0,workers=1)
+        self.net.mode="weak"
+        self.assertEqual(obj.fetch(self.root/"weak",[SOURCE],validator='W/"v1"',size=len(PAYLOAD))[1],EXPECTED)
+        self.assertEqual(sum(self.net.count.values()),1)
+        self.net.mode="same-date"
+        with self.assertRaises(Fault) as e:
+            obj.fetch(self.root/"date",[SOURCE],validator="Wed, 21 Oct 2015 07:28:00 GMT",size=len(PAYLOAD))
+        self.assertEqual(e.exception.code,"source_changed")
+        self.assertFalse((self.root/"date").exists())
+
+    def test_long_backoff_and_range_downgrade_leave_partial_pair_intact(self):
+        self.cutoff=2*BLOCK
+        with self.assertRaises(Fault):
+            self.download(workers=1)
+        saved={p:p.read_bytes() for p in self.root.iterdir()}
+        self.assertEqual(len(saved),2)
+        self.stop=False
+        self.cutoff=0
+        for mode,code in [("long-throttle","rate_limited"),("whole","range")]:
+            self.net.mode=mode
+            self.net.count.clear()
+            with self.assertRaises(Fault) as e:
+                self.download()
+            self.assertEqual(e.exception.code,code)
+            if mode=="long-throttle":
+                self.assertEqual(e.exception.retry_after,3600)
+            self.assertEqual(self.net.count,{0:1})
+            self.assertEqual(saved,{p:p.read_bytes() for p in self.root.iterdir()})
+        self.net.mode=""
+        self.assertEqual(self.download()[1],EXPECTED)
 
     def test_short_body_rate_limit_and_approved_mirror(self):
         with patch.object(transport,"wait_until",side_effect=lambda when,cancel:cancel()):

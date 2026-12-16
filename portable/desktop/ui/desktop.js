@@ -280,6 +280,7 @@ function recoveryAction(j){
   };
   if(["missing","hash_mismatch","bad_index"].includes(code)&&["verify_library","verify","audit"].includes(j.kind)&&!sample())
     return btn("ws-restore-library","从备份修复","secondary")+btn("goto","核对版本","link","versions");
+  if(code==="response_invalid")return btn("retry","重新核对并继续","secondary",j.id);
   if(code==="busy"||code==="locked")return btn("retry","重新检查","secondary",j.id);
   if(j.kind==="migrate_library")return btn("migrate","重选位置","link")+btn("retry","处理后继续","secondary",j.id);
   if(code==="space"&&current()&&!sample())
@@ -349,7 +350,7 @@ function transferNote(j,p){
   if(!p.mode||!p.total||p.done==null||j.status==="complete")return "";
   const left=p.total-p.done,active=j.status==="running";
   if(!active&&p.mode==="whole")return `<span>来源不支持续传，重试需重下 ${bytes(p.total)}</span>`;
-  if(!active&&["source_changed","hash_mismatch","range"].includes(j.error?.code))return "<span>请先核对来源版本，暂无法估算可复用量</span>";
+  if(!active&&["source_changed","hash_mismatch","range","response_invalid"].includes(j.error?.code))return "<span>请先核对来源版本，暂无法估算可复用量</span>";
   if(left<=0)return "<span>文件仍需完整核对</span>";
   if(!active)return `<span>按上次记录还需 ${bytes(left)}，继续前将复核断点</span>`;
   const fresh=Date.now()-j.updated<20000&&!p.wait;
