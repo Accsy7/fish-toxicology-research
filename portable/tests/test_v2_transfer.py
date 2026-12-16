@@ -218,6 +218,51 @@ class Downloads(unittest.TestCase):
                 self.assertEqual(set(self.net.count),{0,*(i*BLOCK for i in range(10,15))})
         self.assertEqual(torn.read_bytes(),original)
 
+    def test_migration_carries_only_portable_pairs_and_reuses_verified_ranges(self):
+        import library_v2 as lib
+        import migration_v2 as migrate
+        service=lib.LibraryService(self.root.parent/"checkpoints")
+        self.addCleanup(service.close)
+        parent=self.root
+        self.lib=service.connect("new",str(parent))["library"]
+        self.store=service.store
+        self.root=parent/lib.LEAF
+        name=".fish-v2/archives/"+EXPECTED+"/source.bin"
+        self.cutoff=5*BLOCK
+        with self.assertRaises(Fault):
+            self.download(name,workers=1)
+        unstamped=(self.root/name).parent/(".ft-"+"d"*24+".part")
+        unstamped.write_bytes(b"not portable")
+        target=self.root.parent/"target"
+        target.mkdir()
+        preview=migrate.plan(service,self.lib,str(target))
+        self.assertEqual((preview["files"],preview["partial"],preview["skipped"]),(0,1,1))
+        args={k:preview[k] for k in ("path","token","quote")}
+        job=service.enqueue(self.lib,"migrate_library",args,lib.uid())
+        start=time.monotonic()
+        while time.monotonic()-start<30:
+            record=self.store.get("job",job)
+            if record["status"] not in ("running","queued"):
+                break
+            time.sleep(.05)
+        self.assertEqual(record["status"],"complete",record.get("error"))
+        new=json.loads(record["receipt"])["destination"]
+        self.assertNotEqual(self.lib,new)
+        self.store.select(new)
+        old=self.root
+        self.lib=new
+        self.root=target/lib.LEAF
+        self.assertFalse((self.root/unstamped.relative_to(old)).exists())
+        self.stop=False
+        self.cutoff=0
+        self.net.count.clear()
+        path,sha=self.download(name,workers=1)
+        self.assertEqual(path.read_bytes(),PAYLOAD)
+        self.assertEqual(sha,EXPECTED)
+        self.assertEqual(set(self.net.count),{0,*(i*BLOCK for i in range(5,15))})
+        self.assertEqual(unstamped.read_bytes(),b"not portable")
+        self.assertTrue(list(old.rglob("*.ranges")))
+
     def test_interruption_local_damage_and_restart_only_refetch_bad_blocks(self):
         self.cutoff=BLOCK*5
         with self.assertRaises(Fault) as ctx:

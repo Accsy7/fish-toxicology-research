@@ -170,7 +170,7 @@ class Context:
         return dict(message=f"{text}，核对 {n:,} 项。"),[change]
 
     def save_hint(self,component):
-        if self.kind in ("restore_library","repair_library") or self.library["mode"]=="example" or component.startswith("legacy-") or component in ("base","documents","personal"):
+        if self.kind in ("restore_library","repair_library","migrate_library") or self.library["mode"]=="example" or component.startswith("legacy-") or component in ("base","documents","personal"):
             return
         current=self.store.current(self.key,component)
         if not current:
@@ -349,6 +349,9 @@ class Context:
         if self.kind in ("restore_library","repair_library"):
             from restore_v2 import restore
             return restore(self)
+        if self.kind=="migrate_library":
+            from migration_v2 import run
+            return run(self)
         if self.kind=="adopt_legacy":
             from legacy_v2 import adopt
             return adopt(self)
@@ -436,14 +439,16 @@ class LibraryService:
             with ExitStack() as publishing, lease(ctx.root/".fish-intake.lock"):
                 scoped(self,ctx.library)
                 ctx.cancel()
-                if ctx.kind in ("adopt_legacy","base_media","restore_library","repair_library","export_library","audit","base","verify","rollback"):
+                ctx.holds=publishing
+                ctx.migration=None
+                if ctx.kind in ("migrate_library","adopt_legacy","base_media","restore_library","repair_library","export_library","audit","base","verify","rollback"):
                     with self.store.digest_batch():
                         receipt,changes=ctx.work()
                 else:
                     receipt,changes=ctx.work()
                 publishing.enter_context(self.control)
                 ctx.cancel()
-                self.store.finish(job,"complete",receipt,changes=changes)
+                self.store.finish(job,"complete",receipt,changes=changes,migration=ctx.migration)
                 committed=True
                 # SQLite selected the generation atomically. An optional copy
                 # hint can never turn a successful commit into a second finish.
@@ -557,7 +562,7 @@ class LibraryService:
                 record["mode"]=="example" and kind not in ("example","verify","rollback","audit","export_library")):
             raise Fault("invalid_request","示例与个人资料必须分开管理。")
         fields={"catalog_zip":{"path"},"base_media":{"owner","path"},"restore_library":{"path","token","sha256"},
-                "repair_library":{"path","token","sha256"},
+                "repair_library":{"path","token","sha256"},"migrate_library":{"path","token","quote"},
                 "adopt_legacy":{"path","owner","groups","max_copy"},
                 "export_library":{"token","scope","format","query","tables"},
                 "personal_import":{"paths"},"personal_restore":{"path"},"personal_index":{"generation"},
@@ -583,7 +588,10 @@ class LibraryService:
         if kind=="export_library" and isinstance(args["query"],dict):
             from exports_v2 import output_name
             output_name(args["format"],args["query"],False,"preview")
-        if kind in ("export_library","restore_library","repair_library"):
+        if kind=="migrate_library" and (not all(isinstance(x,str) for x in args.values()) or
+                not re.fullmatch("[0-9a-f]{64}",args["quote"]) or not 1<=len(args["path"])<=2048):
+            raise Fault("invalid_request")
+        if kind in ("export_library","restore_library","repair_library","migrate_library"):
             from catalogue_v2 import stamp
             if args["token"]!=stamp(self,key)[0]:
                 raise Fault("version_conflict")

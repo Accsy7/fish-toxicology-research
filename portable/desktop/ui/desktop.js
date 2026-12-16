@@ -42,7 +42,7 @@ const dataViews={library:["Downloads","整库下载"],coverage:["Coverage","收�
 const views={...topViews,...dataViews,...searchViews,tasks:["Tasks","任务记录"],inventory:["Files","本地文件"]};
 const labels={...Object.fromEntries(Object.entries(extraSources).map(([k,v])=>["legacy-"+k,v])),personal:"个人文档",supplement:"其他来源",base:"基础库",names:"PubChem 同义词",documents:"个人文献",pubchem:"PubChem 分子结构",
   bioassay:"PubChem BioAssay",ecotox:"EPA ECOTOX",pathways:"Reactome 与 GOA",archive:"独立归档文件"};
-const jobs={...labels,verify_library:"核验当前库",catalog_zip:"导入 .21 换机清单",base_media:"恢复基础分发库",restore_library:"恢复整库归档",repair_library:"从备份修复",adopt_legacy:"接入旧版资料",export_library:"导出资料",personal_import:"导入个人文档",personal_embed:"建立语义索引",personal_restore:"恢复文档备份",personal_index:"解析已有文献",ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
+const jobs={...labels,migrate_library:"迁移资料库",verify_library:"核验当前库",catalog_zip:"导入 .21 换机清单",base_media:"恢复基础分发库",restore_library:"恢复整库归档",repair_library:"从备份修复",adopt_legacy:"接入旧版资料",export_library:"导出资料",personal_import:"导入个人文档",personal_embed:"建立语义索引",personal_restore:"恢复文档备份",personal_index:"解析已有文献",ecotox_local:"从本地 ECOTOX 归档建库",audit:"检查已有资料",names_local:"从原件建立同义词索引",names_online:"获取 PubChem 同义词",
   rollback:"切换数据版本",verify:"重新核验版本",example:"建立示例库"};
 const states={queued:"排队中",running:"执行中",cancelling:"正在停止",complete:"已完成",cancelled:"已停止",
   failed:"失败",blocked:"需要处理",interrupted:"已中断"};
@@ -281,6 +281,9 @@ function recoveryAction(j){
   if(["missing","hash_mismatch","bad_index"].includes(code)&&["verify_library","verify","audit"].includes(j.kind)&&!sample())
     return btn("ws-restore-library","从备份修复","secondary")+btn("goto","核对版本","link","versions");
   if(code==="busy"||code==="locked")return btn("retry","重新检查","secondary",j.id);
+  if(j.kind==="migrate_library")return btn("migrate","重选位置","link")+btn("retry","处理后继续","secondary",j.id);
+  if(code==="space"&&current()&&!sample())
+    return btn("migrate","迁移资料库","link")+btn("retry","处理后重试","secondary",j.id);
   if(["permission","space","no_library"].includes(code))
     return btn("switch","选择资料库","link")+btn("retry","处理后重试","secondary",j.id);
   if(code==="network_access"&&j.kind==="ecotox")return btn("import-epa","导入获准归档","secondary");
@@ -389,6 +392,7 @@ function taskRow(j){
     ${actions(ok&&r.file&&j.kind==="export_library"?btn("ws-digest","复制摘要","link",j.id,"copy"):"",ok&&r.file&&j.kind==="export_library"?r.backup_folder?btn("open-backup","打开备份目录","secondary",j.id,"library"):btn("open","打开导出目录","secondary","exports","library"):"",!offset&&ok&&["restore_library","repair_library"].includes(j.kind)&&state.jobs.items.find(t=>["restore_library","repair_library"].includes(t.kind)&&t.status==="complete")?.id===j.id?btn("verify-library","核验当前库","secondary"):"",ok&&r.verification?btn("receipt","核验回执","secondary",j.id):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
         b&&j.batch&&j.status!=="cancelling"?btn("ws-end-group","停止整批","link",j.batch):"",
         issues&&!sample()&&j.kind!=="verify_library"?btn("goto","前往资料库","secondary","library"):"",
+        ok&&j.kind==="migrate_library"&&r.destination?btn("select","切换到新库","secondary",r.destination):"",
         retry?recoveryAction(j):"")}</div>
     </article>`
 }
@@ -500,7 +504,7 @@ function settings(){
       ${row("个人文档","导入、阅读、检索和备份个人资料。",[btn("goto","文档管理","secondary","papers","book")])}
       ${row("并行下载上限","连接数会随网络情况调整。新任务使用新设置。",['<select id="connections" aria-label="并行下载上限">'+limit+'</select>'])}
       ${row("校验缓存",`已登记 ${nfmt(state.cache)} 项文件摘要。清空后，下次使用会重新核对。`,[btn("cache","清空缓存","secondary")])}
-      ${current()?row(sample()?"示例资料":"当前资料库",current().location,[btn("open","打开目录","link","library"),!sample()&&state.versions.some(v=>v.active)?btn("verify-library","核验当前库","secondary"):""]):""}
+      ${current()?row(sample()?"示例资料":"当前资料库",current().location,[btn("open","打开目录","link","library"),!sample()?btn("migrate","迁移资料库","link"):"",!sample()&&state.versions.some(v=>v.active)?btn("verify-library","核验当前库","secondary"):""]):""}
       ${row("管理记录",state.home+"　保存设置与任务历史，备份记录不含资料原件。",[btn("open","打开目录","link","home"),btn("backup","备份记录","secondary","","db")])}
       ${current()&&!sample()?row("资料备份","完整 ZIP 可在新库恢复当前启用的原件与索引。建议选择独立磁盘。",[btn("ws-restore-library","从备份恢复","link"),state.versions.some(v=>v.active)?btn("ws-download","备份当前库","secondary","zip"):""]):""}
     </ul></section>
@@ -599,6 +603,46 @@ async function refresh(){
 function pathField(id,title,text,kind="folder"){
   return `<label class="pathfield">${title}<span><input type="text" autocomplete="off" id="${id}" placeholder="${text}">${btn("pick","浏览","secondary",id+":"+kind,"library")}</span></label>`
 }
+const migrationPlans=new WeakMap();
+function migrationDialog(path=""){
+  if(!current()||sample())throw new Error("请先选择个人资料库。");
+  show("迁移资料库",`<p data-workspace-confirm>将启用的资料和可续传的断点复制到新位置。原库保留，全部核验后再自行切换。</p>
+    ${pathField("migration-folder","新库的上级文件夹","选择其他磁盘上的文件夹")}
+    <p class="muted" id="migration-state" role="status">将新建 FishToxicology-Library 子目录。</p>`,
+    btn("close","取消")+btn("plan-migration","预览迁移","primary",state.library));
+  $("#migration-folder").value=path;
+}
+async function previewMigration(button){
+  const library=button.dataset.id,field=$("#migration-folder"),status=$("#migration-state"),read_id=crypto.randomUUID();
+  if(library!==state.library)throw new Error("当前库已变化，请重新选择。");
+  const stop=()=>api("stop-read",{library,read_id}).catch(()=>{});
+  modal.addEventListener("close",stop,{once:true});
+  status.textContent="正在核对文件、断点和可用空间…";
+  field.readOnly=true;
+  const pick=$('[data-act="pick"]',modal);pick.disabled=true;
+  try{
+    const data=await api("migration-plan",{library,read_id,path:field.value.trim().replace(/^"(.*)"$/,"$1")});
+    if(!modal.open||!field.isConnected||library!==state.library)return;
+    const enough=data.free>=data.budget;
+    show("确认迁移范围",`<div data-workspace-confirm><p class="path">${esc(data.path)}\\FishToxicology-Library</p>
+      <dl class="plan"><dt>启用文件</dt><dd>${nfmt(data.files)} 份</dd>
+      <dt>可携带断点</dt><dd>${nfmt(data.partial)} 组${data.skipped?"，另有 "+nfmt(data.skipped)+" 组只留在原库":""}</dd>
+      <dt>需要空间</dt><dd>${bytes(data.budget)}（含 128 MiB 余量）</dd>
+      <dt>目标可用</dt><dd>${bytes(data.free)}${data.same_volume?" · 与原库同盘":""}</dd></dl>
+      ${!enough?`<p class="notice amber">还差 ${bytes(data.budget-data.free)}，请另选位置。</p>`:
+        data.same_volume?'<p class="notice amber">复制到同一卷会占用更多空间。需要腾出空间时，请另选磁盘。</p>':""}
+      <p>逐份复制并回读。原库保留，任务完成后可切换到新库。</p>
+      <details class="extra"><summary>未迁移的内容与断点使用方法</summary>
+      <p>历史版本、导出、未登记文件、任务历史和旧清单另存。新库不继承语义检索授权。</p>
+      <p>请在新库重新选择同一来源。程序会核对可携带断点，只复用与本次版本一致且校验通过的数据块。另留后续下载与建索引的空间。</p></details></div>`,
+      btn("migrate","重选位置","link")+btn("close","取消")+(enough?btn("start-migration","复制并核验","primary"):""));
+    if(enough)migrationPlans.set($('[data-act="start-migration"]',modal),{library,args:{path:data.path,token:data.token,quote:data.quote}});
+  }catch(e){
+    if(field.isConnected&&modal.open){status.textContent="未开始复制。";throw e}
+  }finally{
+    modal.removeEventListener("close",stop);field.readOnly=false;pick.disabled=false;
+  }
+}
 function pathDialog(mode){
   const restore=mode==="restore",isNew=mode==="new"||restore,local=mode==="import";
   const text=local?"导入两列制表符分隔的 gzip 文件。首列为 CID，第二列为名称，无表头。外部文件将先复制到当前资料库。":
@@ -681,6 +725,13 @@ async function action(b){
   if(!state)return;
   if(a.startsWith("ws-"))return workspaceAction(a.slice(3),id,b);
   if(a==="switch"){choose();return}
+  if(a==="migrate"){migrationDialog();return}
+  if(a==="plan-migration")return previewMigration(b);
+  if(a==="start-migration"){
+    const spec=migrationPlans.get(b);
+    if(!spec||spec.library!==state.library)throw new Error("当前库已变化，请重新预览。");
+    return task("migrate_library",spec.args);
+  }
   if(["attach","new","import","restore"].includes(a)){pathDialog(a);return}
   if(a==="reselect"){
     const value=$("#location").value;
@@ -743,7 +794,7 @@ async function action(b){
       target.innerHTML=`<p>公开原件共 ${nfmt(p.files)} 份，${p.rounded?"约 ":""}${bytes(p.bytes)}。</p>
         <p>按新库估算，${p.indexes_extra?"仅原件与运行余量约需":"含建库和运行余量约需"} ${bytes(p.budget)}。
         ${p.indexes_extra?"还要另外准备索引和临时空间。":""}</p>
-        ${need>0?`<p class="notice amber">按此估算，当前空间还差 ${bytes(need)}。</p>`:""}
+        ${need>0?`<p class="notice amber">按此估算，当前空间还差 ${bytes(need)}。${btn("migrate","迁移资料库","link")}</p>`:""}
         <p class="muted">现有文件复用可能减少用量，实际占用随版本与索引变化。开始任务时会重新核对。</p>`;
     }catch(error){
       if(target.isConnected&&modal.open&&key===state.library)target.innerHTML=detail(error);

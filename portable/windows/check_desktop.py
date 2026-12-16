@@ -252,7 +252,11 @@ def main():
         subprocess.run(["node",str(HERE/"desktop.cjs"),host,str(LIBRARY),str(VENUE)],
                        check=True,timeout=370)
         state=api("state")
-        assert state["jobs"]["active"]==0 and len(state["libraries"])==2
+        assert state["jobs"]["active"]==0 and len(state["libraries"])==3
+        personal=[Path(item["location"]) for item in state["libraries"] if item["mode"]!="example"]
+        assert len(personal)==2 and len({p.stat().st_dev for p in personal})==2
+        migrated=next(p for p in personal if not p.is_relative_to(LIBRARY))
+        assert migrated.is_relative_to((PROFILE/"Temp").resolve()) and (migrated/".fish-intake.json").is_file()
         key=state["library"]
         assert api("summary")["example"]
         check=api("acceptance",library=key)
@@ -264,6 +268,7 @@ def main():
     inspect_files()
     data=STATE/"manager/tasks.sqlite"
     files=[data,backup,untouched,retained,*[p for p in LIBRARY.rglob("*") if p.is_file()],
+           *[p for p in migrated.rglob("*") if p.is_file()],
            *[p for p in (STATE/"sample").rglob("*") if p.is_file()]]
     before={p:hashof(p) for p in files}
     install()

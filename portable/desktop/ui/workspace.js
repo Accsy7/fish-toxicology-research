@@ -445,7 +445,7 @@ async function collectBudget(target,chosen,lib){
     }
     target.innerHTML=rows.join("")+(latest?`<p>${missing.length?"已估算部分":"预计需预留"} <strong>${bytes(total)}</strong>${reserve?"，含一次 "+bytes(reserve)+" 运行余量":""}${rounded?"，结构索引另计":""}。</p>
       <p class="muted">预计下载 ${bytes(transfer)}　·　同版复用 ${bytes(reuse)}。${transfer?"开始后会核对断点，实际传输可能更少。":"本次仅核对已登记文件。"}</p>
-      ${total>latest.free?`<p class="notice amber">还差 ${bytes(total-latest.free)}。减少勾选项，或先检查已有资料。</p>`:""}`:"")+
+      ${total>latest.free?`<p class="notice amber">还差 ${bytes(total-latest.free)}。减少勾选项，或先检查已有资料。${btn("migrate","迁移资料库","link")}</p>`:""}`:"")+
       (missing.length?`<p class="notice amber">${missing.length} 项未取得估算。${available.length?"本次仅处理 "+esc(available.map(k=>jobs[k]).join("、"))+"，其余来源不会启动。":"请重试或检查已有资料。"}</p>`:"");
     collectionPlans.set(target,{selection:chosen.join(),lib,volume:latest?.volume,available,missing,probes,quotes,total,request:crypto.randomUUID()});
     start.textContent=missing.length&&available.length?"仅处理可用的 "+available.length+" 项":transfer||missing.length?"检查并获取":"核对并复用";

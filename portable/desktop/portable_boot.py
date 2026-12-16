@@ -98,7 +98,7 @@ def read_request(s,action,data):
     library=data.get("library")
     if (not isinstance(library,str) or not isinstance(request,str) or
             not re.fullmatch("[0-9a-f-]{32,36}",request) or
-            action not in ("stop-read","browse","research-meta","reader-links","profile","network","catalog-graph","observation-graph","atlas","catalogue","inventory")):
+            action not in ("stop-read","migration-plan","browse","research-meta","reader-links","profile","network","catalog-graph","observation-graph","atlas","catalogue","inventory")):
         raise Fault("invalid_request")
     key=(library,request)
     with READ_LOCK:
@@ -184,6 +184,9 @@ def api(s,action,data,cancel=lambda:None):
         return {}
     if not key or store.selected()!=key:
         raise Fault("version_conflict","请重新选择当前资料库。")
+    if action=="migration-plan":
+        from migration_v2 import plan
+        return plan(app,key,data.get("path"),cancel)
     if action=="version-delta":
         return store.version_delta(key,data.get("generation"))
     if action=="base-plan":

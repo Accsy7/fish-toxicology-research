@@ -16,7 +16,7 @@ from diagnostics import Fault, classify
 
 VERSION = "2.0.0-rc.7"
 SCHEMA = 2
-KINDS = {"verify_library","catalog_zip","base_media","restore_library","repair_library","adopt_legacy","personal_import","personal_index","personal_restore","personal_embed","export_library","audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
+KINDS = {"migrate_library","verify_library","catalog_zip","base_media","restore_library","repair_library","adopt_legacy","personal_import","personal_index","personal_restore","personal_embed","export_library","audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
 STATES = ("queued","running","cancelling","cancelled","complete","interrupted","failed","blocked")
 LEGACY_GROUPS=("epa-toxval","fulltext","kegg-local","molecular-sources","originals","rebuilt-sources",
                "source-catalogs","toxref","ecotox","reactome-goa","activity-source","bioassay-snapshots","synonym-source")
@@ -380,7 +380,7 @@ class Store:
                 raise Fault("cancelled")
         self._last[job]=(stage,now)
 
-    def finish(self,job,status,receipt=None,*,error=None,changes=()):
+    def finish(self,job,status,receipt=None,*,error=None,changes=(),migration=None):
         if status not in ("complete","failed","blocked","interrupted","cancelled"):
             raise Fault("invalid_request")
         with self.connection(write=True) as con:
@@ -392,8 +392,19 @@ class Store:
                 receipt=None
                 error=Fault("cancelled")
             if status=="complete":
+                target=item["library"]
+                if item["kind"]=="migrate_library":
+                    if not migration or migration["key"]!=receipt.get("destination"):
+                        raise Fault("version_conflict")
+                    target=migration["key"]
+                    location=migration["root"]
+                    normalized=os.path.normcase(location)+"|"+migration["stamp"]
+                    if con.execute("SELECT 1 FROM library WHERE normalized=?",(normalized,)).fetchone():
+                        raise Fault("version_conflict","新库已登记，请先核对资料。")
+                    con.execute("INSERT INTO library VALUES(?,?,?,?,?,?)",
+                                (target,location,normalized,None,tick(),"created"))
                 for change in changes:
-                    self._activate(con,item["library"],change,item["kind"])
+                    self._activate(con,target,change,item["kind"])
             details=pack(dict(error.public(local=True),stage=item["stage"])) if error else None
             stage="已完成" if status=="complete" else (str(error) if error else "已停止")
             progress=self._latest.get(job)

@@ -64,6 +64,95 @@ class Desktop(unittest.TestCase):
         self.assertFalse(failed["readback_ok"])
         self.assertEqual(failed["checks"][0]["code"],"export")
 
+    def test_migration_rejects_changed_scope_bad_media_and_torn_copies(self):
+        import migration_v2 as migrate
+        from catalogue_v2 import Snapshot
+        source=self.parent/lib.LEAF
+        note=self.root/"private.txt"
+        note.write_text("simulated private record",encoding="utf-8")
+        self.wait(self.service.enqueue(self.key,"personal_import",{"paths":[str(note)]},uid()))
+        snap=Snapshot(self.service,self.key)
+        target=self.root/"迁移"
+        target.mkdir()
+        with self.assertRaises(Fault):
+            migrate.plan(self.service,self.key,str(source))
+        with self.assertRaises(Fault):
+            migrate.plan(self.service,self.key,str(self.home))
+        def prepare():
+            p=migrate.plan(self.service,self.key,str(target))
+            self.assertEqual(p["files"],len(list(snap.files())))
+            self.assertEqual(p["budget"],p["total"]+128*1024**2)
+            return {k:p[k] for k in ("token","path","quote")}
+        args=prepare()
+        collision=target/lib.LEAF
+        collision.mkdir()
+        conflict=self.wait(self.service.enqueue(self.key,"migrate_library",args,uid()),"failed")
+        self.assertEqual(json.loads(conflict["error"])["code"],"version_conflict")
+        self.assertEqual(list(collision.iterdir()),[])
+        collision.rename(target/"unrelated")
+        with patch.object(migrate,"check_room",side_effect=Fault("space")):
+            self.wait(self.service.enqueue(self.key,"migrate_library",args,uid()),"blocked")
+        self.assertFalse(collision.exists())
+        with self.assertRaises(Fault):
+            self.service.enqueue(self.key,"migrate_library",{**args,"token":"0"*64},uid())
+        changed=self.wait(self.service.enqueue(self.key,"migrate_library",{**args,"quote":"0"*64},uid()),"failed")
+        self.assertEqual(json.loads(changed["error"])["code"],"version_conflict")
+        self.assertFalse(collision.exists())
+        foreign=source/"not-registered.txt"
+        foreign.write_bytes(b"not shipped")
+        original=migrate.write_member
+        def stop_after_one(*a):
+            original(*a)
+            raise Fault("interrupted")
+        with patch.object(migrate,"write_member",side_effect=stop_after_one):
+            first=self.wait(self.service.enqueue(self.key,"migrate_library",args,uid()),"interrupted")
+        self.assertFalse((collision/lib.MARKER).exists())
+        self.assertEqual(len(self.service.store.libraries()),1)
+        result=json.loads(self.wait(self.service.retry(self.key,first["id"],uid()))["receipt"])
+        self.assertGreater(result["reused"],0)
+        self.assertEqual(self.service.store.selected(),self.key)
+        self.assertEqual(len(self.service.store.libraries()),2)
+        self.assertFalse((collision/foreign.name).exists())
+        self.assertNotIn(str(target),json.dumps(result,ensure_ascii=False))
+        self.assertNotIn("private.txt",json.dumps(self.service.summary()))
+        self.service.store.select(result["destination"])
+        destination=Snapshot(self.service,result["destination"])
+        self.assertEqual(list(destination.files()),list(snap.files()))
+        self.assertNotEqual(destination.token,snap.token)
+        self.assertTrue(foreign.is_file())
+        source.rename(self.parent/"原盘已拔出")
+        checked=self.wait(self.service.enqueue(destination.key,"verify_library",{},uid()))
+        r=json.loads(checked["receipt"])["verification"]
+        self.assertTrue(r["file_integrity"] and r["readback_ok"])
+        self.assertFalse(r["verified_recovery"])
+
+    def test_migration_does_not_publish_corrupt_sources_or_overwrite_a_bad_partial_copy(self):
+        import migration_v2 as migrate
+        from catalogue_v2 import Snapshot
+        note=self.root/"real.txt"
+        note.write_bytes(b"12345")
+        self.wait(self.service.enqueue(self.key,"personal_import",{"paths":[str(note)]},uid()))
+        target=self.root/"second"
+        target.mkdir()
+        plan=migrate.plan(self.service,self.key,str(target))
+        args={k:plan[k] for k in ("token","path","quote")}
+        snap=Snapshot(self.service,self.key)
+        relative=snap.pins["personal"].data["items"][0]["path"]
+        path=snap.path("personal",relative)
+        path.write_bytes(b"WRONG")
+        first=self.wait(self.service.enqueue(self.key,"migrate_library",args,uid()),"failed")
+        self.assertEqual(json.loads(first["error"])["code"],"hash_mismatch")
+        self.assertFalse((target/lib.LEAF/lib.MARKER).exists())
+        self.assertEqual(len(self.service.store.libraries()),1)
+        path.write_bytes(note.read_bytes())
+        bad=target/lib.LEAF/relative
+        bad.parent.mkdir(parents=True,exist_ok=True)
+        bad.write_bytes(b"OTHER")
+        retry=self.wait(self.service.retry(self.key,first["id"],uid()),"failed")
+        self.assertEqual(json.loads(retry["error"])["code"],"hash_mismatch")
+        self.assertEqual(bad.read_bytes(),b"OTHER")
+        self.assertEqual(self.service.store.selected(),self.key)
+
     def test_ui_does_not_publish_completion_while_the_library_is_locked(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event

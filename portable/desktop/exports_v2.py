@@ -52,9 +52,13 @@ def destination(snap,args):
         return export_root(snap)
     if snap.example or args["format"] not in ("zip","documents") or args["scope"]!="all":
         raise Fault("invalid_request","仅个人资料库的完整备份可以另选存放位置。")
+    return external_folder(snap,folder)
+
+
+def external_folder(snap,folder):
     root=safe(folder)
     if not root.is_dir():
-        raise Fault("missing","请选择已有的备份文件夹。")
+        raise Fault("missing","请选择已存在的文件夹。")
     root=safe(root.resolve(strict=True))
     from library_v2 import APP_ROOT,recognized
     protected=[snap.root,snap.service.home,APP_ROOT]
