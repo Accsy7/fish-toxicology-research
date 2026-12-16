@@ -46,6 +46,6 @@ for run in block["runs"]:
 record=dict(schema=1,version=VERSION,commit=os.environ["GITHUB_SHA"],run=os.environ["GITHUB_RUN_ID"],
             synthetic=True,private_library_accepted=False,scope="Windows source checks and loopback HTTP",
             passed=True,tests=int(summary[0]),seconds=float(summary[1]),required=sorted(required),
-            transfer=block,cached_reads=metric("QUERY_METRICS"))
+            transfer=block,cached_reads=metric("QUERY_METRICS"),loopback=metric("LOOPBACK_METRICS"))
 (directory/"regression.json").write_text(json.dumps(record,indent=2)+"\n","utf8")
 print("DESKTOP_REGRESSION",record["tests"],"passed with loopback transfer timings")

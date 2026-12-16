@@ -196,6 +196,7 @@ def metadata(snap,args):
     return dict(extension=SUFFIX.get(fmt,fmt),token=snap.token,files=len(files),tables=len(tables),input_bytes=size,
                 free=free,example=snap.example,output=str(target),suggested_filename=proposed,
                 same_volume=same_volume,backup_id=folder_key,
+                historical_files=bool(snap.file_generation and snap.file_generation not in snap.ids.values()),
                 versions={k:snap.pins[k].g["revision"] for k in sorted({c for c,_,_ in files})},
                 personal=any(c in ("personal","documents") or c.startswith("legacy-") for c,_,_ in files))
 
@@ -231,7 +232,8 @@ def save_archive(ctx,snap,path):
         doc["receipts"]={k:p.data for k,p in snap.pins.items()}
     with zipfile.ZipFile(path,"x",compression=zipfile.ZIP_STORED,allowZip64=True) as out:
         for i,f in enumerate(files):
-            ctx.report("保存当前库原件",done=i,total=len(files),unit="files",label=f["component"])
+            ctx.report("保存所选文件" if doc["scope"]=="files" else "保存当前库原件",
+                       done=i,total=len(files),unit="files",label=f["component"])
             p=snap.path(f["component"],f["path"])
             with out.open("library/"+f["path"],"w",force_zip64=True) as stream:
                 copy_verified(p,stream,f["sha256"],ctx.cancel)

@@ -810,12 +810,18 @@ jobs:
           require(desktop['run']==env['GITHUB_RUN_ID'] and desktop['commit']==env['GITHUB_SHA'])
           require(desktop['version']==version and desktop['setup_sha256']==env['SETUP'])
           require(desktop['synthetic'] is True and desktop['private_library_accepted'] is False)
+          components = desktop['components']
+          require(components['tests']>=11 and components['names']['rows']==250000)
+          require(components['shards']==dict(initial=2,changed=1,requests=3,physical_files=3,versions=2))
           require(desktop['published_prior'] and desktop['prior_version']=='2.0.0-rc.7')
           require(desktop['prior_setup']=='c4ef14cc9a92ad7636cda342937ba342b3dc8a32c61a85785cbb4e9598c0ba1d')
           require(all(desktop[k] is True for k in ('prior_reopened','prior_query_preserved','in_place_reinstall',
                   'cross_volume','management_recovery','selector_loss_blocked','uninstall_retained_data')))
           require(len(desktop['screenshots'])==13 and all(re.fullmatch('[a-f0-9]{64}',s) for s in desktop['screenshots'].values()))
           require(re.fullmatch('[a-f0-9]{64}',desktop['gallery_sha256']))
+          historical = desktop['metrics']['historical']
+          require(historical['files']==1 and historical['selection_retained'] and historical['active_unchanged'])
+          require(historical['query_after'] and historical['zip_readback'] and re.fullmatch('[a-f0-9]{64}',historical['revision']))
           figure = desktop['metrics']['figure']
           require(figure['loaded']>=figure['svgEdges']==figure['drawn']>0 and len(desktop['metrics']['scale'])==6)
           require(report['schema']==2 and report['file_integrity'] and report['readback_ok'])

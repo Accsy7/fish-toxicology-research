@@ -13,6 +13,7 @@ import urllib.request
 import urllib.error
 import uuid
 import winreg
+import zipfile
 
 if (os.name!="nt" or os.environ.get("GITHUB_ACTIONS")!="true"
         or os.environ.get("FISH_ISOLATED_LIBRARY_QA")!="1" or os.environ.get("RUNNER_ENVIRONMENT")!="github-hosted"):
@@ -240,6 +241,8 @@ def main():
     assert OLDER.is_file()
     embedded=INSTALLED/"software/app/software/runtime/python/python.exe"
     subprocess.run([embedded,"-I","-B","-X","utf8",HERE/"check_components.py"],timeout=300,check=True)
+    components=json.loads((TEMP/"component-results.json").read_bytes())
+    assert components["tests"]>=11 and components["names"]["rows"]==250000
     print("PASS: installed component parsers, indexes, queries, origin readback, repeat adoption")
     retained=INSTALLED/"custom-note.txt"
     retained.write_text("custom")
@@ -322,7 +325,7 @@ def main():
     with launch() as (_,api):
         assert api("state")["library"]==key
         assert api("acceptance",library=key)["passed"]
-    print("PASS: missing recovery selector blocks stale fallback; both copies retained and reopened")
+    print("PASS: missing recovery selector blocks stale fallback; both copies retained, selected copy reopened")
     after={p:hashof(p) for p in files}
     uninstall()
     assert all(hashof(p)==sha for p,sha in after.items())
@@ -330,6 +333,16 @@ def main():
     verify_rollback(key)
     digest=hashof(SETUP)
     metrics=json.loads((VENUE/"ui.json").read_bytes())
+    history=metrics["historical"]
+    library=LIBRARY/"FishToxicology-Library"
+    with zipfile.ZipFile(library/".fish-v2/exports/retained-files.zip") as archive:
+        selection=json.loads(archive.read("library-manifest.json"))
+        assert selection["scope"]=="files" and selection["versions"]=={"names":history["revision"]}
+        entry,=selection["files"]
+        assert entry["component"]=="names" and archive.testzip() is None
+        assert archive.read("library/"+entry["path"])==(library/entry["path"]).read_bytes()
+    history["zip_readback"]=True
+    print("PASS: retained-version export manifest and original file bytes verified")
     assert {(r["section"],r["ratio"]) for r in metrics["scale"]}=={
         (section,ratio) for section in ("catalog","home") for ratio in (1.25,1.5,2)}
     assert metrics["figure"]["loaded"]>=metrics["figure"]["drawn"]==metrics["figure"]["svgEdges"]>0
@@ -360,7 +373,7 @@ def main():
                 prior_version=HISTORY,prior_setup=hashof(PRIOR_SETUP),published_prior=hashof(PRIOR_SETUP)==PRIOR_HASH,
                 prior_reopened=True,prior_query_preserved=True,in_place_reinstall=True,
                 cross_volume=True,management_recovery=True,selector_loss_blocked=True,uninstall_retained_data=True,
-                screenshots=files,metrics=metrics,gallery_sha256=hashof(gallery))
+                components=components,screenshots=files,metrics=metrics,gallery_sha256=hashof(gallery))
     (proofs/"desktop.json").write_text(json.dumps(record,sort_keys=True)+"\n",encoding="utf-8")
     print("APPROVED_TESTED_BYTES",SETUP.name,digest)
     with open(os.environ["GITHUB_OUTPUT"],"a",encoding="ascii") as outputs:

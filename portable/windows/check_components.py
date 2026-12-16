@@ -34,6 +34,8 @@ from library_v2 import LibraryService, LEAF
 from queries_v2 import Queries
 from store_v2 import uid, pack
 
+MEASUREMENTS={}
+
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
@@ -283,11 +285,16 @@ class Adapters(unittest.TestCase):
             self.build("pubchem",sdf,plan)
             return self.app.store.current(self.key,"pubchem")
         a=update("old")
-        self.assertEqual(self.web.calls,2)
+        initial=self.web.calls
+        self.assertEqual(initial,2)
         self.assertEqual(self.query("pubchem","62")[0]["name"],"old")
         b=update("new")
-        self.assertEqual(self.web.calls,3)
-        self.assertEqual(len(list(self.root.rglob("*.sdf.gz"))),3)
+        requests=self.web.calls
+        physical=len(list(self.root.rglob("*.sdf.gz")))
+        versions=len({a["id"],b["id"]})
+        self.assertEqual(requests,3)
+        self.assertEqual(physical,3)
+        self.assertEqual(versions,2)
         self.assertEqual(len(b["receipt"]["origins"]),1)
         self.assertEqual(self.query("pubchem","62")[0]["name"],"new")
         first=self.query("pubchem","12")[0]
@@ -302,7 +309,9 @@ class Adapters(unittest.TestCase):
         self.export_and_restore()
         self.assertEqual(self.query("pubchem","12")[0]["name"],"constant")
         self.assertEqual(self.query("pubchem","62")[0]["name"],"new")
-        print("SHARD_METRICS",json.dumps(dict(initial=2,changed=1,requests=3,physical_files=3,versions=2)))
+        MEASUREMENTS["shards"]=dict(initial=initial,changed=requests-initial,requests=requests,
+                                     physical_files=physical,versions=versions)
+        print("SHARD_METRICS",json.dumps(MEASUREMENTS["shards"]))
 
     def seed_bioassay(self):
         def table(header,values):
@@ -392,8 +401,9 @@ class Adapters(unittest.TestCase):
         self.assertTrue(after["cached"])
         self.reader.reset()
         self.assertFalse(self.reader.query(self.key,args)["cached"])
-        print("NAMES_METRICS "+json.dumps(dict(rows=size,build_seconds=built,
-              first_ms=before["elapsed_ms"],repeat_ms=after["elapsed_ms"])),flush=True)
+        MEASUREMENTS["names"]=dict(rows=size,build_seconds=built,first_ms=before["elapsed_ms"],
+                                    repeat_ms=after["elapsed_ms"])
+        print("NAMES_METRICS",json.dumps(MEASUREMENTS["names"]),flush=True)
 
     def test_private_checklists_without_private_inputs(self):
         owner=self.top/"legacy"
@@ -454,4 +464,8 @@ class Adapters(unittest.TestCase):
 
 
 if __name__=="__main__":
-    unittest.main(verbosity=2)
+    result=unittest.main(verbosity=2,exit=False).result
+    if not result.wasSuccessful() or result.skipped or result.expectedFailures or set(MEASUREMENTS)!={"names","shards"}:
+        raise SystemExit("Incomplete component checks")
+    with (Path(os.environ["RUNNER_TEMP"])/"component-results.json").open("x",encoding="utf8") as output:
+        json.dump(dict(tests=result.testsRun,**MEASUREMENTS),output,allow_nan=False)

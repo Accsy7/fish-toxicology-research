@@ -537,7 +537,12 @@ class Desktop(unittest.TestCase):
         query=dict(file_generation=first["id"],file_bits=base64.b64encode(selection).decode(),
                    selection_key=listing["selection_key"])
         args=dict(token=snap.token,scope="files",format="zip",query=query,tables=[])
-        self.assertEqual(metadata(snap,args)["versions"],{"names":first["revision"]})
+        details=metadata(snap,args)
+        self.assertEqual(details["versions"],{"names":first["revision"]})
+        self.assertTrue(details["historical_files"])
+        active=snap.inventory(dict(generation=second["id"]))
+        current=dict(file_generation=second["id"],file_bits="AQ==",selection_key=active["selection_key"])
+        self.assertFalse(metadata(snap,dict(args,query=current))["historical_files"])
         self.assertEqual(snap.pins["names"].g["id"],second["id"])
         for bad in (dict(query,file_generation=second["id"]),dict(query,file_bits="%%%"),dict(query,file_bits="AA=="),
                     dict(query,files=[item["path"]]),dict(query,selection_key="f"*64)):

@@ -113,7 +113,7 @@ async function exportPlan(input,updated=false){
   const selection=args.tables.map(id=>currentTable(id)?.title).filter(Boolean).join("、");
   const backup=!data.example&&scope==="all"&&["zip","documents"].includes(fmt);
   const title=backup?fmt==="zip"?"备份当前启用资料":"备份个人文档":"导出"+formatNames[fmt];
-  const range=fmt==="documents"?"已导入的个人文档":fmt==="sqlite3"?q.path:fmt==="zip"&&scope==="all"?"当前启用的原件和索引":scopeNames[scope];
+  const range=data.historical_files?"保留版本的所选文件":fmt==="documents"?"已导入的个人文档":fmt==="sqlite3"?q.path:fmt==="zip"&&scope==="all"?"当前启用的原件和索引":scopeNames[scope];
   const limited=["page","filtered"].includes(scope),criteria=limited?CatalogWorkbench.evidence.describeQuery(q):"";
   const details=fmt==="xlsx"?"主表每条记录一行。长原文按明细编号另列，超出行数自动分表。":
     rows?"保留来源、版本、导出条件和原始记录。":fmt==="zip"?data.example||scope==="files"?"此 ZIP 仅供查阅，不能恢复成个人资料库。":
@@ -138,7 +138,7 @@ async function exportPlan(input,updated=false){
     <label class="export-name">文件名<span>${label?`<span>${label}</span>`:""}<input type="text" id="export-filename" data-ext="${esc(data.extension)}" data-sample="${label}" maxlength="100" value="${esc(stem)}" required autocomplete="off"><span>.${esc(data.extension)}</span></span></label>
     ${rows&&scope!=="page"?`<div class="range-fields">${data.tables===1?'<label>从第几条开始<input type="number" id="export-start" min="1" max="1000000000000" value="1" step="1"></label>':""}
       <label>最多导出条数<input type="number" id="export-take" min="1" max="1000000000000" placeholder="全部" step="1"></label></div>`:""}
-    <p>${esc(details)}${backup?" 请将任务记录中的 SHA-256 单独保管。":""}</p>
+    <p>${data.historical_files?"导出不会切换当前查询版本。":""}${esc(details)}${backup?" 请将任务记录中的 SHA-256 单独保管。":""}</p>
     <p class="export-hint">原件大小不代表最终占用。遇到同名文件会追加编号，保留原文件。</p>
     ${data.personal?'<p class="notice amber">含个人资料，请妥善保管。</p>':""}</div>`,
     btn("close","取消")+btn("ws-start-export",backup?"开始备份":"开始导出","primary","","download"));
@@ -326,7 +326,7 @@ async function showInventory(panel){
   }
   const components=(chosen?[chosen]:state.versions.filter(v=>v.active)).map(v=>[v.component,labels[v.component]]);
   panel.innerHTML=`<div class="section"><h2>Local files <small>本地文件</small></h2>${actions(btn("goto","本地维护","link","settings","back"),btn("open","打开目录","secondary","library","library"))}</div>
-    ${chosen?`<div class="notice">${esc(chosen.label)}　·　${esc(chosen.revision.slice(0,12))} ${btn("ws-current-files","查看当前库的全部文件","link")}</div>`:""}
+    ${chosen?`<div class="notice">${chosen.active?"当前版本":"保留版本"}　·　${esc(chosen.label)}　·　${esc(chosen.revision.slice(0,12))} ${btn("ws-current-files","查看当前库的全部文件","link")}</div>`:""}
     <form class="query-tools" id="file-form">
     <div class="query-line files-line">
       <label>文件或目录<input id="file-term" type="search" value="${esc(q.term||"")}" maxlength="512" placeholder="输入文件名或文件夹"></label>
@@ -355,7 +355,7 @@ async function runInventory(q){
       <td><input type="checkbox" name="files" aria-label="选择 ${esc(item.path)}" value="${i}" ${w.selection.has(item.number)?"checked":""}></td>
       <td>${btn("ws-file",item.path,"link",i)}</td><td>${esc(labels[item.component])}</td><td>${bytes(item.size)}</td>
       <td>${badge(fileStates[item.status],item.status==="verified"?"green":"amber")}</td></tr>`).join("");
-    dst.innerHTML=`<div class="result-line"><h3>${nfmt(r.total)} 份文件 <small>${bytes(r.bytes)}</small></h3>
+    dst.innerHTML=`<div class="result-line"><h3>${nfmt(r.total)} 份文件 <small>${bytes(r.bytes)}</small> <small id="selection-elsewhere" role="status"></small></h3>
       ${actions(btn("ws-files-clear","清空选择","link"),btn("ws-files-zip","导出所选 ("+w.selection.size+")","secondary","","download"))}</div>
       <div class="tablewrap inventory-table"><table><thead><tr><th><input type="checkbox" id="all-files" aria-label="选择本页"></th>${head}</tr></thead>
       <tbody>${body}</tbody></table></div>
@@ -373,9 +373,8 @@ function updateFileSelection(){
   const action=$('[data-act="ws-files-zip"]');
   action.innerHTML=icon("download")+"导出所选 ("+work.selection.size+")";
   action.disabled=!work.selection.size;
-  if(work.copy&&!state.versions.find(v=>v.id===work.copy)?.active){
-    action.disabled=true;action.textContent="切换至此版本后可导出";
-  }
+  const elsewhere=work.selection.size-items.filter(el=>el.checked).length;
+  $("#selection-elsewhere").textContent=elsewhere>0?"当前页外已选 "+nfmt(elsewhere)+" 份":"";
 }
 const collectionPlans=new WeakMap();
 function resetBudget(){
