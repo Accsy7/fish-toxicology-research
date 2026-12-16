@@ -77,14 +77,27 @@ def check_room(root,size,floor=RESERVE):
         raise Fault("space",f"当前可用 {free/GIB:.2f} GiB，至少还需 {(floor+size-free)/GIB:.2f} GiB，含保留空间。")
 
 
-def digests(path,cancel,report=None):
+def digests(path,cancel,report=None,*,blocks=None):
     before=identity(path)
     total=path.stat().st_size
     sha=hashlib.sha256()
     md5=hashlib.md5()
     with path.open("rb") as f:
-        while part:=f.read(4*MIB):
+        while f.tell()<total:
             cancel()
+            length=min(4*MIB,total-f.tell())
+            if blocks is not None:
+                item=blocks.get(f.tell())
+                if not item or not 0<item[0]<=total-f.tell():
+                    raise Fault("range")
+                length,expected=item
+            part=f.read(length)
+            if len(part)!=length:
+                raise Fault("source_changed",path.name)
+            if blocks is not None and hashlib.sha256(part).hexdigest()!=expected:
+                # No publisher checksum: pin only the exact received bytes.
+                # The checkpoint preserves the other verified blocks for retry.
+                raise Fault("hash_mismatch","已写入的数据块与接收内容不同。请检查磁盘后继续。")
             sha.update(part)
             md5.update(part)
             if report:
@@ -395,6 +408,7 @@ class Transfer:
                 legacy=None
         received=0
         verified=0
+        readback={} if not (sha256 or md5) else None
         with part.open("r+b" if part.exists() else "x+b") as out:
             confirmed=set()
             positions=[0]+list(range(len(first),total,self.block))
@@ -412,6 +426,8 @@ class Transfer:
                             if len(imported)>=128:
                                 self.store.pin(key,imported)
                                 imported.clear()
+                        if readback is not None:
+                            readback[n]=(len(data),row["sha"])
                         confirmed.add(n)
                         verified+=len(data)
                         self.report("核对已保存的数据块",label=target.name,done=verified,total=total,unit="bytes")
@@ -440,6 +456,8 @@ class Transfer:
                 os.fsync(out.fileno())
                 digest=hashlib.sha256(data).hexdigest()
                 self.store.pin(key,[(n,len(data),digest)])
+                if readback is not None:
+                    readback[n]=(len(data),digest)
                 if book:
                     book.remember(n,len(data),digest)
                 confirmed.add(n)
@@ -538,7 +556,8 @@ class Transfer:
         self.cancel()
         if verified!=total or part.stat().st_size!=total:
             raise Fault("range")
-        sha,actual_md5=digests(part,self.cancel,self.report)
+        stamp=identity(part)
+        sha,actual_md5=digests(part,self.cancel,self.report,blocks=readback)
         if (sha256 and sha!=sha256) or (md5 and actual_md5!=md5):
             # Keep evidence; never re-adopt an invalid prefix on the next attempt.
             bad=part.with_name(part.name+".invalid-"+sha[:12]+"-"+str(time.time_ns()))
@@ -549,6 +568,9 @@ class Transfer:
             raise Fault("hash_mismatch","未接入。错误版本已单独保留。")
         self.cancel()
         self.store.download_pin(key,sha)
+        self.cancel()
+        if identity(part)!=stamp:
+            raise Fault("source_changed","下载文件在发布前发生变化，未接入。")
         publish(part,target)
         if book:
             book.close()
@@ -596,10 +618,14 @@ class Transfer:
                                          received=done,connections=1,**meter.read(done,total-done))
                         self.report("整份下载，来源不支持分块",**self.latest)
                 self.cancel()
+                stamp=identity(temp)
                 if ((sha256 and sha.hexdigest()!=sha256) or (md5 and check.hexdigest()!=md5)
                         or digests(temp,self.cancel)[0]!=sha.hexdigest()):
                     raise Fault("hash_mismatch")
                 self.store.download_pin(key,sha.hexdigest())
+                self.cancel()
+                if identity(temp)!=stamp:
+                    raise Fault("source_changed","下载文件在发布前发生变化，未接入。")
                 publish(temp,target)
                 return target,sha.hexdigest()
             finally:

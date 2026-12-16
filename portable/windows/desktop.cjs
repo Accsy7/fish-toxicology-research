@@ -180,8 +180,8 @@ async function main(){
       const kind=route.request().postDataJSON().kind,version="a".repeat(64);
       if(estimateMode==="partial"&&kind==="ecotox")
         return route.fulfill({status:409,json:{error:{title:"来源拒绝访问",code:"network_access"}}});
-      const reuse=estimateMode==="reuse";
-      await route.fulfill({json:{files:100,bytes:100*2**30,budget:reuse?0:115*2**30,
+      const reuse=estimateMode==="reuse",scratch=kind==="pubchem"&&!reuse?8*2**30:0;
+      await route.fulfill({json:{files:100,bytes:100*2**30,budget:reuse?0:115*2**30+scratch,index_workspace:scratch,
             source_version:version,reuse_generation:reuse?"b".repeat(64):null,
             transfer_bytes:reuse?0:100*2**30,reusable_bytes:reuse?100*2**30:0,volume:"hosted",
             reserve:reuse?0:15*2**30,free:(estimateMode==="partial"?900:estimateCalls===2?90:30)*2**30,
@@ -192,7 +192,8 @@ async function main(){
     assert.equal(estimateCalls,0);
     await click("estimate","pubchem");
     await page.locator("#estimate .amber").waitFor();
-    assert.match(await page.locator("#estimate").innerText(),/85\.0 GiB/);
+    assert.match(await page.locator("#estimate").innerText(),/93\.0 GiB/);
+    assert.match(await page.locator("#estimate").innerText(),/8\.0 GiB 用于临时建索引/);
     assert.equal(await page.locator("#space-free").innerText(),"30.0 GiB");
     assert.equal(estimateCalls,1);
     assert(await page.locator('[data-act="confirm-task"]').isDisabled());
@@ -209,8 +210,9 @@ async function main(){
     assert.equal(estimateCalls,6);
     assert.equal(await page.locator("#collect-budget b").count(),5);
     assert.equal(await page.locator("#collect-free").innerText(),"30.0 GiB");
-    assert.match(await page.locator("#collect-budget").innerText(),/515\.0 GiB/);
-    assert.match(await page.locator("#collect-budget .notice").first().innerText(),/485\.0 GiB/);
+    assert.match(await page.locator("#collect-budget").innerText(),/523\.0 GiB/);
+    assert.match(await page.locator("#collect-budget").innerText(),/8\.0 GiB 索引临时空间/);
+    assert.match(await page.locator("#collect-budget .notice").first().innerText(),/493\.0 GiB/);
     assert(await page.locator('[data-act="ws-run-all"]').isDisabled());
     await screenshot("acquisition");
     await page.locator('[name=collect][value=pubchem]').uncheck();

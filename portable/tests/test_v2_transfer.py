@@ -313,6 +313,53 @@ class Downloads(unittest.TestCase):
         self.download()
         self.assertEqual(sum(self.net.count.values()),count)
 
+    def test_validator_only_first_download_rejects_a_changed_block_before_pinning(self):
+        changed=False
+        def damage(phase,**state):
+            nonlocal changed
+            if phase=="下载并保存数据块" and state["done"]==len(PAYLOAD) and not changed:
+                part,=self.root.glob("*.part")
+                with part.open("r+b") as f:
+                    f.seek(2*BLOCK)
+                    f.write(b"bad")
+                    f.flush()
+                    os.fsync(f.fileno())
+                changed=True
+        obj=transport.Transfer(self.store,self.lib,self.root,self.net,lambda:None,damage,
+                               lambda *a:None,block=BLOCK,floor=0)
+        dest=self.root/"verified"
+        options=dict(validator='"v1"',size=len(PAYLOAD))
+        with self.assertRaises(Fault) as err:
+            obj.fetch(dest,[SOURCE],**options)
+        self.assertTrue(changed)
+        self.assertEqual(err.exception.code,"hash_mismatch")
+        self.assertFalse(dest.exists())
+        with self.store.connection() as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM download").fetchone()[0],0)
+        self.assertEqual(obj.fetch(dest,[SOURCE],**options)[1],EXPECTED)
+        self.assertEqual(self.net.count[BLOCK],1)
+        self.assertEqual(self.net.count[2*BLOCK],2)
+        self.assertEqual(self.net.count[3*BLOCK],1)
+
+    def test_late_file_change_between_readback_and_publication_is_rejected(self):
+        pin=self.store.download_pin
+        for mode in ("ranged","whole"):
+            self.net.mode=mode
+            obj=transport.Transfer(self.store,self.lib,self.root,self.net,lambda:None,lambda *a,**k:None,
+                                   lambda *a:None,block=BLOCK,floor=0)
+            directory=self.root/mode
+            target=directory/"asset"
+            def change(key,sha):
+                result=pin(key,sha)
+                temp,=[f for f in directory.iterdir() if f.suffix in (".part",".tmp")]
+                with temp.open("ab") as out:
+                    out.write(b"changed")
+                return result
+            with patch.object(self.store,"download_pin",side_effect=change),self.assertRaises(Fault) as err:
+                obj.fetch(target,[SOURCE],validator='"v1"',size=len(PAYLOAD))
+            self.assertEqual(err.exception.code,"source_changed")
+            self.assertFalse(target.exists())
+
     def test_validator_only_recovery_after_publish_before_registration(self):
         for mode in ("ranged","whole"):
             self.net.mode=mode

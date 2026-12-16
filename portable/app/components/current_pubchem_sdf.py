@@ -184,15 +184,31 @@ def preview(cancel_check=lambda:None):
     """One directory read, using Apache's rounded binary size display."""
     listing=_listing(cancel_check)
     estimate=0
+    scratch=[]
     for _,size,_,_ in listing.values():
         estimate+=_listed_bytes(size)
-    return dict(files=len(listing),estimated_bytes=estimate,source=BASE,listing_id=_identity(listing))
+        scratch.append(_index_space(_upper_bytes(size)))
+    # At most two builders overlap. Final retained projections are separate
+    # from this temporary working space and cannot be read from the listing.
+    return dict(files=len(listing),estimated_bytes=estimate,source=BASE,listing_id=_identity(listing),
+                index_workspace=sum(sorted(scratch,reverse=True)[:2]))
 
 
 def _listed_bytes(size):
     scales={'K':1024,'M':1024**2,'G':1024**3}
     suffix=size[-1]
     return int(float(size[:-1])*scales[suffix]) if suffix in scales else int(size)
+
+
+def _upper_bytes(size):
+    """Allow one displayed unit for a rounded Apache directory entry."""
+    scale={'K':1024,'M':1024**2,'G':1024**3}.get(size[-1],0)
+    step=10**len(size[:-1].partition('.')[2]) if scale else 1
+    return min(MAX_SHARD,_listed_bytes(size)+(scale+step-1)//step)
+
+
+def _index_space(length):
+    return max(length*4,64*1024**2)
 
 
 def inspect(cancel_check=lambda:None, emit_progress=None):
@@ -473,7 +489,7 @@ def build_one(root,entry,path,sha,cancel):
                 all(paths[k].is_file() and paths[k].stat().st_size==proof[k]['bytes'] and
                     _digests(paths[k],cancel)[0]==proof[k]['sha256'] for k in TYPES[1:])):
             return _rows(root,entry,proof,paths)
-    if shutil.disk_usage(root).free < FLOOR+max(path.stat().st_size*4,64*1024**2):
+    if shutil.disk_usage(root).free < FLOOR+_index_space(path.stat().st_size):
         raise OSError('PubChem 单片索引临时空间不足。')
     with tempfile.TemporaryDirectory(dir=root) as td:
         stage=Path(td)
@@ -519,10 +535,13 @@ def run(target,cancel_check,emit_progress,snapshot=None,*,fetch=None,reuse=None)
     with (concurrent.futures.ThreadPoolExecutor(MAX_TRANSFER_STREAMS) as network,
           concurrent.futures.ThreadPoolExecutor(workers) as indexer):
         builds=set()
+        reservation={}
         for i,entry in enumerate(entries):
             cancel_check()
             finished={job for job in builds if job.done()}
-            for job in finished:collect(job)
+            for job in finished:
+                collect(job)
+                reservation.pop(job)
             builds-=finished
             if reuse:
                 inherited=reuse(entry)
@@ -531,13 +550,25 @@ def run(target,cancel_check,emit_progress,snapshot=None,*,fetch=None,reuse=None)
                     emit_progress(dict(phase='复用已核对的原件和索引',object=entry['name'],
                                        completed=i+1,total=len(entries)))
                     continue
+            incoming=_upper_bytes(entry['listed_size']) if entry.get('listed_size') else MAX_SHARD
+            # If free space fell since preview, finish outstanding work before
+            # letting another download or builder compete for the same bytes.
+            if builds and shutil.disk_usage(root).free<FLOOR+incoming+sum(reservation.values()):
+                for job in concurrent.futures.as_completed(builds):collect(job)
+                builds.clear()
+                reservation.clear()
             emit_progress(dict(phase='下载当前 PubChem 分片',object=entry['name'],completed=i,total=len(entries)))
             path,sha=(fetch(entry,root/'raw') if fetch else
                       download(entry,root/'raw',network,cancel_check,emit_progress))
-            if len(builds)>=workers:
+            needed=_index_space(path.stat().st_size)
+            while builds and (len(builds)>=workers or shutil.disk_usage(root).free<FLOOR+needed+sum(reservation.values())):
                 done,builds=concurrent.futures.wait(builds,return_when=concurrent.futures.FIRST_COMPLETED)
-                for job in done:collect(job)
+                for job in done:
+                    collect(job)
+                    reservation.pop(job)
             emit_progress(dict(phase='构建当前分子属性与原件索引',object=entry['name'],completed=i,total=len(entries)))
-            builds.add(indexer.submit(build_one,root,entry,path,sha,cancel_check))
+            submitted=indexer.submit(build_one,root,entry,path,sha,cancel_check)
+            builds.add(submitted)
+            reservation[submitted]=needed
         for job in concurrent.futures.as_completed(builds):collect(job)
     return results

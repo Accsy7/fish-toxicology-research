@@ -705,7 +705,8 @@ async function task(kind,args={}){
   modal.close();offset=0;go("tasks");
 }
 function sourceQuote(p){
-  if(![p.free,p.bytes,p.budget,p.reserve,p.reusable_bytes,p.transfer_bytes].every(n=>Number.isSafeInteger(n)&&n>=0)||
+  if(![p.free,p.bytes,p.budget,p.reserve,p.reusable_bytes,p.transfer_bytes,p.index_workspace].every(n=>Number.isSafeInteger(n)&&n>=0)||
+     (p.indexes_extra?(!p.index_workspace||p.budget<p.transfer_bytes+p.reserve+p.index_workspace):p.index_workspace!==0)||
      p.bytes<=0||p.reusable_bytes+p.transfer_bytes!==p.bytes||p.reserve>p.budget||!/^[0-9a-f]{64}$/.test(p.source_version)||
      (p.reuse_generation?(!/^[0-9a-f]{64}$/.test(p.reuse_generation)||p.transfer_bytes!==0||p.budget!==0):p.budget<=0))
     throw new Error("来源或空间读数不完整，请重新估算。");
@@ -808,8 +809,8 @@ async function action(b){
         return
       }
       target.innerHTML=`<p>公开原件共 ${nfmt(p.files)} 份，${p.rounded?"约 ":""}${bytes(p.bytes)}。</p>
-        <p>按新库估算，${p.indexes_extra?"仅原件与运行余量约需":"含建库和运行余量约需"} ${bytes(p.budget)}。
-        ${p.indexes_extra?"还要另外准备索引和临时空间。":""}</p>
+        <p>按新库估算，含建库和运行余量约需 ${bytes(p.budget)}。
+        ${p.indexes_extra?`其中 ${bytes(p.index_workspace)} 用于临时建索引，保留的索引另计。`:""}</p>
         ${need>0?`<p class="notice amber">按此估算，当前空间还差 ${bytes(need)}。${btn("migrate","迁移资料库","link")}</p>`:""}
         <p class="muted">现有文件复用可能减少用量，实际占用随版本与索引变化。开始任务时会重新核对。</p>`;
     }catch(error){

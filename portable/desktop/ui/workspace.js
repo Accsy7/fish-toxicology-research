@@ -426,7 +426,7 @@ async function collectBudget(target,chosen,lib){
     const missing=chosen.filter(k=>!probes.has(k)),available=chosen.filter(k=>probes.has(k));
     const latest=last||probes.get(available.at(-1));
     const quotes={};
-    let amount=0,reserve=0,transfer=0,reuse=0,rounded=false;
+    let amount=0,reserve=0,transfer=0,reuse=0,scratch=0;
     const rows=chosen.map(kind=>{
       const data=probes.get(kind);
       if(!data){
@@ -436,8 +436,8 @@ async function collectBudget(target,chosen,lib){
       if(data.volume!==latest.volume)throw new Error("目标磁盘已变化，请重新估算。");
       quotes[kind]=sourceQuote(data);
       amount+=data.budget-data.reserve;reserve=Math.max(reserve,data.reserve);
-      transfer+=data.transfer_bytes;reuse+=data.reusable_bytes;rounded||=!!data.indexes_extra;
-      return `<div><span>${esc(jobs[kind])}</span><b>${data.reuse_generation?"本版复用 "+bytes(data.reusable_bytes):bytes(data.budget-data.reserve)+(data.indexes_extra?" + 索引":"")}</b></div>`
+      transfer+=data.transfer_bytes;reuse+=data.reusable_bytes;scratch+=data.index_workspace;
+      return `<div><span>${esc(jobs[kind])}</span><b>${data.reuse_generation?"本版复用 "+bytes(data.reusable_bytes):bytes(data.budget-data.reserve)}</b></div>`
     });
     const total=amount+reserve;
     if(![total,transfer,reuse].every(Number.isSafeInteger))throw new Error("容量读数过大，请分批选择。");
@@ -445,7 +445,7 @@ async function collectBudget(target,chosen,lib){
       $("#collect-free",modal).textContent=bytes(latest.free);
       $("#collect-time",modal).textContent=latest.checked?stamp(latest.checked)+" 核对":"";
     }
-    target.innerHTML=rows.join("")+(latest?`<p>${missing.length?"已估算部分":"预计需预留"} <strong>${bytes(total)}</strong>${reserve?"，含一次 "+bytes(reserve)+" 运行余量":""}${rounded?"，结构索引另计":""}。</p>
+    target.innerHTML=rows.join("")+(latest?`<p>${missing.length?"已估算部分":"预计需预留"} <strong>${bytes(total)}</strong>${reserve?"，含一次 "+bytes(reserve)+" 运行余量":""}${scratch?"，含 "+bytes(scratch)+" 索引临时空间，保留的索引另计":""}。</p>
       <p class="muted">预计下载 ${bytes(transfer)}　·　同版复用 ${bytes(reuse)}。${transfer?"开始后会核对断点，实际传输可能更少。":"本次仅核对已登记文件。"}</p>
       ${total>latest.free?`<p class="notice amber">还差 ${bytes(total-latest.free)}。减少勾选项，或先检查已有资料。${btn("migrate","迁移资料库","link")}</p>`:""}`:"")+
       (missing.length?`<p class="notice amber">${missing.length} 项未取得估算。${available.length?"本次仅处理 "+esc(available.map(k=>jobs[k]).join("、"))+"，其余来源不会启动。":"请重试或检查已有资料。"}</p>`:"");

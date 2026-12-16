@@ -99,13 +99,14 @@ class Adapters(unittest.TestCase):
             self.assertEqual(self.web.calls,n,"Same generation downloaded a second time")
             if kind=="pubchem":
                 estimate=dict(estimated_bytes=sum(map(len,self.web.data.values())),files=len(plan["entries"]),
-                              listing_id=plan["listing_id"])
+                              listing_id=plan["listing_id"],index_workspace=64*1024**2)
                 with patch.object(sdf,"preview",return_value=estimate):
                     quote=self.app.estimate(self.key,kind)
             else:
                 quote=self.app.estimate(self.key,kind)
             self.assertEqual(quote["transfer_bytes"],0,kind)
             self.assertEqual(quote["budget"],0)
+            self.assertEqual(quote["index_workspace"],0)
             self.assertEqual(quote["reusable_bytes"],quote["bytes"])
             args={k:quote[k] for k in ("source_version","reuse_generation")}
             self.wait(self.app.enqueue(self.key,kind,args,uid()))
@@ -153,10 +154,25 @@ class Adapters(unittest.TestCase):
         self.root=restored.root
         print("RESTORE_READBACK",",".join(sorted(expected)),len(tables))
 
+    def test_pubchem_workspace_covers_two_largest_concurrent_builders(self):
+        mib=1024**2
+        listing={str(i):["time",size,"time","32"] for i,size in enumerate(["2M","900M","1.2G","64M"])}
+        with patch.object(sdf,"_listing",return_value=listing):
+            preview=sdf.preview()
+        self.assertEqual(preview["estimated_bytes"],966*mib+int(1.2*1024*mib))
+        self.assertEqual(preview["index_workspace"],4*(901*mib+sdf._upper_bytes("1.2G")))
+        self.assertGreater(sdf._upper_bytes("1.2G"),int(1.2*1024*mib))
+        self.assertEqual(sdf._upper_bytes("500"),500)
+        self.assertEqual(sdf._upper_bytes("2.0G"),sdf.MAX_SHARD)
+        self.assertEqual(sdf._index_space(1024),64*mib)
+        for value in (None,0,-1,True,sdf.MAX_SHARD*8+1):
+            with patch.object(sdf,"preview",return_value=dict(preview,index_workspace=value)),self.assertRaises(Fault):
+                self.app.estimate(self.key,"pubchem")
+
     def test_estimation_is_explicit_and_does_not_create_jobs_or_downloads(self):
         gib=1024**3
         cases=[
-            ("pubchem",sdf,"preview",dict(estimated_bytes=9*gib,files=12,listing_id="a"*64),24*gib),
+            ("pubchem",sdf,"preview",dict(estimated_bytes=9*gib,files=12,listing_id="a"*64,index_workspace=8*gib),32*gib),
             ("names_online",syn,"inspect",dict(bytes=3*gib,files=1,md5="b"*32),36*gib),
             ("bioassay",bio,"inspect",dict(bytes=2*gib,files=3,snapshot_id="c"*64),27*gib),
             ("pathways",pathways,"inspect",dict(estimated_bytes=3*1024**2,files=3,snapshot_id="d"*64),16*gib),
@@ -168,6 +184,7 @@ class Adapters(unittest.TestCase):
                 endpoints.assert_called_once()
                 self.assertEqual(item["budget"],budget)
                 self.assertEqual(item["indexes_extra"],kind=="pubchem")
+                self.assertEqual(item["index_workspace"],8*gib if kind=="pubchem" else 0)
                 self.assertGreater(item["free"],0)
                 self.assertRegex(item["source_version"],r"^[0-9a-f]{64}$")
                 self.assertEqual(item["transfer_bytes"],item["bytes"])

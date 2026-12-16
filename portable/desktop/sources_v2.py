@@ -98,12 +98,16 @@ def estimate(kind,cancel,*,root=None,current=None,store=None):
         raise Fault("source_invalid","清单没有提供有效的文件数量或大小。请重新核对来源。")
     # Follow the installers' free-space checks. For SDF the listing is rounded,
     # and building/retaining projections and locators needs additional space.
+    scratch=info.get("index_workspace") if kind=="pubchem" else 0
+    if type(scratch) is not int or (kind=="pubchem" and not 0<scratch<=8*sdf.MAX_SHARD):
+        raise Fault("source_invalid","分片索引空间未能估算，请重新核对来源。")
     work={"names_online":size*7,"bioassay":size*6,"ecotox":size*10,
-          "pathways":GIB,"pubchem":size}[kind]
+          "pathways":GIB,"pubchem":size+scratch}[kind]
     reuse=reusable_version(kind,info,root,current,store,cancel)
     return dict(bytes=size,files=count,budget=0 if reuse else work+15*GIB,reserve=0 if reuse else 15*GIB,
                 reusable_bytes=size if reuse else 0,transfer_bytes=0 if reuse else size,source_version=version,
-                reuse_generation=reuse,indexes_extra=kind=="pubchem" and not reuse,rounded=kind=="pubchem")
+                reuse_generation=reuse,index_workspace=0 if reuse else scratch,
+                indexes_extra=kind=="pubchem" and not reuse,rounded=kind=="pubchem")
 
 
 def archive(ctx):
