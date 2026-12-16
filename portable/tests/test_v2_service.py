@@ -40,6 +40,30 @@ class Desktop(unittest.TestCase):
             time.sleep(.05)
         self.fail(str(self.service.failure or row))
 
+    def test_empty_and_name_only_probes_do_not_need_a_private_research_baseline(self):
+        from queries_v2 import Queries
+        empty=Queries(self.service).acceptance(self.key)
+        self.assertFalse(empty["passed"])
+        self.assertEqual(empty["checks"],[])
+        name=self.root/"partial.gz"
+        name.write_bytes(gzip.compress(b"87\t=IndependentOnly\n"))
+        self.wait(self.service.enqueue(self.key,"names_local",dict(path=str(name)),uid()))
+        def verify():
+            job=self.wait(self.service.enqueue(self.key,"verify_library",{},uid()))
+            return json.loads(job["receipt"])["verification"]
+        r=verify()
+        self.assertTrue(r["file_integrity"] and r["readback_ok"] and r["coverage_complete"])
+        self.assertEqual([c["kind"] for c in r["checks"]],["names"])
+        self.assertIn("base",r["inactive"])
+        self.assertNotIn("IndependentOnly",json.dumps(r))
+        self.assertFalse(r["verified_recovery"])
+        self.assertFalse(r["has_baseline"])
+        with patch.object(Queries,"export",return_value=b"cid,synonym\n42,fake\n"):
+            failed=verify()
+        self.assertTrue(failed["file_integrity"])
+        self.assertFalse(failed["readback_ok"])
+        self.assertEqual(failed["checks"][0]["code"],"export")
+
     def test_ui_does_not_publish_completion_while_the_library_is_locked(self):
         from concurrent.futures import ThreadPoolExecutor
         from threading import Event

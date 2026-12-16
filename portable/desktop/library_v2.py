@@ -538,7 +538,7 @@ class LibraryService:
             cancel()
             volume=scoped(self,item)
             result["free"]=shutil.disk_usage(volume).free
-            result["volume"]=volume.anchor
+            result["volume"]=str(volume.stat().st_dev)
             result["checked"]=tick()
             return result
         finally:
@@ -676,7 +676,7 @@ class LibraryService:
             try:
                 root=scoped(self,item)
                 disk=shutil.disk_usage(root)
-                result.update(online=True,space=dict(free=disk.free,total=disk.total))
+                result.update(online=True,space=dict(free=disk.free,total=disk.total,volume=str(root.stat().st_dev)))
                 result["checklists"]=all(assets.member(root,".fish-v2/catalog/"+name).is_file()
                     for name in ("reader-files.json.gz","sources/material_catalog.json"))
                 personal=self.store.current(key,"personal")

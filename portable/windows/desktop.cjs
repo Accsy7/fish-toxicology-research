@@ -168,7 +168,7 @@ async function main(){
     assert.equal(await page.locator('[data-act="ws-restore-library"]').count(),1);
     const statusX=await page.locator(".data-support-list .status").evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().right));
     assert.equal(new Set(statusX).size,1);
-    // Stub this single API only. A browser regression check never contacts a publisher.
+    // Stub publisher estimates and partial submission. Never contact a live data provider.
     let estimateCalls=0,probes=0,estimateMode="fresh";
     await page.route(base+"/api/estimate",async route=>{
       estimateCalls++;
@@ -220,12 +220,50 @@ async function main(){
     await click("ws-collect");await click("ws-estimate-all");
     await page.locator("#collect-budget").filter({hasText:"1 项未取得估算"}).waitFor();
     assert((await page.locator("#collect-budget").innerText()).includes("来源拒绝访问"));
-    assert(await page.locator('[data-act="ws-run-all"]').isDisabled());
+    const startAvailable=page.locator('[data-act="ws-run-all"]');
+    assert(await startAvailable.isEnabled());
+    assert.match(await startAvailable.innerText(),/仅处理可用的 1 项/);
+    assert.match(await page.locator("#collect-budget").innerText(),/本次仅处理 Reactome/);
     await screenshot("estimate-partial");
-    await page.locator('[name=collect][value=ecotox]').uncheck();
+    const calls=estimateCalls;
+    estimateMode="fresh";
     await click("ws-estimate-all");
+    await page.locator("#collect-budget").filter({hasText:"还差"}).waitFor();
+    assert.equal(estimateCalls,calls+1,"do not probe healthy sources twice");
+    assert(await startAvailable.isDisabled());
+    await click("close");
+    estimateMode="partial";
+    await click("ws-collect");await click("ws-estimate-all");
     await page.locator('[data-act="ws-run-all"]:enabled').waitFor();
     assert.equal(await page.locator("#collect-free").innerText(),"900.0 GiB");
+    let selectedBatch=null,sameDevice=false;
+    const disk=async route=>{
+      const reply=await route.fetch();
+      const json=await reply.json();
+      json.space={...json.space,volume:sameDevice?"hosted":"changed",free:900*2**30};
+      await route.fulfill({response:reply,json});
+    };
+    await page.route(base+"/api/state",disk);
+    await page.route(base+"/api/queue-sources",async route=>{
+      selectedBatch=route.request().postDataJSON();
+      await route.fulfill({json:{jobs:[]}});
+    });
+    await click("ws-run-all");
+    await page.locator("#issue").filter({hasText:"目标磁盘已变化"}).waitFor();
+    assert.equal(selectedBatch,null);
+    sameDevice=true;
+    await click("ws-run-all");
+    await visible("任务进度");
+    assert.deepEqual(selectedBatch.kinds,["pathways"]);
+    assert.deepEqual(Object.keys(selectedBatch.quotes),["pathways"]);
+    assert.equal(selectedBatch.quotes.pathways.source_version,"a".repeat(64));
+    await page.unroute(base+"/api/state",disk);
+    await page.unroute(base+"/api/queue-sources");
+    await click("goto","library");await visible("检查已有资料");
+    await click("ws-collect");await page.locator('[name=collect][value=pathways]').uncheck();
+    await click("ws-estimate-all");
+    await page.locator("#collect-budget").filter({hasText:"1 项未取得估算"}).waitFor();
+    assert(await startAvailable.isDisabled(),"no estimated source, no queue");
     await click("close");
     estimateMode="reuse";await click("source","pubchem");await click("estimate","pubchem");
     await visible("核对并复用");
@@ -342,13 +380,24 @@ async function main(){
     await click("run-verification");
     await page.locator('.task [data-act="receipt"]').first().click();
     await visible("请完全退出程序，重新打开后再核验。");
+    assert.match(await page.locator(".receipt-view").innerText(),/文件完整性/);
+    assert(!/bad_index|missing|Norfloxacin|海水青鳉/.test(await page.locator(".receipt-view").innerText()));
     await screenshot("reception");
+    await page.getByText("查看回读明细",{exact:true}).click();
+    await page.getByText("本次核验范围",{exact:true}).click();
+    await page.setViewportSize({width:390,height:840});
+    await screenshot("reception-detail");
+    await page.setViewportSize({width:1440,height:960});
     const [reception]=await Promise.all([page.waitForEvent("download"),click("save-receipt")]);
     const proof=fs.readFileSync(await reception.path(),"utf8");
     const record=JSON.parse(proof);
     assert.equal(record.archive_sha256,sum);
     assert(record.archive_matches&&!record.restarted&&!record.verified_recovery);
     assert(record.files>0&&record.bytes>0);
+    assert(record.schema===2&&record.file_integrity&&record.readback_ok);
+    assert(record.inactive.includes("base"));
+    assert(record.checks.some(x=>x.kind==="names"&&x.ok));
+    assert(!record.checks.some(x=>x.kind==="species"));
     assert(!/虚构同义词|资料库接收区|合成替代原件|[a-z]:\\/i.test(proof));
     await click("close");
     await click("goto","library");await click("goto","settings");
@@ -1356,8 +1405,8 @@ async function main(){
     assert(stress.heartbeat>0);
     console.log("PASS: original header and download layout, aligned components, stale and cross-library exports cleared, space estimate and navigation");
     assert.deepEqual(errors,[]);
-    // Only the first deliberate attempt to attach a non-library should fail.
-    assert.deepEqual(failures,[["/api/connect",409],["/api/estimate",409],["/api/profile",503]]);
+    // Deliberate errors on attach, partial / all-failed estimates and a transient profile failure.
+    assert.deepEqual(failures,[["/api/connect",409],...Array(3).fill(["/api/estimate",409]),["/api/profile",503]]);
     console.log("PASS: installed Chrome UI on loopback, mobile and desktop layouts, query, exports, diagnostics");
   }catch(e){
     await screenshot("failure");

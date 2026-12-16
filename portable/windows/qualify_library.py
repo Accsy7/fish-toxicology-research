@@ -229,7 +229,12 @@ def receive(stage):
         assert proof["verified_recovery"] and proof["restarted"] and proof["archive_matches"],proof
         assert proof["files"]==i and proof["bytes"]==verified and proof["archive_sha256"]==expected
         assert all(c["ok"] for c in proof["checks"])
-        assert {c["kind"] for c in proof["checks"]}=={"species","names","sdf","pdf"}
+        assert proof["schema"]==2 and proof["file_integrity"] and proof["readback_ok"]
+        assert proof["coverage_complete"] and proof["has_baseline"] and not proof["inactive"]
+        assert {c["kind"] for c in proof["checks"]}=={
+            "species","names","sdf","pdf","personal","pubchem","cid","ecotox","reactome","goa"}
+        for private in ("cross-machine","paper-3","Norfloxacin","Oryzias",str(snap.root)):
+            assert private not in json.dumps(proof)
         save("verification",report=proof)
         snap.ensure()
         checks=q.reader.acceptance(q.key)
@@ -262,7 +267,7 @@ def receive(stage):
             assert len(checkdoc["files"])==i
         snap.ensure()
         save("restart",**counts,inventory=token,verified_bytes=verified,verified_files=i,
-             reading=[c["kind"] for c in checks["checks"]]+["sdf","ecotox","aid","cid","reactome","goa",
+             reading=[c["kind"] for c in checks["checks"]]+["sdf","aid",
                        "personal","documents","observation_join"],media_detached=True,
              exports=["xlsx","sql","csv","zip"],repacked=repacked["sha256"],
              seconds=round(time.monotonic()-started,2))

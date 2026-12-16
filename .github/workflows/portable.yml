@@ -291,6 +291,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 20
     env:
+      PRIOR_RELEASE_REQUIRED: ${{ (inputs.qualification == 'full' || contains(github.event.head_commit.message, '[desktop-scale]')) && '1' || '0' }}
       WINDOWS_SIGNED: ${{ inputs.windows_signing && 'true' || 'false' }}
       FISH_PUBLISHER: ${{ vars.FISH_PUBLISHER }}
       PYTHONUTF8: '1'
@@ -302,25 +303,23 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Retrieve the prior desktop candidate for upgrade QA
+      - name: Retrieve the hash-pinned public rc.6 installer for upgrade QA
         id: archive
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           python -I -B -X utf8 portable/windows/previous_candidate.py
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-      - name: Check out the exact previous source after artifact expiry
+      - name: Check out the previous source if the release is unavailable
         if: steps.archive.outputs.rebuild == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: bd4c6d691c9065373aea43a7c63d5e0d08a000dd
-          path: history/rc5
+          ref: 05bd239ef9ab6b5ac0cf5e43048cb3919d14431c
+          path: history/rc6
           persist-credentials: false
       - name: Rebuild the actual prior candidate for upgrade QA
         if: steps.archive.outputs.rebuild == 'true'
         run: |
-          $env:GITHUB_SHA = "bd4c6d691c9065373aea43a7c63d5e0d08a000dd"
-          python -I -B -X utf8 history/rc5/portable/windows/package_desktop.py "$env:RUNNER_TEMP\previous"
+          $env:GITHUB_SHA = "05bd239ef9ab6b5ac0cf5e43048cb3919d14431c"
+          python -I -B -X utf8 history/rc6/portable/windows/package_desktop.py "$env:RUNNER_TEMP\previous"
       - name: Check the bundled interface syntax
         run: |
           Get-ChildItem portable/desktop/ui/*.js | ForEach-Object {

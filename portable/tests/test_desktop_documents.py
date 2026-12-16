@@ -48,6 +48,9 @@ class Documents(unittest.TestCase):
         proof=self.job("verify_library")["verification"]
         self.assertFalse(proof["verified_recovery"])
         self.assertIsNone(proof["archive_sha256"])
+        self.assertTrue(proof["file_integrity"] and proof["readback_ok"])
+        self.assertEqual([r["kind"] for r in proof["checks"]],["personal"])
+        self.assertFalse(proof["notes"])
         self.assertFalse(proof["restarted"])
         for secret in (note.name,str(self.folder),"confidential"):
             self.assertNotIn(secret,json.dumps(proof))
@@ -207,6 +210,8 @@ class Documents(unittest.TestCase):
             proof=self.job("verify_library")["verification"]
             self.assertEqual(proof["archive_sha256"],trusted)
             self.assertTrue(proof["restarted"])
+            self.assertTrue(proof["readback_ok"])
+            self.assertEqual({r["kind"] for r in proof["checks"]},{"names","personal"})
             self.assertFalse(proof["archive_matches"])
             self.assertEqual(proof["additional"],["names"])
             self.assertFalse(proof["verified_recovery"])

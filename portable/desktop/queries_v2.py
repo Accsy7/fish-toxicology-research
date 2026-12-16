@@ -20,7 +20,7 @@ import current_sdf_reader as sdf
 from components import current_bioassay as bio
 from software.toolkit.tools.export_jobs import ExportJobs, native, safe_cell
 
-from assets_v2 import member, relative, signature, SCIENTIFIC, LEDGER
+from assets_v2 import member, relative, signature, LEDGER
 from diagnostics import Fault, classify
 from library_v2 import scoped
 from store_v2 import VERSION, identity, pack, read_object, safe
@@ -357,36 +357,89 @@ class Queries:
             raise Fault("missing")
         return result
 
-    def acceptance(self,key):
-        # Independent readback of actual writer bytes. No tests, downloads or
-        # acceptance claims are run on startup or without an explicit request.
+    def acceptance(self,key,*,snapshot=None,cancel=lambda:None):
+        """Read a bounded page from each enabled reader, then verify exported bytes.
+
+        No hard-coded species, name or CID is a prerequisite for a user's backup.
+        Fixed reference lookups are exercised separately on the hosted fixture.
+        """
+        from catalogue_v2 import Snapshot
+        snap=snapshot if snapshot is not None else Snapshot(self.service,key,cancel=cancel)
+        if snap.key!=key:
+            raise Fault("version_conflict")
         checks=[]
-        lookups=[("species",SCIENTIFIC,("xlsx","sql")),("names","Norfloxacin",("csv",))]
-        for kind,term,formats in lookups:
+        for kind,(fields,formats) in READBACK.items():
+            component=KINDS[kind]
+            if component not in snap.pins:
+                continue
+            cancel()
             try:
-                args=dict(kind=kind,term=term,limit=100)
-                data=self.query(key,args)
-                args["generation"]=data["generation"]
-                if kind=="species":
-                    hits=[x["taxon_id"] for x in data["rows"] if x["scientific_name"]==term]
-                    if not hits or hits[0] is None:
-                        raise Fault("bad_index","没有找到目标物种的内部标识。")
-                    value=str(hits[0])
-                    def matches(r):
-                        return r["scientific_name"]==term and str(r["taxon_id"])==value
-                else:
-                    value="4539"
-                    def matches(r):
-                        return r["synonym"].casefold()==term.casefold() and str(r["cid"])==value
-                if not any(matches(x) for x in data["rows"]):
-                    raise Fault("bad_index","未找到可核对的目标记录。")
+                term=probe_term(snap,kind)
+                args=dict(kind=kind,term=term,generation=snap.ids[component],limit=5)
+                page=self.query(key,args)
+                rows=page["rows"]
+                if not rows:
+                    raise Fault("lookup_mismatch" if term else "no_probe")
+                if kind=="names" and not any(str(row["synonym"]).casefold()==term.casefold() for row in rows):
+                    raise Fault("lookup_mismatch")
+                if kind in ("cid","pubchem") and not all(str(row[fields[0]])==term for row in rows):
+                    raise Fault("lookup_mismatch")
+                if any(row.get(fields[0]) in (None,"") for row in rows):
+                    raise Fault("lookup_mismatch")
                 for fmt in formats:
-                    rows=readback(self.export(key,args,fmt),fmt)
-                    if len(rows)!=len(data["rows"]) or not any(matches(r) for r in rows):
+                    cancel()
+                    restored=readback(self.export(key,args,fmt),fmt)
+                    if len(restored)!=len(rows):
                         raise Fault("export")
-                checks.append(dict(kind=kind,ok=True,identifier=value,formats=formats,version=data["version"]))
-            except Exception as ex:
-                checks.append(dict(kind=kind,ok=False,error=classify(ex).public(local=True)))
-        return dict(checks=checks,passed=all(x["ok"] for x in checks),
-                    example=self.service.store.get("library",key)["mode"]=="example",
-                    full_library_accepted=False)
+                    for original,copy in zip(rows,restored):
+                        for field in fields:
+                            value=original[field]
+                            if fmt=="csv":
+                                value=protect(value)
+                                value="" if value is None else str(value)
+                            if field not in copy or copy[field]!=value:
+                                raise Fault("export")
+                checks.append(dict(kind=kind,ok=True,formats=formats,rows=len(rows),version=page["version"]))
+            except Exception as exc:
+                cancel()
+                checks.append(dict(kind=kind,ok=False,error=classify(exc).public()))
+        snap.ensure()
+        return dict(checks=checks,passed=bool(checks) and all(x["ok"] for x in checks),
+                    example=snap.example,full_library_accepted=False)
+
+
+# Read back public identifiers without copying them to task history or receipts.
+READBACK={
+    "species":(("taxon_id","scientific_name"),("xlsx","sql")),
+    "names":(("cid","synonym"),("csv",)),
+    "ecotox":(("result_id","test_id"),("csv",)),
+    "reactome":(("pathway_id",),("csv",)),
+    "goa":(("assertion_key",),("csv",)),
+    "cid":(("CID","AID"),("csv",)),
+    "pubchem":(("cid",),("csv",)),
+}
+
+
+def probe_term(snap,kind):
+    """Choose an actual query key from a pinned, addressable part of this generation."""
+    if kind not in ("pubchem","names","cid"):
+        return ""
+    from catalogue_v2 import parquet
+    component=KINDS[kind]
+    info=snap.pins[component].data
+    marker={"names":"/index/bucket=","pubchem":"/properties/","cid":"/activities/cid_bucket="}[kind]
+    if kind=="names":
+        sql="""SELECT synonym FROM read_parquet(?,hive_partitioning=false)
+               WHERE length(synonym) BETWEEN 1 AND 512 AND synonym=trim(synonym) LIMIT 1"""
+    else:
+        sql="""SELECT try_cast(cid AS BIGINT) FROM read_parquet(?,hive_partitioning=false)
+               WHERE try_cast(cid AS BIGINT) BETWEEN 1 AND 999999999999 LIMIT 1"""
+    with parquet() as db:
+        for rel in sorted(info["files"]):
+            if marker not in "/"+rel or not rel.endswith(".parquet"):
+                continue
+            path=snap.path(component,rel)
+            row=db.execute(sql,[str(path)]).fetchone()
+            if row and row[0] and str(row[0]).strip()==str(row[0]) and "\0" not in str(row[0]):
+                return str(row[0])
+    raise Fault("no_probe")

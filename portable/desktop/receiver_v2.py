@@ -6,7 +6,7 @@ import json
 from assets_v2 import member
 from catalogue_v2 import Snapshot
 from diagnostics import Fault, classify
-from queries_v2 import Queries
+from queries_v2 import Queries, probe_term
 from store_v2 import COMPONENTS, VERSION, identity
 
 
@@ -53,33 +53,54 @@ def reread(ctx,snap):
 
 def reading(ctx,snap):
     reader=Queries(ctx.service)
-    result=reader.acceptance(ctx.key)
-    # Export only stable check names and codes. No identifiers from private
-    # records, paths, exception details, search history or original content.
+    result=reader.acceptance(ctx.key,snapshot=snap,cancel=ctx.cancel)
+    # Only fixed field names and counts cross the boundary into a saved receipt.
+    # A query key, path or part of the user's documents must never appear there.
     checks=[]
     for row in result["checks"]:
         check=dict(kind=row["kind"],ok=row["ok"])
         if row["ok"]:
-            check["formats"]=row["formats"]
+            check.update(formats=row["formats"],rows=row["rows"])
         else:
             check["code"]=row["error"]["code"]
         checks.append(check)
+
     def check(kind,read):
         ctx.cancel()
         try:
             read()
             checks.append(dict(kind=kind,ok=True))
         except Exception as exc:
+            ctx.cancel()
             checks.append(dict(kind=kind,ok=False,code=classify(exc).code))
+
     if "pubchem" in snap.pins:
-        check("sdf",lambda:reader.sdf(ctx.key,dict(term="4539",generation=snap.ids["pubchem"])))
+        check("sdf",lambda:reader.sdf(ctx.key,dict(term=probe_term(snap,"pubchem"),generation=snap.ids["pubchem"])))
     if "documents" in snap.pins:
-        def document():
-            doc=next((r for r in snap.pins["documents"].data["items"] if r["kind"]=="pdf"),None)
-            if not doc:
-                raise Fault("missing")
-            reader.document(ctx.key,doc["id"])
-        check("pdf",document)
+        items=snap.pins["documents"].data["items"]
+        pdf=next((r for r in items if r["kind"]=="pdf" and
+                  snap.path("documents",r["path"]).stat().st_size<=128*1024**2),None)
+        if pdf:
+            check("pdf",lambda:reader.document(ctx.key,pdf["id"]))
+        else:
+            def original():
+                if not items:
+                    raise Fault("no_probe")
+                with snap.path("documents",items[0]["path"]).open("rb") as source:
+                    if not source.read(1):
+                        raise Fault("source_invalid")
+            check("original",original)
+    if "personal" in snap.pins:
+        def personal():
+            from documents_v2 import read
+            docs=snap.pins["personal"].data["items"]
+            if not docs:
+                raise Fault("no_probe")
+            doc=next((d for d in docs if d["passages"]),docs[0])
+            page=read(ctx.service,ctx.key,dict(generation=snap.ids["personal"],id=doc["id"]))
+            if len(page["rows"])!=min(20,doc["passages"]):
+                raise Fault("lookup_mismatch")
+        check("personal",personal)
     return checks
 
 
@@ -90,7 +111,7 @@ def verify_library(ctx):
     transfer=baseline(ctx)
     files,size=reread(ctx,snap)
     ctx.report("复查表结构与查询导出")
-    tables=len(snap.discover())
+    tables=len(snap.discover(refresh=True))
     checks=reading(ctx,snap)
     current={name:pin.g["revision"] for name,pin in snap.pins.items()}
     expected=transfer["versions"] if transfer else {}
@@ -107,23 +128,28 @@ def verify_library(ctx):
         missing=max(0,required-int(info["count"]))
         groups.append(dict(component=key,files=len(info["files"]),missing=missing,skipped=int(info.get("skipped",0))))
     partial=any(r["missing"] or r["skipped"] for r in groups)
-    readable=all(c["ok"] for c in checks)
+    readable=all(c["ok"] for c in checks) if checks else None
     notes=[]
-    if not transfer:
-        notes.append("没有可比对的恢复记录，仅核对当前启用的资料。")
-    elif not aligned:
+    if transfer and not aligned:
         notes.append("当前库与上次恢复的范围或版本不同，请确认后再交接。")
-    elif not restarted:
+    elif transfer and not restarted:
         notes.append("请完全退出程序，重新打开后再核验。")
     if partial:
         notes.append("部分组件有缺项或跳过的文件，请核对范围。")
-    if not readable:
+    if readable is False:
         notes.append("部分查询或原件回读未通过，请核对相应资料。")
     snap.ensure()
-    passed=aligned and restarted and not partial and readable
-    receipt=dict(schema=1,version=VERSION,utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    # A file-only archive can match all bytes without having a queryable table.
+    # Never label a no-op probe or an unanchored check a verified recovery.
+    passed=aligned and restarted and not partial and readable is True
+    receipt=dict(schema=2,file_integrity=True,readback_ok=readable,coverage_complete=not partial,
+                 has_baseline=bool(transfer),file_only=[k for k in current if k=="archive" or k.startswith("legacy-")],
+                 inactive=[k for k in ("base","names","ecotox","pathways","bioassay","pubchem","personal","documents")
+                           if k not in current],version=VERSION,utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                  verified_recovery=passed,scope="active_files",files=files,bytes=size,tables=tables,
                  archive_sha256=transfer["sha256"] if transfer else None,archive_matches=aligned,
                  restarted=restarted,changed=changed,additional=extra,components=groups,checks=checks,notes=notes)
-    summary="恢复核验通过。" if passed else notes[0]
+    summary=("恢复核验通过。" if passed else notes[0] if notes else
+             "本次仅核对文件，未做查询抽查。" if not checks else "查询与导出抽查通过，未比较备份。" if any(c.get("formats") for c in checks)
+             else "原件或文档抽查通过，未比较备份。")
     return dict(message=f"已逐份核对 {files:,} 个启用文件。{summary}",issues=bool(notes),verification=receipt)

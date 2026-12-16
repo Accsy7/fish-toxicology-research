@@ -217,23 +217,24 @@ function library(){
   if(!item)return `<div class="data-main-formats welcome">
     <section class="data-primary-format">
       <div class="data-format-heading">${icon("db")}<div><h2 lang="en">Library</h2><span>开始使用</span></div></div>
-      <div class="description"><p>在自己的资料库中检索、比较和导出。</p><p>新建资料库不会自动下载数据。</p></div>
-      <div class="install-actions">${btn("new","新建资料库","primary","","plus")}${btn("example","打开示例库","secondary","","sample")}</div>
+      <div class="description"><p>先用示例查一条记录，再查看关系图。</p><p>新建资料库不会自动下载数据。</p></div>
+      <div class="install-actions">${btn("example","打开示例库","primary","","sample")}${btn("new","新建资料库","secondary","","plus")}</div>
     </section>
     <div class="data-alternate-formats welcome-paths">
-      <section class="data-alternate-format">${btn("attach","接入已有资料库","link","","link")}<p>原资料还在，选择资料库所在文件夹。</p></section>
+      <section class="data-alternate-format">${btn("attach","接入已有资料库","link","","link")}<p>资料库还在，选择原文件夹即可。</p></section>
       <section class="data-alternate-format">${btn("restore","恢复整库 ZIP","link","","db")}<p>已有完整备份和 SHA-256，可恢复到新位置。</p></section>
-      <div class="welcome-foot">${btn("help","旧版资料与换机说明","link","","book")}${btn("ws-references","读取 .21 参考文件","link","dictionary")}</div>
+      <div class="welcome-foot">${btn("help","旧版资料与换机说明","link","","book")}${btn("ws-references","旧版 .21 参考文件","link","dictionary")}</div>
     </div></div>
     <section class="data-support-section"><h2>Data components <span>数据组件</span></h2>${componentList()}</section>`;
   const activeJob=state.jobs.items.find(busy);
   const pending=state.jobs.items.find(j=>["failed","blocked","interrupted"].includes(j.status)&&
     !state.jobs.items.some(later=>later.kind===j.kind&&later.updated>j.updated&&later.status==="complete"));
   const intro=s?"<p>可查询物种、同义词和实验记录，查看关系图并导出。</p><p>示例仅供体验，不能用于研究或恢复个人资料库。</p>":
-    `<p class="location">${esc(item.location)}</p><p>已接入 ${count} 类组件　·　可用空间 ${bytes(state.space?.free)}</p>`;
+    `<p class="location">${esc(item.location)}</p><p>${count?"已接入 "+count+" 类组件":"空库，可获取公开资料或接入原件"}　·　可用空间 ${bytes(state.space?.free)}</p>`;
   const sampleReady=!s||!!active("base")&&!!active("names");
   const buttons=!sampleReady?btn("goto",activeJob?"正在准备示例资料":"查看准备记录","secondary","tasks","tasks"):s?
     btn("look","查询示例","primary","species","queries")+btn("new","新建资料库","secondary","","plus"):
+    !count&&!state.owner&&!state.checklists?btn("ws-collect","获取公开资料","primary","","download")+btn("audit","检查已有资料","secondary","","shield"):
     btn("audit","检查已有资料","primary","","shield")+btn("ws-collect","检查并补齐","secondary","","download");
   const meta=(ready?btn("ws-download","SQLite only","link","sqlite3"):"")+
     (count?btn("ws-download",s?"示例 ZIP":"备份当前库","link","zip"):"")+
@@ -288,22 +289,50 @@ function recoveryAction(j){
   return btn(action,title,"secondary",target)
 }
 let receiptDownload;
+const checkLabels={species:"物种名录",names:"同义词与 CID",ecotox:"鱼类试验",reactome:"通路",goa:"GO 注释",
+  cid:"BioAssay 活性",pubchem:"分子属性",sdf:"SDF 原件",pdf:"文献 PDF",original:"文献原件",personal:"个人文档"};
+const checkAction={
+  missing:"确认原件位置及当前启用版本",bad_index:"先核对该版的收录范围和索引",
+  no_probe:"没有可抽查的记录，请检查收录范围",lookup_mismatch:"核对来源版本与索引",
+  hash_mismatch:"核对备份摘要及原件",source_changed:"等文件稳定后重新核验",export:"重新导出并核对记录",
+  space:"腾出工作空间，再重新核验",data_schema:"请核对文件格式及版本"
+};
+const checkName=kind=>checkLabels[kind]||"来源回读";
 function showReceipt(j){
   const r=j?.receipt?.verification;
   if(!r)throw new Error("请重新打开该任务的核验回执。");
   receiptDownload=r;
-  const reading={species:"海水青鳉",names:"Norfloxacin · CID 4539",sdf:"CID 4539 结构",pdf:"文献 PDF"};
   const names=keys=>keys.map(k=>esc(labels[k]||k)).join("、");
   const gaps=r.components.filter(c=>c.missing||c.skipped);
-  show(r.verified_recovery?"恢复核验通过":"当前库核验回执",`
-    <p>${esc(new Date(r.utc).toLocaleString())}　·　${nfmt(r.components.length)} 个组件　·　${nfmt(r.files)} 份文件　·　${bytes(r.bytes)}</p>
+  const legacy=r.schema===1;
+  const matched=r.archive_sha256?(r.archive_matches?"范围与版本一致":"范围或版本已变化"):"未执行恢复，仅核对当前库";
+  const passed=r.checks.filter(c=>c.ok).length;
+  const reading=r.checks.length?`${passed} / ${r.checks.length} 项通过`:"仅核对文件";
+  const entry=(label,value)=>`<div><dt>${label}</dt><dd>${value}</dd></div>`;
+  const checkRows=r.checks.map(c=>`<li><b>${esc(checkName(c.kind))}</b>
+    <span>${c.ok?esc(c.formats?.join("、").toUpperCase()||"原件回读"):esc(checkAction[c.code]||"请核对对应组件")}
+    ${!c.ok?`<small> · ${esc(c.code)}</small>`:""}</span>${badge(c.ok?"通过":"待处理",c.ok?"green":"amber")}</li>`);
+  show(r.verified_recovery?"恢复核验通过":"当前库核验回执",`<div class="receipt-view">
+    <p class="muted">${esc(new Date(r.utc).toLocaleString())}　·　${nfmt(r.components.length)} 个组件　·　${bytes(r.bytes)}</p>
+    <dl class="receipt-facts">
+      ${entry("文件完整性",`${nfmt(r.files)} 份文件摘要一致`)}
+      ${entry("已启用资料",gaps.length?`${gaps.length} 个组件有缺项`:`${nfmt(r.tables)} 张可读表`)}
+      ${entry("备份比对",matched)}
+      ${entry("回读抽查",reading)}
+    </dl>
     ${r.notes.map(n=>`<p>${esc(n)}</p>`).join("")}
     ${r.changed.length?`<p>已变化或未启用　${names(r.changed)}</p>`:""}
     ${r.additional.length?`<p>另有启用　${names(r.additional)}</p>`:""}
     ${gaps.map(c=>`<p>${names([c.component])}　缺 ${nfmt(c.missing)} 项，跳过 ${nfmt(c.skipped)} 项</p>`).join("")}
-    <ul class="checks">${r.checks.map(c=>`<li><b>${esc(reading[c.kind])}</b><span>${esc(c.ok?(c.formats?.join("、").toUpperCase()||"原件"):c.code)}</span>${badge(c.ok?"通过":"待处理",c.ok?"green":"amber")}</li>`).join("")}</ul>
-    ${r.archive_sha256?`<details><summary>上次恢复的备份摘要</summary><p class="path">SHA-256　${esc(r.archive_sha256)}</p></details>`:""}
-    <p class="hint">只覆盖核验时启用的资料。回执含文件数量、检查结果及备份摘要，不含文件名、路径或正文。</p>`,
+    ${checkRows.length?`<details ${passed<checkRows.length?"open":""}><summary>查看回读明细</summary>
+      ${legacy?"<p>旧版按固定样本核对。缺少样本不代表索引损坏。</p>":""}
+      <ul class="checks">${checkRows.join("")}</ul></details>`:""}
+    <details><summary>本次核验范围</summary><p>已启用　${names(r.components.map(c=>c.component))}</p>
+      ${r.file_only?.length?`<p>仅核对文件　${names(r.file_only)}</p>`:""}
+      ${r.inactive?.length?`<p>未接入，未计作失败　${names(r.inactive)}</p>`:""}
+      ${r.archive_sha256?`<p class="path">上次恢复的备份摘要　SHA-256　${esc(r.archive_sha256)}</p>`:""}
+    </details>
+    <p class="hint">仅核验已启用的资料。回执不含文件名、路径或原文。</p></div>`,
     btn("close","关闭","link")+btn("save-receipt","保存回执","primary"));
 }
 function taskRow(j){
@@ -605,9 +634,10 @@ function sourceQuote(p){
     throw new Error("来源或空间读数不完整，请重新估算。");
   return {source_version:p.source_version,...(p.reuse_generation?{reuse_generation:p.reuse_generation}:{})}
 }
-async function checkDownloadSpace(budget,lib){
+async function checkDownloadSpace(budget,lib,volume){
   const data=await api("state",{offset:0});
   if(data.library!==lib||!data.online||!data.space)throw new Error("请重新选择资料库。");
+  if(!volume||volume!==data.space.volume)throw new Error("目标磁盘已变化，请重新估算空间。");
   if(data.space.free<budget)throw new Error("资料盘可用空间已变化，请重新估算后再获取。");
 }
 function consent(kind){
@@ -682,6 +712,8 @@ async function action(b){
       $("#space-free",modal).textContent=bytes(p.free);
       const need=p.budget-p.free;
       if(need<=0){
+        confirm.dataset.volume=p.volume;
+        confirm.dataset.library=key;
         confirm.dataset.budget=String(p.budget);
         confirm.dataset.quote=JSON.stringify(quote);
         confirm.disabled=false;
@@ -705,8 +737,9 @@ async function action(b){
     if(!["base","documents"].includes(id)){
       const {budget,quote}=b.dataset;
       if(!quote||!(Number(budget)>=0))throw new Error("请先估算空间。");
-      await checkDownloadSpace(Number(budget),state.library);
-      if(!b.isConnected||!modal.open||b.disabled||b.dataset.quote!==quote||b.dataset.budget!==budget)return;
+      if(b.dataset.library!==state.library)throw new Error("资料库已切换，请重新估算。");
+      await checkDownloadSpace(Number(budget),state.library,b.dataset.volume);
+      if(!b.isConnected||!modal.open||b.disabled||b.dataset.library!==state.library||b.dataset.quote!==quote||b.dataset.budget!==budget)return;
       await task(id,JSON.parse(quote));return
     }
     await task(id);return
@@ -785,8 +818,8 @@ async function action(b){
   }
   if(a==="accept"){
     const r=await api("acceptance");
-    show(r.passed?"查询与导出回读通过":"查询与导出仍有缺项",`<p>${r.example?"当前为示例数据，仅用于体验。":"本次核对仅覆盖两项查询与对应导出。逐份核验请前往「本地维护」。"}</p>
-      ${r.checks.map(c=>`<h3>${c.kind==="species"?"Oryzias melastigma":"Norfloxacin"}</h3>${c.ok?`<p>${icon("ok")} ${c.kind==="species"?"物种标识":"CID"} ${esc(c.identifier)}　${c.formats.join("、").toUpperCase()} 回读一致</p>`:detail(c.error)}`).join("")}`,
+    show(!r.checks.length?"暂无可抽查的查询":r.passed?"查询与导出回读通过":"部分回读未完成",`<p>${r.example?"当前为示例数据，仅用于体验。":r.checks.length?"只抽查已接入组件的实际记录。逐份核对文件请用「核验当前库」。":"当前库尚无可用的快速查询组件。可在「本地维护」逐份核对文件。"}</p>
+      ${r.checks.map(c=>`<h3>${esc(checkName(c.kind))}</h3>${c.ok?`<p>${icon("ok")} ${nfmt(c.rows)} 条记录　${esc(c.formats.join("、").toUpperCase())} 回读一致</p>`:detail(c.error)}`).join("")}`,
       btn("close","完成","primary"));return
   }
   if(a==="backup"){

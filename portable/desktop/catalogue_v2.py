@@ -190,11 +190,14 @@ class Snapshot:
         self.tables[token]=dict(id=token,component=component,name=table,title=title,engine=engine,
             columns=names,types=types,primary=pk,paths=rel,**extra)
 
-    def discover(self):
+    def discover(self,*,refresh=False):
+        if refresh:
+            self.tables={}
+            self._catalogued=False
         if self._catalogued:
             return self.tables
         cached=getattr(self.service,"table_cache",None)
-        if cached and cached[0]==self.token:
+        if not refresh and cached and cached[0]==self.token:
             # Cached descriptors contain no data rows. stream() pins the actual files again.
             self.tables=cached[1]
             self._catalogued=True
