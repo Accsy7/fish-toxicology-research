@@ -1,5 +1,19 @@
 # Release notes / 版本说明
 
+## Windows Desktop 2.0.0-rc.8 · candidate / 桌面候选版
+
+- 资料库检查将可选来源收起，单列已登记文件缺失、损坏和部分接入。空库不再提示需要修复。
+- 下载核对响应长度和版本。来源忽略分块请求时沿用首个完整响应。仅有版本标识时，分块回读逐块比对接收摘要。PubChem 空间估算计入同时建索引的临时空间。
+- 备份前后核对目标目录，恢复前再次确认所有文件。管理记录异常时停止写入。任务队列可等待短时锁冲突，避免重复下载和重复导出。
+- 查询缓存隔离每次返回的结果。导出本页前后核对资料库和版本。完整托管验收包含一小时的连续操作和进程资源记录。
+- Validates response lengths and block contents. Accounts for temporary SDF indexing space. Detects replaced backup folders, stale results and damaged management records. Full qualification includes one hour of repeated use of the installed reader.
+
+## Windows Desktop [2.0.0-rc.7](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.7) · prerelease / 预发布
+
+- 支持仅重试不可用的来源，显示断点复用量、传输速度与剩余时间。可向另一磁盘迁移启用资料，或从匹配备份中修复异常文件。
+- 保留原版工作区与 Network 画布，增加共同关联、按观察条件筛选、差异比较及图形导出。提供安装程序、图文指南、校验值与 GitHub 构建证明。
+- Includes targeted retries, portable checkpoints, cross-volume migration, selective repair, Network filters and evidence comparison. The public assets include the Windows installer, illustrated guide, checksums and GitHub build provenance.
+
 ## Windows Desktop 2.0.0-rc.6 · candidate / 桌面候选版
 
 - 新增离线接收核验。恢复后重新打开，逐份核对启用文件和版本，并回读查询、导出及可用原件。回执注明范围差异与未完成项。
