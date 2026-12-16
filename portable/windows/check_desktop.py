@@ -317,6 +317,8 @@ def main():
     assert metrics["atlas"]["full"]["nodes"]==1058673 and metrics["atlas"]["full"]["lines"]==4356543
     proofs=TEMP/"desktop-proof"
     proofs.mkdir()
+    import base64
+    from html import escape
     previews=TEMP/"desktop-preview"
     previews.mkdir()
     files={}
@@ -327,12 +329,19 @@ def main():
         assert data.startswith(b"\x89PNG\r\n\x1a\n")
         (previews/image.name).write_bytes(data)
         files[image.name]=hashof(image)
+    gallery=previews/"index.html"
+    logo=base64.b64encode((HERE.parent/"desktop/ui/medaka-filled.png").read_bytes()).decode("ascii")
+    html=(HERE/"preview.html").read_text("utf8").replace("__VERSION__",escape(VERSION)).replace("__MEDAKA__",logo)
+    gallery.write_text(html,encoding="utf8")
+    gallery_screens=TEMP/"gallery-screens"
+    gallery_screens.mkdir()
+    subprocess.run(["node",str(HERE/"check_preview.cjs"),str(previews),str(gallery_screens)],timeout=90,check=True)
     record=dict(schema=1,commit=os.environ["GITHUB_SHA"],run=os.environ["GITHUB_RUN_ID"],
                 version=VERSION,synthetic=True,private_library_accepted=False,setup_sha256=digest,
                 prior_version=HISTORY,prior_setup=hashof(PRIOR_SETUP),published_prior=hashof(PRIOR_SETUP)==PRIOR_HASH,
                 prior_reopened=True,prior_query_preserved=True,in_place_reinstall=True,
                 cross_volume=True,management_recovery=True,uninstall_retained_data=True,
-                screenshots=files,metrics=metrics)
+                screenshots=files,metrics=metrics,gallery_sha256=hashof(gallery))
     (proofs/"desktop.json").write_text(json.dumps(record,sort_keys=True)+"\n",encoding="utf-8")
     print("APPROVED_TESTED_BYTES",SETUP.name,digest)
     with open(os.environ["GITHUB_OUTPUT"],"a",encoding="ascii") as outputs:

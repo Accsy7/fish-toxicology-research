@@ -30,6 +30,7 @@ assert RECORD["commit"]==BUILD and RECORD["run"]==RUN and SETUP==os.environ["SET
 assert re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+(?:-rc[.][0-9]+)?",VERSION)
 assert re.fullmatch("[0-9a-f]{64}",SETUP)
 SOURCE=ROOT/"screens"
+assert hashlib.sha256((SOURCE/"index.html").read_bytes()).hexdigest()==RECORD["gallery_sha256"]
 for name,sha in RECORD["screenshots"].items():
     assert re.fullmatch("[a-z0-9-]+[.]png",name) and hashlib.sha256((SOURCE/name).read_bytes()).hexdigest()==sha
 DIST=ROOT/"dist"

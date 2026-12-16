@@ -398,9 +398,17 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-preview
-          path: ${{ runner.temp }}/desktop-preview/*.png
+          path: |
+            ${{ runner.temp }}/desktop-preview/*.png
+            ${{ runner.temp }}/desktop-preview/index.html
           if-no-files-found: error
           retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: desktop-gallery-check
+          path: ${{ runner.temp }}/gallery-screens/*.png
+          if-no-files-found: error
+          retention-days: 5
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: desktop-installer
@@ -730,6 +738,7 @@ jobs:
           require(all(desktop[k] is True for k in ('prior_reopened','prior_query_preserved','in_place_reinstall',
                   'cross_volume','management_recovery','uninstall_retained_data')))
           require(len(desktop['screenshots'])==13 and all(re.fullmatch('[a-f0-9]{64}',s) for s in desktop['screenshots'].values()))
+          require(re.fullmatch('[a-f0-9]{64}',desktop['gallery_sha256']))
           figure = desktop['metrics']['figure']
           require(figure['loaded']>=figure['svgEdges']==figure['drawn']>0 and len(desktop['metrics']['scale'])==6)
           require(report['schema']==2 and report['file_integrity'] and report['readback_ok'])

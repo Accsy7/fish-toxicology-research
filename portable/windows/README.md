@@ -40,6 +40,7 @@ Windows 作业的 `LOOPBACK_METRICS` 记录固定延迟下的用时和连接峰�
 - `RESTORE_READBACK` 在 Windows 安装版中跨两个资料目录核对原件摘要、表目录与查询。涉及基础库和文献、ECOTOX、BioAssay、Reactome 与 GOA、同义词、SDF 原件及跨版本复用的分片。原发行清单和来源内容由合成材料替代。
 - [独立打开工作簿](../tests/render_desktop_export.py)通过桌面版导出代码生成小型 XLSX，先按记录回读，再用托管 Linux 的 LibreOffice Calc 打开并输出主表与长记录表图像。查看 `desktop-workbook-screens`。该步骤没有调用 Microsoft Excel。
 - Windows 安装和卸载通过 [系统对话框检查](DialogChecks.cs)操作真实安装程序，确认取消、退出和保留文件。旧便携版移除对话框使用合成清单的检查构建。正式工具另查原清单校验、试读及拒绝路径。`legacy-removal-screens` 与桌面卸载的截图分开保存。
+- 将 `desktop-preview` 解压到独立目录，打开其中的 `index.html`，查看同次运行的 13 张实图。托管环境会断网逐张打开并检查原图与目录，预览页的宽屏和窄屏截图见 `desktop-gallery-check`。
 - 从 `desktop-fixture-screens` 查看安装版 Chrome 实图。比较前后使用同一窗口宽度、资料状态和来源。检查新建、缺件、查询、局部图、总览、比较加载、分组、筛选、导出、文档和窄屏。保留故障截图用于查因。
 - 真实接收机另行核对基础库清单、原件许可、具体资料、索引、关系、文献及重开后的结果。真实外部吞吐、任意历史库组合和安装信誉无法从托管合成检查推断。正式发布前还要在接收环境核对系统缩放、屏幕阅读器、键盘全流程、长路径和实际使用的表格软件。
 
