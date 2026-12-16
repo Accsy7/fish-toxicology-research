@@ -497,7 +497,7 @@ jobs:
           path: ${{ runner.temp }}/candidate
       - name: Require the same tested installer on a fresh machine
         run: ./portable/windows/isolated_install.ps1
-      - name: Interrupt a real HTTPS transfer after checkpointing, then damage one block
+      - name: Exit abruptly during real HTTPS transfer and damage one persisted block
         env:
           GH_TOKEN: ${{ github.token }}
         run: '& $env:READER -I -B -X utf8 portable/windows/qualify_transfer.py interrupt'
@@ -575,7 +575,7 @@ jobs:
               require(path.is_file() and not path.is_symlink())
               with path.open('rb') as src:
                   return hashlib.file_digest(src, 'sha256').hexdigest()
-          names = {'sender','interruption','transfer','restored','restart','verification'}
+          names = {'sender','interruption','transfer','restored','restart','verification','performance'}
           require(all(p.is_file() and p.suffix == '.json' and p.stat().st_size < 65536 for p in records.iterdir()))
           data = {p.stem:json.loads(p.read_bytes()) for p in records.iterdir()}
           required = names | {'signing'}
@@ -607,6 +607,16 @@ jobs:
           require(report['verified_recovery'] and report['archive_sha256']==sent['sha256'])
           require(report['files']==sent['files'] and report['bytes']==received['verified_bytes'])
           require(transfer['damaged_block_refetched'] and transfer['verified_reuse_bytes']>0)
+          require(data['interruption']['abrupt_process_exit'] and data['interruption']['manager_integrity'])
+          bench = data['performance']
+          require(bench['passed'] and bench['rows']>=1000000 and bench['offset']>999000)
+          require(bench['count_reused'] and bench['changed_device_blocked'] and bench['removal_blocked'] and bench['reconnected'])
+          require(0<bench['receiver_process_peak_bytes']<2*1024**3)
+          for key, limit in [('indexed',5000),('deep_page',8000),('warm',2000)]:
+              sample = bench[key]
+              require(sample['samples']>=25 and 0<sample['p50_ms']<=sample['p95_ms']<limit)
+          require(report['schema']==2 and report['file_integrity'] and report['readback_ok'])
+          require(report['coverage_complete'] and len(report['checks'])>=10 and not report['inactive'])
           require(transfer['intact_extra_refetches']==transfer['completed_reopen_http_requests']==0)
           binaries = {f'FishToxicology-Setup-{version}-x64.exe':env['SETUP'].lower(), 'Uninstall.exe':env['TOOL'].lower()}
           require({p.name:digest(p) for p in folder.iterdir()}==binaries)

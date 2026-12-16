@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import subprocess
 import sys
 from threading import Lock
 import time
@@ -92,6 +93,33 @@ class Artifact(transport.Web):
         super().close(reply)
 
 
+def damage_after_crash():
+    """The receiving program has stopped without unwinding the worker stack."""
+    stats=json.loads((WORK/"crash-stats.json").read_text("utf8"))
+    app=LibraryService(WORK/"download-profile")
+    try:
+        assert app.store.selected() and not target.exists()
+        partial,=WORK.glob(".ft-*.part")
+        with app.store.connection() as con:
+            assert con.execute("PRAGMA integrity_check").fetchone()[0]=="ok"
+            rows=[dict(row) for row in con.execute("SELECT start,length FROM block ORDER BY start")]
+        assert len(rows)>=3 and rows[0]["start"]==0
+        assert sum(r["length"] for r in rows)==stats.pop("saved")
+        damaged=rows[1]
+        with partial.open("r+b") as f:
+            f.seek(damaged["start"])
+            different=bytes((f.read(1)[0]^1,))
+            f.seek(damaged["start"])
+            f.write(different)
+            f.flush()
+            os.fsync(f.fileno())
+        (WORK/"ranges.json").write_text(json.dumps(rows),"utf8")
+        save("interruption",**stats,durable_bytes=sum(r["length"] for r in rows),
+             abrupt_process_exit=True,manager_integrity=True,damaged_offset=damaged["start"],blocks=len(rows))
+    finally:
+        app.close()
+
+
 def run(first):
     if first:
         WORK.mkdir()
@@ -109,7 +137,19 @@ def run(first):
         events=[]
         def report(phase,**fields):
             if first and fields.get("received",0)>=(160 if FULL else 12)*MIB:
-                raise Fault("interrupted")
+                # Only aggregate counters survive. No URLs, access tokens, or headers.
+                with web.renew:
+                    assert all(code==206 and n>0 for _,code,n in web.requests)
+                    status=dict(https=True,requests=len(web.requests),seconds=round(time.monotonic()-started,3),
+                                renewals=web.renewals,max_open_responses=web.peak,block_size=worker.block,
+                                range_bytes=sum(n for _,_,n in web.requests),saved=fields["done"],
+                                retries=sum(op=="retry" for op,data in events))
+                with (WORK/"crash-stats.json").open("x",encoding="utf8") as receipt:
+                    json.dump(status,receipt)
+                    receipt.flush()
+                    os.fsync(receipt.fileno())
+                # Deliberately bypass all Python cleanup in this isolated child.
+                os._exit(73)
         def event(name,fields):
             events.append((name,fields))
         started=time.monotonic()
@@ -118,8 +158,7 @@ def run(first):
             result,actual=worker.fetch(target,[web.initial],sha256=check,max_size=3*1024**3)
         except Fault as fault:
             print("TRANSFER_STATUS",fault.code,"range responses",len(web.requests),flush=True)
-            if not first or fault.code!="interrupted":
-                raise
+            raise
         else:
             assert not first and actual==check and result==target
         duration=round(time.monotonic()-started,3)
@@ -129,24 +168,6 @@ def run(first):
                      max_open_responses=web.peak,block_size=worker.block,
                      range_bytes=sum(n for _,_,n in web.requests),
                      retries=sum(op=="retry" for op,fields in events))
-        if first:
-            assert not target.exists()
-            partial,=WORK.glob(".ft-*.part")
-            with app.store.connection() as con:
-                rows=[dict(row) for row in con.execute("SELECT start,length FROM block ORDER BY start")]
-            assert len(rows)>=3 and rows[0]["start"]==0
-            damaged=rows[1]
-            with partial.open("r+b") as f:
-                f.seek(damaged["start"])
-                different=bytes((f.read(1)[0]^1,))
-                f.seek(damaged["start"])
-                f.write(different)
-                f.flush()
-                os.fsync(f.fileno())
-            (WORK/"ranges.json").write_text(json.dumps(rows),"utf8")
-            save("interruption",**metrics,durable_bytes=sum(r["length"] for r in rows),
-                 damaged_offset=damaged["start"],blocks=len(rows))
-            return
         rows=json.loads((WORK/"ranges.json").read_text("utf8"))
         fetched={int(re.fullmatch(r"bytes=(\d+)-\d+",label)[1]) for label,_,_ in web.requests}
         assert 0 in fetched and rows[1]["start"] in fetched
@@ -177,5 +198,11 @@ def run(first):
 
 
 if __name__=="__main__":
-    assert sys.argv[1] in ("interrupt","resume")
-    run(sys.argv[1]=="interrupt")
+    assert sys.argv[1] in ("interrupt","crash","resume")
+    if sys.argv[1]=="interrupt":
+        child=subprocess.run([sys.executable,"-I","-B","-X","utf8",str(Path(__file__).resolve()),"crash"],
+                             env={**os.environ,"GH_TOKEN":secret},timeout=1500)
+        assert child.returncode==73,child.returncode
+        damage_after_crash()
+    else:
+        run(sys.argv[1]=="crash")

@@ -26,7 +26,7 @@ if APP.name!="app" or not APP.is_relative_to(Path(os.environ["LOCALAPPDATA"])/"P
     raise SystemExit("Use the embedded reader of the installed candidate.")
 sys.path[:0]=[str(APP),str(HERE)]
 from check_components import Adapters,sha,gz
-from library_v2 import LibraryService,LEAF
+from library_v2 import LibraryService,LEAF,MARKER
 import assets_v2 as assets
 from catalogue_v2 import Snapshot
 from demo_v2 import populate
@@ -39,6 +39,7 @@ from transport import MIB
 
 FULL=os.environ["FISH_SCALE"]=="full"
 COUNT=14760 if FULL else 400+len(LEGACY_GROUPS)
+EXTRA_ROWS=1000000 if FULL else 25000
 WORK=TEMP/"cross-library"
 ARCHIVE=WORK/"synthetic-transfer.zip"
 PROOFS=TEMP/"qualification"
@@ -76,6 +77,14 @@ def seed_archive(q):
     db=data/"fish.sqlite3"
     with closing(sqlite3.connect(db)) as connection:
         populate(connection)
+        # Exercise the production SQLite reader with a deep, ordered result
+        # set. These are artificial references, not additional source files.
+        connection.execute("""WITH RECURSIVE seq(i) AS
+          (SELECT 1 UNION ALL SELECT i+1 FROM seq WHERE i<?)
+          INSERT INTO observations(record_id,domain,taxon_id,chemical_id,
+              property_name,source_id,support_type,value,unit,species,source_row)
+          SELECT printf('ZZ-%08d',i),'properties',1,'D01','scale fixture','S20',
+            'pending_verification',i%9000,'test unit','Specimen',i FROM seq""",(EXTRA_ROWS,))
         connection.commit()
     anchor=digest(db)
     for i in range(COUNT):
@@ -168,6 +177,103 @@ def sender():
             output(key,value)
     finally:
         q.doCleanups()
+
+
+def peak_working_set():
+    import ctypes
+    from ctypes import wintypes
+    class Counters(ctypes.Structure):
+        _fields_=[("cb",wintypes.DWORD),("faults",wintypes.DWORD),
+                  ("peak",ctypes.c_size_t),("remaining",ctypes.c_size_t*7)]
+    value=Counters()
+    value.cb=ctypes.sizeof(value)
+    get=ctypes.windll.psapi.GetProcessMemoryInfo
+    get.argtypes=[wintypes.HANDLE,ctypes.POINTER(Counters),wintypes.DWORD]
+    get.restype=wintypes.BOOL
+    if not get(wintypes.HANDLE(-1),ctypes.byref(value),value.cb):
+        raise ctypes.WinError()
+    return int(value.peak)
+
+
+def exercise_reader(q,snap):
+    """Time fresh snapshot construction, page reads and the warm pinned cache."""
+    t,=[t for t in snap.discover().values() if t["component"]=="base" and
+        t["name"]=="observations" and not t.get("derived")]
+    count=3400+EXTRA_ROWS
+    rounds=25 if FULL else 8
+    deep=count-51
+    def timed(call):
+        values=[]
+        for i in range(rounds):
+            start=time.perf_counter()
+            call(i)
+            values.append(round((time.perf_counter()-start)*1000,3))
+        ordered=sorted(values)
+        return dict(samples=len(values),first_ms=values[0],p50_ms=ordered[(rounds-1)//2],
+                    p95_ms=ordered[(95*rounds+99)//100-1],max_ms=ordered[-1])
+    def page(**args):
+        return Snapshot(q.app,q.key,snap.token).query(dict(table=t["id"],limit=25,**args))
+    def by_id(i):
+        record=f"ZZ-{EXTRA_ROWS-i:08d}"
+        rows=page(filters=[dict(field="record_id",op="eq",value=record)])["rows"]
+        assert len(rows)==1 and rows[0]["record_id"]==record
+    def deep_page(i):
+        result=page(offset=deep+i,with_total=True)
+        assert result["total"]==count and len(result["rows"])==25 and result["more"]
+        assert result["rows"][0]["record_id"]==f"ZZ-{EXTRA_ROWS-50+i:08d}"
+    def cached(i):
+        result=q.reader.query(q.key,dict(kind="names",term="Norfloxacin"))
+        assert result["cached"] and result["rows"][0]["cid"]==4539
+    q.reader.reset()
+    cold_start=time.perf_counter()
+    answer=q.reader.query(q.key,dict(kind="names",term="Norfloxacin"))
+    cold_ms=round((time.perf_counter()-cold_start)*1000,3)
+    assert not answer["cached"]
+    # Counts must be reusable across pages and independent of page/sort.
+    with q.app.count_lock:
+        q.app.page_counts.clear()
+    indexed=timed(by_id)
+    pages=timed(deep_page)
+    assert len(q.app.page_counts)==1
+    with patch("research_v2.bounded",side_effect=AssertionError("duplicate count scan")):
+        assert page(offset=25,with_total=True,sort="record_id",desc=True)["total"]==count
+    cache=timed(cached)
+    # An unplugged disk and a different library presented at its old location
+    # must never receive a previously cached answer. Only fixture files move.
+    original=snap.root
+    away=WORK/"unplugged"
+    original.rename(away)
+    try:
+        for reason in ("missing","version_conflict"):
+            if reason=="version_conflict":
+                original.mkdir()
+                shutil.copyfile(away/MARKER,original/MARKER)
+                marker=original/".fish-v2"/"library.json"
+                marker.parent.mkdir()
+                marker.write_text(pack(dict(format=1,id=uid())),"utf8")
+            for read in (lambda:cached(0),lambda:deep_page(0)):
+                try:
+                    read()
+                except Fault as exc:
+                    assert exc.code==reason,(reason,exc.code)
+                else:
+                    raise AssertionError("unexpected cache hit after removal")
+    finally:
+        if original.exists():
+            original.rename(WORK/"other-device")
+        away.rename(original)
+    cached(0)
+    deep_page(0)
+    peak=peak_working_set()
+    # Broad limits detect a stalled path or a full materialization. These
+    # are CI tripwires, not a performance promise on a user's own computer.
+    limits=dict(indexed=5000,deep_page=8000,warm=2000,working_set=2*1024**3)
+    passed=0<peak<limits["working_set"] and all(m["p95_ms"]<limits[k] for k,m in
+        (("indexed",indexed),("deep_page",pages),("warm",cache)))
+    save("performance",rows=count,offset=deep,indexed=indexed,deep_page=pages,warm=cache,
+         first_lookup_ms=cold_ms,receiver_process_peak_bytes=peak,limits=limits,passed=passed,
+         count_reused=True,changed_device_blocked=True,removal_blocked=True,reconnected=True)
+    assert passed
 
 
 def receive(stage):
@@ -265,6 +371,8 @@ def receive(stage):
             with zipfile.ZipFile(path) as check:
                 checkdoc=restore_v2.header(check)
             assert len(checkdoc["files"])==i
+        snap.ensure()
+        exercise_reader(q,snap)
         snap.ensure()
         save("restart",**counts,inventory=token,verified_bytes=verified,verified_files=i,
              reading=[c["kind"] for c in checks["checks"]]+["sdf","aid",
