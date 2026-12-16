@@ -81,13 +81,15 @@ def inventory(snap,path):
     snap.ensure()
     total=sum(row[0] for row in rows.values())
     quote=signature([snap.token,disk,str(root),rows])
-    return root,rows,dict(token=snap.token,path=str(folder),quote=quote,files=active,partial=partial,
+    if folder_id(folder)!=disk:
+        raise Fault("version_conflict","清点过程中目标位置已变化，请重新预览。")
+    return root,rows,disk,dict(token=snap.token,path=str(folder),quote=quote,files=active,partial=partial,
                          skipped=skipped,total=total,budget=total+MARGIN,free=shutil.disk_usage(folder).free,
                          same_volume=folder.stat().st_dev==snap.root.stat().st_dev)
 
 
 def plan(service,key,path,cancel=lambda:None):
-    root,_,details=inventory(Snapshot(service,key,cancel=cancel),path)
+    root,_,_,details=inventory(Snapshot(service,key,cancel=cancel),path)
     if root.exists():
         raise Fault("version_conflict","目标已有同名目录。换一个文件夹，或从原任务继续未完成的迁移。")
     return details
@@ -96,10 +98,13 @@ def plan(service,key,path,cancel=lambda:None):
 def run(ctx):
     snap=Snapshot(ctx.service,ctx.key,ctx.args["token"],ctx.cancel)
     ctx.report("重新核对迁移范围和目标磁盘")
-    root,rows,info=inventory(snap,ctx.args["path"])
+    root,rows,disk,info=inventory(snap,ctx.args["path"])
     if info["quote"]!=ctx.args["quote"]:
         raise Fault("version_conflict","资料、断点或目标位置已变化，请重新预览。")
-    disk=folder_id(root.parent)
+    def check_target():
+        if folder_id(root.parent)!=disk:
+            raise Fault("version_conflict","目标磁盘或目录已变化，请重新预览。")
+    check_target()
     intent=dict(format=1,job=ctx.family,quote=info["quote"])
     marker=member(root,PENDING)
     if root.exists():
@@ -107,12 +112,16 @@ def run(ctx):
             raise Fault("version_conflict","同名目录已存在，未写入已有资料。")
     else:
         check_room(root.parent,info["total"],floor=MARGIN)
+        check_target()
         root.mkdir()
         atomic(marker,pack(intent).encode())
+    check_target()
+    destination_id=folder_id(root)
     ctx.holds.enter_context(lease(root/".fish-intake.lock"))
     def guard():
         ctx.cancel()
-        if folder_id(root.parent)!=disk or read_object(marker,4096)!=intent:
+        check_target()
+        if folder_id(root)!=destination_id or read_object(marker,4096)!=intent:
             raise Fault("version_conflict","目标磁盘或迁移记录已变化。")
         scoped(ctx.service,ctx.library)
     guard()

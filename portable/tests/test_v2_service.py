@@ -40,6 +40,23 @@ class Desktop(unittest.TestCase):
             time.sleep(.05)
         self.fail(str(self.service.failure or row))
 
+    def test_base_probe_distinguishes_empty_and_incompatible_tables(self):
+        import sqlite3
+        from assets_v2 import check_species_table
+        from contextlib import closing
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.execute("CREATE TABLE taxa(taxon_id,ncbi_taxid,scientific_name,common_name)")
+            db.execute("INSERT INTO taxa VALUES(1,1,'  ','unknown')")
+            with self.assertRaises(Fault) as empty:
+                check_species_table(db)
+            self.assertEqual(empty.exception.code,"no_probe")
+            db.execute("INSERT INTO taxa VALUES(2,2,'Fixture organism',NULL)")
+            check_species_table(db)
+            db.execute("ALTER TABLE taxa RENAME COLUMN common_name TO incompatible")
+            with self.assertRaises(Fault) as bad:
+                check_species_table(db)
+            self.assertEqual(bad.exception.code,"bad_index")
+
     def test_empty_and_name_only_probes_do_not_need_a_private_research_baseline(self):
         from queries_v2 import Queries
         empty=Queries(self.service).acceptance(self.key)
@@ -63,6 +80,49 @@ class Desktop(unittest.TestCase):
         self.assertTrue(failed["file_integrity"])
         self.assertFalse(failed["readback_ok"])
         self.assertEqual(failed["checks"][0]["code"],"export")
+
+    def test_shared_files_are_counted_once_but_conflicting_owners_block_migration(self):
+        from types import SimpleNamespace
+        from catalogue_v2 import Snapshot
+        import migration_v2 as migrate
+        note=self.root/"sample.txt"
+        note.write_bytes(b"two references to one file")
+        self.wait(self.service.enqueue(self.key,"personal_import",{"paths":[str(note)]},uid()))
+        snap=Snapshot(self.service,self.key)
+        rows=list(snap.files())
+        _,rel,digest=rows[0]
+        alias=SimpleNamespace(data={"files":{rel:digest}},seen={})
+        snap.pins["archive"]=alias
+        self.assertEqual(list(snap.files()),rows)
+        self.assertEqual(list(snap.files({"archive"})),[("archive",rel,digest)])
+        target=self.root/"other-volume"
+        target.mkdir()
+        alias.data["files"][rel]="0"*64
+        with self.assertRaises(Fault) as exc:
+            migrate.inventory(snap,str(target))
+        self.assertEqual(exc.exception.code,"hash_mismatch")
+        self.assertFalse((target/lib.LEAF).exists())
+
+    def test_migration_loses_target_after_space_check_before_creation(self):
+        import migration_v2 as migrate
+        note=self.root/"example.txt"
+        note.write_bytes(b"on the first volume only")
+        self.wait(self.service.enqueue(self.key,"personal_import",{"paths":[str(note)]},uid()))
+        target=self.root/"removable"
+        target.mkdir()
+        plan=migrate.plan(self.service,self.key,str(target))
+        args={k:plan[k] for k in ("token","path","quote")}
+        original=self.root/"disconnected"
+        def swap(folder,*a,**kw):
+            self.assertEqual(folder,target.resolve())
+            target.rename(original)
+            target.mkdir()
+        with patch.object(migrate,"check_room",side_effect=swap):
+            outcome=self.wait(self.service.enqueue(self.key,"migrate_library",args,uid()),"failed")
+        self.assertEqual(json.loads(outcome["error"])["code"],"version_conflict")
+        self.assertEqual(list(target.iterdir()),[])
+        self.assertEqual(list(original.iterdir()),[])
+        self.assertEqual(len(self.service.store.libraries()),1)
 
     def test_migration_rejects_changed_scope_bad_media_and_torn_copies(self):
         import migration_v2 as migrate

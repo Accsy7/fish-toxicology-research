@@ -968,11 +968,18 @@ async function main(){
     for(const [i,a] of jointLabels.map(item=>item.box).entries())for(const {box:b} of jointLabels.slice(i+1))
       assert(a.x+a.w<=b.x||b.x+b.w<=a.x||a.y+a.h<=b.y||b.y+b.h<=a.y,"joint labels must not overlap");
     await screenshot("network-common",false);
+    const sharedZoom=Number(await stats.getAttribute("data-camera-z"));
+    await tool("缩小").click();
+    await page.waitForFunction(z=>{
+      const d=document.querySelector(".qa-state").dataset;
+      return d.transitioning==="false"&&Number(d.cameraZ)<z*.95;
+    },sharedZoom);
     await tool("画布设置").click();
     await graphics.locator(".appearance details summary").first().click();
     const [studyFile]=await Promise.all([page.waitForEvent("download"),tool("保存探索记录").click()]);
     const exploration=JSON.parse(fs.readFileSync(await studyFile.path(),"utf8"));
     assert.equal(exploration.format,"catalog-exploration-v1");
+    assert(exploration.camera.z<sharedZoom*.95);
     assert.deepEqual(exploration.filters.chemicals,["chemical:D01","chemical:D02"]);
     assert.deepEqual(exploration.selected,["chemical:D01"]);
     assert(exploration.expanded.some(([id,n])=>id==="chemical:D01"&&n===100));
@@ -1000,6 +1007,17 @@ async function main(){
     assert.equal(await stats.getAttribute("data-selection"),"chemical:D01");
     await page.waitForFunction(count=>+document.querySelector(".qa-state").dataset.drawnEdges===count,filteredEdges);
     assert.equal(await filterPane.getByLabel("按证据类型筛选关系").inputValue(),"待核对记录");
+    // A saved view keeps a deliberate camera adjustment. Fit uses the
+    // shared result only after the user explicitly requests it.
+    await page.waitForFunction(({x,y,z})=>{
+      const d=document.querySelector(".qa-state").dataset;
+      return d.transitioning==="false"&&+d.cameraZ===z&&+d.cameraX===x&&+d.cameraY===y;
+    },exploration.camera);
+    await tool("适应画布").click();
+    await page.waitForFunction(z=>{
+      const d=document.querySelector(".qa-state").dataset;
+      return d.transitioning==="false"&&Math.abs(+d.cameraZ-z)<.00001;
+    },sharedZoom);
     await tool("清除筛选").click();
     console.log("PASS: shared observation objects, evidence filters, keyboard preview, tamper rejection and exploration replay");
     await click("goto","library");await visible("查询示例");

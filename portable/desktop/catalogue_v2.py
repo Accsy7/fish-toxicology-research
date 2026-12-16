@@ -192,14 +192,20 @@ class Snapshot:
         return pin.file(path,self.cancel)
 
     def files(self,selected=None):
-        seen=set()
+        # Multiple components may share a source. Never choose a digest by
+        # enumeration order if those components disagree about the bytes.
+        seen={}
         for component,pin in self.pins.items():
             if selected is not None and component not in selected:
                 continue
             for rel,sha in pin.data["files"].items():
-                if rel not in seen:
-                    yield component,rel,sha
-                    seen.add(rel)
+                self.cancel()
+                if rel in seen:
+                    if seen[rel]!=sha:
+                        raise Fault("hash_mismatch","同一文件在不同组件中的登记不一致。")
+                    continue
+                seen[rel]=sha
+                yield component,rel,sha
 
     def add(self,component,rel,table,engine,columns,types,pk,**extra):
         names=[str(c) for c in columns]

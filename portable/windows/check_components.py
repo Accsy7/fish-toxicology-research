@@ -396,7 +396,7 @@ class Adapters(unittest.TestCase):
         db=base/"fish.sqlite3"
         with contextlib.closing(sqlite3.connect(db)) as con:
             con.execute("CREATE TABLE taxa(taxon_id,ncbi_taxid,scientific_name,common_name)")
-            con.execute("INSERT INTO taxa VALUES(512,1,?,?)",(assets.SCIENTIFIC,"fixture"))
+            con.execute("INSERT INTO taxa VALUES(512,1,?,?)",("Fixture species","fixture"))
             con.commit()
         entries=[]
         for i in range(400):
@@ -419,7 +419,7 @@ class Adapters(unittest.TestCase):
             result=self.app.connect("attach",str(self.root),str(owner))
             self.wait(result["job"])
             self.assertEqual(self.app.store.current(self.key,"base")["receipt"]["count"],400)
-            self.assertEqual(self.query("species","Oryzias")[0]["taxon_id"],512)
+            self.assertEqual(self.query("species","Fixture species")[0]["taxon_id"],512)
             self.assertIsNone(self.app.store.current(self.key,"documents"))
             self.wait(self.app.enqueue(self.key,"documents",{},uid()))
             self.assertEqual(self.reader.document(self.key,"test-3"),b"%PDF-1.7\ntest-3")
@@ -432,7 +432,7 @@ class Adapters(unittest.TestCase):
             self.assertEqual(self.app.store.current(self.key,"base")["receipt"]["count"],400)
             self.assertEqual(self.reader.document(self.key,"test-3"),b"%PDF-1.7\ntest-3")
             self.export_and_restore()
-            self.assertEqual(self.query("species","Oryzias")[0]["taxon_id"],512)
+            self.assertEqual(self.query("species","Fixture species")[0]["taxon_id"],512)
             self.assertEqual(self.reader.document(self.key,"test-3"),b"%PDF-1.7\ntest-3")
 
 

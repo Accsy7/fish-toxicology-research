@@ -22,7 +22,6 @@ BASE_LIST="7f21ceb12eddeb4555f440cc336a4210343363350115c52ed2effe4442eae13e"
 DOC_LIST="419b5a7cd127b4ea03afcdfad9e1a84c209c5d45108ce88016302e28031e60b9"
 BINDING="synonym-binding.json"
 LEDGER="synonym-index-ledger.jsonl.gz"
-SCIENTIFIC="Oryzias melastigma"
 
 
 def signature(obj):
@@ -90,6 +89,19 @@ def catalog(ctx,name,sha):
     return copy_verified(ctx,original,dest,sha)
 
 
+def check_species_table(db):
+    # The edition is identified by its manifest and pinned file digest.
+    # Probe the columns consumed by the reader, not a particular organism.
+    try:
+        record=db.execute("""SELECT taxon_id,ncbi_taxid,scientific_name,common_name
+                             FROM taxa WHERE taxon_id IS NOT NULL AND taxon_id!=''
+                             AND length(trim(scientific_name))>0 LIMIT 1""").fetchone()
+    except sqlite3.DatabaseError as exc:
+        raise Fault("bad_index","基础物种表的查询字段不可读。") from exc
+    if not record:
+        raise Fault("no_probe","基础物种表中没有可读取的编号和学名。")
+
+
 def base(ctx):
     root=ctx.root
     main="data/fish.sqlite3"
@@ -150,10 +162,7 @@ def base(ctx):
     # 399 supporting files. Never call this a full-library acceptance.
     with contextlib.closing(sqlite3.connect((d/main).as_uri()+"?mode=ro&immutable=1",uri=True)) as db:
         db.execute("PRAGMA trusted_schema=OFF")
-        record=db.execute("SELECT taxon_id,scientific_name FROM taxa WHERE scientific_name=? LIMIT 1",
-                          (SCIENTIFIC,)).fetchone()
-    if not record:
-        raise Fault("bad_index","基础物种表未找到目标物种。")
+        check_species_table(db)
     note=("基础库 400 项已核对" if len(files)==400 else
           f"可查物种，基础库已核对 {len(files)}/400 项"+("，缺少配套清单" if len(rows)==1 else ""))
     expected=399 if len(rows)==399 else 400

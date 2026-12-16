@@ -281,7 +281,7 @@ jobs:
       - run: python -B -X utf8 maintenance/validate_evidence_integration.py
   browser:
     name: Recovery UI and export readback
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -300,8 +300,12 @@ jobs:
           NODE_PATH="$RUNNER_TEMP/node_modules" node "$GITHUB_WORKSPACE/portable/tests/browser.cjs"
       - name: Render a synthetic desktop workbook in a second reader
         run: |
-          sudo apt-get -qq -o Acquire::Retries=3 update
-          sudo apt-get -qq -o Acquire::Retries=3 install --no-install-recommends -y libreoffice-calc fonts-noto-cjk fonts-crosextra-carlito poppler-utils
+          # Use only the signed Ubuntu sources for these distribution packages.
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          test -s "$sources"
+          apt_args=(-qq -o "Dir::Etc::SourceList=$sources" -o 'Dir::Etc::SourceParts=-' -o Acquire::Retries=3)
+          sudo apt-get "${apt_args[@]}" -o APT::Update::Error-Mode=any update
+          sudo apt-get "${apt_args[@]}" install --no-install-recommends -y libreoffice-calc fonts-noto-cjk fonts-crosextra-carlito poppler-utils
           "$RUNNER_TEMP/view/bin/python" -I -B portable/tests/render_desktop_export.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -433,8 +437,12 @@ jobs:
           SETUP: ${{ needs.desktop.outputs.setup }}
           WINDOWS_SIGNED: ${{ inputs.windows_signing && 'true' || 'false' }}
         run: |
-          sudo apt-get -qq -o Acquire::Retries=3 update
-          sudo apt-get -qq -o Acquire::Retries=3 install --no-install-recommends -y fonts-wqy-microhei fonts-dejavu-core poppler-utils
+          # Use only the signed Ubuntu sources for these distribution packages.
+          sources=/etc/apt/sources.list.d/ubuntu.sources
+          test -s "$sources"
+          apt_args=(-qq -o "Dir::Etc::SourceList=$sources" -o 'Dir::Etc::SourceParts=-' -o Acquire::Retries=3)
+          sudo apt-get "${apt_args[@]}" -o APT::Update::Error-Mode=any update
+          sudo apt-get "${apt_args[@]}" install --no-install-recommends -y fonts-wqy-microhei fonts-dejavu-core poppler-utils
           python -m pip install --only-binary=:all: reportlab==4.4.5 pypdf==6.1.3
           python -I -B -X utf8 portable/windows/build_guide.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -649,7 +657,7 @@ jobs:
           pattern: qualification-*
           path: evidence/records
           merge-multiple: true
-      - name: Bind the two tested hashes to this run and its cross-host records
+      - name: Bind the tested binaries and illustrated guide to this run and its cross-host records
         env:
           SOURCES: ${{ needs.publishers.result }}
           BULK: ${{ needs.publishers.outputs.bulk }}

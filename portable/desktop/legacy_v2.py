@@ -172,8 +172,7 @@ def adopt(ctx):
             if not main or files[main]!=assets.BASE_SHA:
                 raise Fault("missing","基础库缺少与原清单相符的 data/fish.sqlite3。")
             with closing(rdonly(main)) as db:
-                if not db.execute("SELECT 1 FROM taxa WHERE scientific_name=? LIMIT 1",(assets.SCIENTIFIC,)).fetchone():
-                    raise Fault("bad_index")
+                assets.check_species_table(db)
             extra.update(database=relative(ctx.root,main),example=False)
         count=len(files)
         if group=="kegg-local":

@@ -21,18 +21,12 @@ def baseline(ctx):
 def reread(ctx,snap):
     # No lookup in the hash cache, even for files with an unchanged time and size.
     # Do not update it on a mismatch. Conflicting declarations must also fail.
-    members={}
-    for name,pin in snap.pins.items():
-        for rel,want in pin.data["files"].items():
-            ctx.cancel()
-            if rel in members and members[rel][1]!=want:
-                raise Fault("hash_mismatch","同一文件在不同组件中的登记不一致。")
-            members[rel]=(name,want)
+    members=list(snap.files())
     if not members:
         raise Fault("missing","请先接入资料或恢复整库备份。")
     count=len(members)
     total=0
-    for i,(rel,(name,want)) in enumerate(members.items()):
+    for i,(name,rel,want) in enumerate(members):
         ctx.cancel()
         path=member(snap.root,rel)
         before=identity(path)
