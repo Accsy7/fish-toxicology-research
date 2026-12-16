@@ -69,6 +69,47 @@ class QueryAcceptance(unittest.TestCase):
             self.reader.query(self.key,args)
         print("QUERY_METRICS",json.dumps(dict(cached_reads=30,elapsed_ms=round((time.perf_counter()-t0)*1000,2))))
 
+    def test_hit_is_independent_and_does_not_read_a_second_full_receipt(self):
+        from unittest.mock import patch
+        self.reader.reset()
+        args=dict(kind="species",term="Oryzias",limit=1)
+        first=self.reader.query(self.key,args)
+        fields=list(first["rows"][0])
+        name=first["rows"][0]["scientific_name"]
+        first["rows"][0]["scientific_name"]="modified after the query"
+        store=self.app.store
+        with patch.object(store,"connection",wraps=store.connection) as opened, \
+             patch.object(store,"selected_binding",wraps=store.selected_binding) as checked:
+            cached=self.reader.query(self.key,args)
+            self.assertTrue(cached["cached"])
+            self.assertEqual(cached["rows"][0]["scientific_name"],name)
+            self.assertEqual(list(cached["rows"][0]),fields)
+            self.assertEqual(opened.call_count,2)
+            self.assertEqual([c.kwargs.get("metadata",True) for c in checked.call_args_list],[True,False])
+            cached["rows"].clear()
+        self.assertTrue(self.reader.query(self.key,args)["rows"])
+
+    def test_recheck_volume_identity_after_rendering_an_export(self):
+        from unittest.mock import patch
+        from queries_v2 import PageWriter
+        args=dict(kind="species",term="Oryzias",limit=1)
+        page=self.reader.query(self.key,args)
+        tag=self.root/"profile/sample/FishToxicology-Library/.fish-v2/library.json"
+        original=tag.read_bytes()
+        render=PageWriter.render
+        def replace_after_render(writer,fmt):
+            content=render(writer,fmt)
+            tag.write_text(json.dumps(dict(format=1,id=uid())),"utf8")
+            return content
+        try:
+            with patch.object(PageWriter,"render",replace_after_render),self.assertRaises(Fault) as conflict:
+                self.reader.export(self.key,dict(args,generation=page["generation"]),"csv")
+            self.assertEqual(conflict.exception.code,"version_conflict")
+            self.assertFalse(list(self.app.home.glob(".export-*")))
+        finally:
+            tag.write_bytes(original)
+        self.assertEqual(page["rows"],self.reader.query(self.key,args)["rows"])
+
     def test_workbook_shows_original_columns_and_no_active_formulas(self):
         from openpyxl import load_workbook
         for kind,term,expected in [("species","Oryzias",["taxon_id","scientific_name"]),

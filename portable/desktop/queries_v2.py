@@ -23,7 +23,7 @@ from software.toolkit.tools.export_jobs import ExportJobs, native, safe_cell
 from assets_v2 import member, relative, signature, LEDGER
 from diagnostics import Fault, classify
 from library_v2 import scoped
-from store_v2 import VERSION, identity, pack, read_object, safe
+from store_v2 import VERSION, identity, read_object, safe
 from transport import check_room, MIB
 
 KINDS={"species":"base","names":"names","ecotox":"ecotox","pubchem":"pubchem","aid":"bioassay",
@@ -72,8 +72,8 @@ class Pin:
         self.key=key
         self.component=component
         if active is None:
-            self.root=scoped(service,self.store.get("library",key))
-            self.g=self.store.current(key,component)
+            record,self.g=self.store.selected_binding(key,component)
+            self.root=scoped(service,record)
         else:
             self.root,self.g=active
             if self.g["library"]!=key or self.g["component"]!=component:
@@ -104,8 +104,9 @@ class Pin:
         for path,stamp in self.seen.items():
             if identity(path)!=stamp:
                 raise Fault("source_changed",path.name)
-        now=self.store.current(self.key,self.component)
-        if self.key!=self.store.selected() or not now or now["id"]!=self.g["id"]:
+        record,now=self.store.selected_binding(self.key,self.component,metadata=False)
+        if (not now or now["id"]!=self.g["id"] or now["revision"]!=self.g["revision"]
+                or scoped(self.service,record)!=self.root):
             raise Fault("version_conflict")
 
 
@@ -290,7 +291,10 @@ class Queries:
             self.cache.clear()
 
     def query(self,key,args):
-        if not key or key!=self.service.store.selected():
+        return self._page(key,args)[0]
+
+    def _page(self,key,args):
+        if not key:
             raise Fault("version_conflict")
         if not self.slots.acquire(timeout=2):
             raise Fault("busy")
@@ -304,7 +308,9 @@ class Queries:
                 if old:
                     self.cache.move_to_end(identity_key)
             if old:
-                data,pin.seen=old
+                encoded,seen=old
+                pin.seen=dict(seen)
+                data=json.loads(encoded)
                 try:
                     pin.ensure()
                 except Fault:
@@ -314,27 +320,32 @@ class Queries:
             else:
                 data=_execute(pin,kind,term,limit,offset)
                 pin.ensure()
-                size=len(pack(data).encode())
+                # Preserve native column order and isolate future reads from
+                # mutable rows returned to callers. Keep only the UTF-8 bytes.
+                encoded=json.dumps(data,ensure_ascii=False,separators=(",",":"),allow_nan=False).encode()
+                size=len(encoded)
                 if size>8*MIB:
                     raise Fault("invalid_request","返回内容过大，请减少每页行数。")
                 if size<=512*1024:
                     with self.lock:
-                        self.cache[identity_key]=(data,pin.seen)
+                        self.cache[identity_key]=(encoded,tuple(pin.seen.items()))
                         while len(self.cache)>32:
                             self.cache.popitem(last=False)
-            return dict(data,cached=bool(old),elapsed_ms=round((time.monotonic()-start)*1000,1))
+            return dict(data,cached=bool(old),elapsed_ms=round((time.monotonic()-start)*1000,1)),pin
         finally:
             self.slots.release()
 
     def export(self,key,args,fmt):
         if not args.get("generation"):
             raise Fault("version_conflict","请先查询再导出。")
-        result=self.query(key,args)
+        result,pin=self._page(key,args)
         if not result["rows"]:
             raise Fault("missing","当前页没有记录。")
         check_room(self.service.home,64*MIB,64*MIB)
         with tempfile.TemporaryDirectory(dir=self.service.home,prefix=".export-") as folder:
-            return PageWriter(Path(folder),result).render(fmt)
+            content=PageWriter(Path(folder),result).render(fmt)
+            pin.ensure()
+            return content
 
     def document(self,key,item):
         if not key or key!=self.service.store.selected():

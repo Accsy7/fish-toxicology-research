@@ -526,6 +526,27 @@ class Store:
             raise Fault("damaged_state")
         return dict(dict(row),receipt=json.loads(row["receipt"]))
 
+    def selected_binding(self,library,component,*,metadata=True):
+        """Read the selected library and its exact binding in one snapshot."""
+        with self.connection() as con:
+            con.execute("BEGIN")
+            record=con.execute("""SELECT l.* FROM library l JOIN settings s ON l.id=s.value
+                                  WHERE s.key='selected' AND l.id=?""",(library,)).fetchone()
+            if not record:
+                raise Fault("version_conflict")
+            columns="g.*" if metadata else "g.id,g.revision"
+            row=con.execute(f"""SELECT {columns} FROM current c
+                LEFT JOIN generation g ON c.generation=g.id AND c.library=g.library AND c.component=g.component
+                WHERE c.library=? AND c.component=?""",(library,component)).fetchone()
+        if not row:
+            return dict(record),None
+        if row["id"] is None:
+            raise Fault("damaged_state")
+        generation=dict(row)
+        if metadata:
+            generation["receipt"]=json.loads(generation["receipt"])
+        return dict(record),generation
+
     def set_registration(self,library,generation,action):
         # The management entry and the read-only query binding are independent.
         if action not in ("enabled","disabled","removed"):
