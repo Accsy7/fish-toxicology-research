@@ -320,7 +320,7 @@ def main():
     previews=TEMP/"desktop-preview"
     previews.mkdir()
     files={}
-    for name in ("start","catalog-search","catalog-comparison","catalog-comparison-source","network",
+    for name in ("home","catalog-search","catalog-comparison","catalog-comparison-source","network","removal-info",
                  "network-common","network-figure","network-source","estimate-partial","migration-preview","reception","catalog-mobile"):
         image=VENUE/(name+".png")
         data=image.read_bytes()

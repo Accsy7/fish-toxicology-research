@@ -16,7 +16,7 @@
 
 ## 获取、升级与退出
 
-在通过检查的 [GitHub Actions 构建](https://github.com/Accsy7/fish-toxicology-research/actions?query=branch%3Afix%2Fportable-v2) 中，取 `desktop-installer` 产物，解压并核对安装程序的 SHA-256 与同次 Windows 作业的 `APPROVED_TESTED_BYTES` 记录。不要把 GitHub 的产物 ZIP 摘要当成里面 EXE 的摘要。托管构建产物有保留期限。默认构建没有 Windows 发布者签名。完成大规模验证的构建另有 [GitHub 产物证明和核验方法](../windows/验证与签名.md)。
+在通过检查的 [GitHub Actions 构建](https://github.com/Accsy7/fish-toxicology-research/actions?query=branch%3Afix%2Fportable-v2) 中，取 `desktop-installer` 产物，解压并核对安装程序的 SHA-256 与同次 Windows 作业的 `APPROVED_TESTED_BYTES` 记录。不要把 GitHub 的产物 ZIP 摘要当成里面 EXE 的摘要。同次运行的 `desktop-guide` 提供含英文快速入门的中文图文指南，`desktop-preview` 提供示例实图。托管构建产物有保留期限。默认构建没有 Windows 发布者签名。完成大规模验证的构建另有 [GitHub 产物证明和核验方法](../windows/验证与签名.md)。
 
 - 从开始菜单打开 FishToxicology。浏览器访问本机服务。关闭标签页后任务仍可继续。要完全退出，选择页头或通知区域的「退出软件」。
 - 升级前先备份管理记录和资料库。相同版本可重装，不同版本在独立目录并存，共用管理记录。一次只打开一个版本。若旧版无法识别新数据库结构，使用匹配版本或在恢复原备份后打开。
