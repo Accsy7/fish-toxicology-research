@@ -1,0 +1,28 @@
+name: 功能建议 · Feature request
+description: 描述一个想完成的任务 · Describe a task you want to complete
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        公开讨论请使用示例，避免提供私有资料。 Use examples and keep personal data private.
+  - type: dropdown
+    id: product
+    attributes:
+      label: 产品 · Product
+      options:
+        - Windows 桌面版 · Desktop
+        - AI 研究插件 · Research plugin
+        - 文档或其他 · Documentation or other
+    validations:
+      required: true
+  - type: textarea
+    id: goal
+    attributes:
+      label: 你想完成什么，目前卡在哪里？ · Task and obstacle
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: 怎样算完成？ · Expected outcome or example
