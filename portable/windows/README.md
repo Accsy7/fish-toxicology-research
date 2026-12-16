@@ -24,7 +24,7 @@ Windows 作业的 `LOOPBACK_METRICS` 记录固定延迟下的用时和连接峰�
 
 1. 核对 [版本号和管理结构](../desktop/store_v2.py)、[安装器版本资源](setup.iss)、[构建程序](package_desktop.py)、使用说明、运行依赖的散列与许可。不要把开发资料库、历史安装目录或本人换机压缩包作为构建输入。
 2. 让 Windows 作业在临时目录用 C# 编译器编译启动、恢复、卸载和选取入口。构建程序使用 [CPython Windows 嵌入包](https://www.python.org/downloads/release/python-31411/) 和[锁定的预编译依赖](runtime-lock.txt)，逐项核对 SHA-256，提取许可，按文件清单生成 `distribution.json`，最后编译安装程序。记录源提交及本次产物摘要。编译器版本、时间戳等可能使重建的 EXE 摘要不同。
-3. 对安装包本身做安装、打开、重装、恢复和卸载检查。不同版本以独立的 [AppId](https://jrsoftware.org/inno-setup/documentation/topic_setup_appid.htm) 和目录登记，共用 [AppMutex](https://jrsoftware.org/inno-setup/documentation/topic_setup_appmutex.htm)。卸载日志位于 [maintenance 子目录](https://jrsoftware.org/inno-setup/documentation/topic_setup_uninstallfilesdir.htm)。[前一候选版](previous_candidate.py)优先从公开发行版取 rc.6 安装程序并比对固定 SHA-256。日常回归在原包无法获取时才允许按固定提交重建。大规模验收必须取得已发布原包。检查安装后能否升级、切回并查询历史库，分别记录原包与重建情形。旧版和检查工具不随新安装包发布。
+3. 对安装包本身做安装、打开、重装、恢复和卸载检查。不同版本以独立的 [AppId](https://jrsoftware.org/inno-setup/documentation/topic_setup_appid.htm) 和目录登记，共用 [AppMutex](https://jrsoftware.org/inno-setup/documentation/topic_setup_appmutex.htm)。卸载日志位于 [maintenance 子目录](https://jrsoftware.org/inno-setup/documentation/topic_setup_uninstallfilesdir.htm)。[前一候选版](previous_candidate.py)优先从公开发行版取 rc.7 安装程序并比对固定 SHA-256。日常回归在原包无法获取时才允许按固定提交重建。大规模验收必须取得已发布原包。检查安装后能否升级、切回并查询历史库，分别记录原包与重建情形。旧版和检查工具不随新安装包发布。
 4. 检查同一提交的各项作业和可选项，特别查看跳过的旧研究工具测试。当前 `desktop-installer` 和 `portable-removal-tool` 只保留 30 天。桌面安装程序的文件摘要应与 `APPROVED_TESTED_BYTES` 一致。旧版卸载工具对照 `Uninstall.exe SHA256`。下载产物 ZIP 的摘要只能核对外层归档。
 5. 独立记录公开来源抽查、授权范围、接收机和真实规模结果。没有完成这些验证时按候选标明限制。签名会改变文件，签名后仍须核对最终分发文件并复查安装和卸载。请勿把合成测试结果写成整库验收。
 

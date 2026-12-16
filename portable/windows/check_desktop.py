@@ -149,10 +149,10 @@ def uninstall(interactive=False):
         raise AssertionError("Stale uninstall registration")
 
 
-HISTORY="2.0.0-rc.6"
+HISTORY="2.0.0-rc.7"
 PRIOR=INSTALLED.parent/HISTORY
 OLDER=PRIOR/"FishToxicology.exe"
-PRIOR_HASH="27ee63fe541d8f12bbb4c478be857677774923155405abb0a010f298a03b3147"
+PRIOR_HASH="c4ef14cc9a92ad7636cda342937ba342b3dc8a32c61a85785cbb4e9598c0ba1d"
 PREVIOUS=TEMP/"previous"
 PRIOR_SETUP=PREVIOUS/"dist"/("FishToxicology-Setup-"+HISTORY+"-x64.exe")
 
@@ -160,14 +160,14 @@ PRIOR_SETUP=PREVIOUS/"dist"/("FishToxicology-Setup-"+HISTORY+"-x64.exe")
 def install_prior():
     assert not PRIOR.exists() and HISTORY!=VERSION
     if os.environ.get("PRIOR_RELEASE_REQUIRED")=="1":
-        assert hashof(PRIOR_SETUP)==PRIOR_HASH,"Full qualification needs the actual published rc.6 installer"
+        assert hashof(PRIOR_SETUP)==PRIOR_HASH,"Full qualification needs the actual published rc.7 installer"
     rebuild=PREVIOUS/"product/distribution.json"
     if not rebuild.exists():
         assert hashof(PRIOR_SETUP)==PRIOR_HASH
     subprocess.run([PRIOR_SETUP,"/VERYSILENT","/SUPPRESSMSGBOXES","/SP-","/NORESTART"],timeout=120,check=True)
     subprocess.run([PRIOR/"Uninstall.exe","--check-registration"],timeout=20,check=True)
     manifest=json.loads((PRIOR/"distribution.json").read_bytes())
-    assert manifest["version"]==HISTORY and manifest["commit"]=="05bd239ef9ab6b5ac0cf5e43048cb3919d14431c"
+    assert manifest["version"]==HISTORY and manifest["commit"]=="60f0a0560d2caa91b3b8ea3e0093213d392b3a3a"
     assert not manifest["private_materials"]
     for item in manifest["files"]:
         assert hashof(PRIOR/item["path"])==item["sha256"]
@@ -226,7 +226,7 @@ def verify_rollback(key):
     subprocess.run([PRIOR/"maintenance/unins000.exe","/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"],
                    timeout=100,check=True)
     assert not OLDER.exists() and all(hashof(p)==sha for p,sha in before.items())
-    print("PASS: rc.6 to current and back, historic generation and query, interactive setup, cancel and uninstall")
+    print("PASS: rc.7 to current and back, historic generation and query, interactive setup, cancel and uninstall")
 
 
 def main():
@@ -353,7 +353,7 @@ def main():
             print("\nSHA-256 `"+digest+"`\n",file=report)
             print("- 当前账户安装、同版修复、托盘启动、异常恢复、静默卸载及保留资料均通过。",file=report)
             prior="原安装包" if hashof(PRIOR_SETUP)==PRIOR_HASH else "固定提交重构建"
-            print("- 已验证 rc.6（"+prior+"）接续、回退、图形安装和卸载确认。使用合成资料。",file=report)
+            print("- 已验证 rc.7（"+prior+"）接续、回退、图形安装和卸载确认。使用合成资料。",file=report)
             trust="已复核 Windows 发布者签名和时间戳" if os.environ.get("WINDOWS_SIGNED")=="true" else "无 Windows 发布者签名"
             print("- "+trust+"。接收机实库和发布决定另行确认。",file=report)
 
