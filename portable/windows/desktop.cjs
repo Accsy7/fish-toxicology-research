@@ -777,7 +777,22 @@ async function main(){
     const tool=name=>graphics.getByRole("button",{name,exact:true});
     const [picture]=await Promise.all([page.waitForEvent("download"),tool("导出 PNG").click()]);
     const catalogPng=fs.readFileSync(await picture.path());
-    assert(catalogPng.length>35000&&catalogPng.readUInt32BE(16)===1672&&catalogPng.readUInt32BE(20)===726);
+    assert(catalogPng.length>35000&&catalogPng.readUInt32BE(16)===2640&&catalogPng.readUInt32BE(20)>1452);
+    fs.writeFileSync(path.join(folder,"network-figure.png"),catalogPng);
+    const mark=Buffer.from("FishToxicology\0\0\0\0\0");
+    const offset=catalogPng.indexOf(mark);
+    assert(offset>8&&catalogPng.toString("ascii",offset-4,offset)==="iTXt");
+    const figureData=JSON.parse(catalogPng.toString("utf8",offset+mark.length,offset+catalogPng.readUInt32BE(offset-8)));
+    assert.equal(figureData.drawnEdges,+graphInfo.drawnEdges);
+    assert.equal(figureData.loadedEdges,+graphInfo.edges);
+    assert(figureData.loadedEdges>figureData.drawnEdges&&figureData.example);
+    assert.equal(figureData.versions.base.length,64);
+    assert(!/[a-z]:\\|127\.0\.0\.1|Search|source_file|asset_path|library_id/.test(JSON.stringify(figureData)));
+    assert.equal(await page.evaluate(async payload=>{
+      const bytes=Uint8Array.from(atob(payload),x=>x.charCodeAt(0));
+      const bitmap=await createImageBitmap(new Blob([bytes],{type:"image/png"}));
+      const width=bitmap.width;bitmap.close();return width;
+    },catalogPng.toString("base64")),2640);
     await tool("收起网络工具").click();
     await tool("展开网络工具").waitFor();
     await screenshot("network-full",false);
@@ -787,6 +802,21 @@ async function main(){
     await screenshot("network-coverage",false);
     await tool("画布设置").click();
     await screenshot("network-settings",false);
+    await graphics.getByText("导出研究图件",{exact:true}).click();
+    const [svgFile]=await Promise.all([page.waitForEvent("download"),tool("导出 SVG").click()]);
+    const svg=fs.readFileSync(await svgFile.path(),"utf8");
+    const vector=await page.evaluate(value=>{
+      const doc=new DOMParser().parseFromString(value,"image/svg+xml");
+      if(doc.querySelector("parsererror,script,image,a,foreignObject,[href]"))throw Error("Invalid or external SVG content");
+      return {count:doc.querySelectorAll("path.edge").length,description:doc.querySelector("desc").textContent,
+        legend:[...doc.querySelectorAll("text")].map(n=>n.textContent),data:JSON.parse(doc.querySelector("metadata").textContent)};
+    },svg);
+    assert.equal(vector.count,figureData.drawnEdges);
+    assert.deepEqual({...vector.data,created:figureData.created},figureData);
+    assert(vector.description.includes("绘制")&&vector.legend.includes("物质与观测")&&vector.legend.includes("物种"));
+    console.log("FIGURE_PASS",JSON.stringify({png:[catalogPng.readUInt32BE(16),catalogPng.readUInt32BE(20)],
+      nodes:figureData.loadedObjects,loaded:figureData.loadedEdges,svgEdges:vector.count}));
+    await graphics.getByText("导出研究图件",{exact:true}).click();
     await tool("探索关系").click();
     await graphics.locator(".picker-toggle").click();
     await graphics.locator(".picker-option").filter({hasText:"观测内物质"}).click();
@@ -808,6 +838,14 @@ async function main(){
     await page.keyboard.press("Escape");
     await graphics.getByRole("dialog").waitFor({state:"hidden"});
     const direct=graphics.locator(".relations .relation").filter({hasText:"EX-001"});
+    const peek=direct.first().locator("..").getByRole("button",{name:"预览来源 EX-001"});
+    await peek.focus();await page.keyboard.press("Enter");
+    await graphics.locator('[data-source-scope="table"]').waitFor();
+    await tool("复制来源定位").waitFor();
+    await page.keyboard.press("Escape");
+    await graphics.getByRole("dialog").waitFor({state:"hidden"});
+    assert(await peek.evaluate(el=>el===document.activeElement));
+    assert.equal(await stats.getAttribute("data-selection"),"chemical:D01");
     await direct.first().click();
     await tool("查看来源记录").click();
     await graphics.locator('[data-source-scope="table"]').filter({hasText:"observations"}).waitFor();
@@ -821,8 +859,34 @@ async function main(){
     await graphics.getByRole("dialog").waitFor({state:"hidden"});
     await graphics.locator(".relations .relation").filter({hasText:"示例物质 A"}).first().click();
     await tool("解除固定").waitFor();
+    const filterPane=graphics.locator(".graph-facets");
+    await filterPane.locator("summary").click();
+    const compareObjects=filterPane.getByLabel("加入物质查看共同关联");
+    await compareObjects.selectOption("chemical:D01");
+    await compareObjects.selectOption("chemical:D02");
+    await page.waitForFunction(()=>Number(document.querySelector(".qa-state").dataset.common)>0);
+    const commonCount=Number(await stats.getAttribute("data-common"));
+    assert(commonCount>=3&&commonCount<=7);
+    await filterPane.getByLabel("按证据类型筛选关系").selectOption("实验结果");
+    await page.waitForFunction(()=>document.querySelector(".qa-state").dataset.drawnEdges==="0");
+    await filterPane.getByText(/当前切片没有匹配/).waitFor();
+    await filterPane.getByLabel("按证据类型筛选关系").selectOption("待核对记录");
+    await page.waitForFunction(()=>{
+      const {matching,drawnEdges,common}=document.querySelector(".qa-state").dataset;
+      return +common>0&&+drawnEdges>0&&drawnEdges===matching;
+    });
+    const filteredEdges=Number(await stats.getAttribute("data-drawn-edges"));
+    assert(filteredEdges<Number(graphInfo.drawnEdges));
+    await screenshot("network-common",false);
     await tool("画布设置").click();
     await graphics.locator(".appearance details summary").first().click();
+    const [studyFile]=await Promise.all([page.waitForEvent("download"),tool("保存探索记录").click()]);
+    const exploration=JSON.parse(fs.readFileSync(await studyFile.path(),"utf8"));
+    assert.equal(exploration.format,"catalog-exploration-v1");
+    assert.deepEqual(exploration.filters.chemicals,["chemical:D01","chemical:D02"]);
+    assert.deepEqual(exploration.selected,["chemical:D01"]);
+    assert(exploration.expanded.some(([id,n])=>id==="chemical:D01"&&n===100));
+    assert(!/exposure_conditions|study_title|original_record/.test(JSON.stringify(exploration)));
     const [snapshot]=await Promise.all([page.waitForEvent("download"),tool("导出布局").click()]);
     const dataPath=await snapshot.path();
     const viewData=JSON.parse(fs.readFileSync(dataPath,"utf8"));
@@ -833,6 +897,21 @@ async function main(){
     await graphics.getByRole("alert").filter({hasText:"布局文件与当前资料版本不匹配"}).waitFor();
     await graphics.locator("input[type=file]").setInputFiles(dataPath);
     await graphics.locator(".notice").filter({hasText:"已恢复"}).waitFor();
+    await tool("探索关系").click();await tool("清除筛选").click();
+    await tool("清除").click();
+    await tool("画布设置").click();await graphics.locator(".appearance details summary").first().click();
+    await graphics.locator("input[type=file]").setInputFiles({name:"tampered.json",mimeType:"application/json",
+      buffer:Buffer.from(JSON.stringify({...exploration,edges:0}))});
+    await graphics.getByRole("alert").filter({hasText:"原画布已保留"}).waitFor();
+    assert.equal(await stats.getAttribute("data-selection"),"");
+    await graphics.locator("input[type=file]").setInputFiles(await studyFile.path());
+    await graphics.locator(".notice").filter({hasText:"展开关系和筛选"}).waitFor();
+    await tool("解除固定").waitFor();
+    assert.equal(await stats.getAttribute("data-selection"),"chemical:D01");
+    await page.waitForFunction(count=>+document.querySelector(".qa-state").dataset.drawnEdges===count,filteredEdges);
+    assert.equal(await filterPane.getByLabel("按证据类型筛选关系").inputValue(),"待核对记录");
+    await tool("清除筛选").click();
+    console.log("PASS: shared observation objects, evidence filters, keyboard preview, tamper rejection and exploration replay");
     await click("goto","library");await visible("查询示例");
     await click("goto","network");
     await stats.waitFor({state:"attached"});

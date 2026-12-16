@@ -387,6 +387,8 @@ class CatalogGraph:
             self.notes.append("暂未读取到可关联的记录。可在资料范围中查看已接入的表，或按表查找。")
         return self.response(modules=self.modules(),examples=[],scope="active-source-slice",
                              catalogVersion=self.snap.token,example=self.snap.example,
+                             revisions={k:p.g["revision"] for k,p in self.snap.pins.items()
+                                        if k in ("base","pubchem","bioassay","pathways","ecotox","names")},
                              displayVersion="示例库" if self.snap.example else
                                 self.snap.pins["base"].g["revision"][:10] if "base" in self.snap.pins else "当前资料库",
                              indexed=self.indexed,notes=self.notes)

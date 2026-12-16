@@ -152,7 +152,7 @@ function relationDetails(row){
 }
 function mountCatalog(panel){
   const w=work,c=w.cat;
-  const context={atlas:c.tables.some(t=>t.indexed&&t.complete),available:!!(w.scopeFromReader?w.readerScope:w.result),summary:[currentTable(w.readerScope?.table||w.query?.table)?.title,CatalogWorkbench.evidence.describeQuery(w.readerScope||w.query||{})].filter(Boolean).join(" · ")};
+  const context={version:state.version,atlas:c.tables.some(t=>t.indexed&&t.complete),available:!!(w.scopeFromReader?w.readerScope:w.result),summary:[currentTable(w.readerScope?.table||w.query?.table)?.title,CatalogWorkbench.evidence.describeQuery(w.readerScope||w.query||{})].filter(Boolean).join(" · ")};
   panel.innerHTML='<div class="catalog-network-shell"></div>';
   function navigate(route){
     return async()=>{

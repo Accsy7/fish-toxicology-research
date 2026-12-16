@@ -1,6 +1,9 @@
 import {labels as supportLabels,recordSummary,exposureText,review} from "./evidence.mjs";
 import React,{useEffect,useRef,useState,useMemo} from 'react';
 import {CatalogRenderer} from './renderer.js';
+import {networkFigure} from './figure.mjs';
+import {noFilters,observationIndex,observationScope,validateLayout,replay} from './exploration.mjs';
+import {RelationScope} from './RelationScope.jsx';
 import {SearchPicker} from './SearchPicker.jsx';
 import {readNetworkSession,saveNetworkSession} from './catalog-session.mjs';
 import {readAnimationPreferences,saveAnimationPreference,clearAnimationPreferences} from './animation-preferences.mjs';
@@ -31,7 +34,7 @@ const pathFields=new Set(['asset_path','source_file']);
 const fieldText=v=>Object.hasOwn(values,v)?values[v]:(typeof v==='object'?JSON.stringify(v):String(v));
 function RecordFields({node,all=false}){const seen=new Set(),list=Object.entries(node?.detail||{}).filter(([k,v])=>{if(all)return true;if(v===null||v===''||v===undefined)return false;if(!fieldNames[k]||String(v)===node.key||String(v)===node.label)return false;const id=fieldNames[k]+'|'+fieldText(v);if(seen.has(id))return false;seen.add(id);return true;}).slice(0,all?undefined:14);return <dl className={all?'record-fields':'record-fields compact'}>{list.map(([k,v])=>{const text=all?(v==null?"—":v===""?"（空字符串）":typeof v==="object"?JSON.stringify(v):String(v)):k==="exposure_conditions"?exposureText(node.detail)||"见来源字段":k==="review_status"?review(node.detail):fieldText(v),short=!all&&pathFields.has(k)?text.split(/[\\/]/).pop():text;return <React.Fragment key={k}><dt>{Object.hasOwn(fieldNames,k)?<>{fieldNames[k]}{all&&<small>{k}</small>}</>:k}</dt><dd title={!all&&(short!==text||text.length>60)&&text.length<=600?text:undefined}>{k==='source_url'&&/^https?:\/\//.test(v)?<a href={v} target="_blank" rel="noreferrer">{all?text:"查看原始来源"}</a>:short}</dd></React.Fragment>;})}</dl>;}
 function SourceRecord({source,transport}){
- const [result,set]=useState(null),[attempt,retry]=useState(0);
+ const [result,set]=useState(null),[attempt,retry]=useState(0),[copied,setCopied]=useState("");
  useEffect(()=>{
   const controller=new AbortController();
   set(null);
@@ -43,6 +46,13 @@ function SourceRecord({source,transport}){
  if(!result)return <p className="subtle" role="status">正在核对来源编号…</p>;
  const record=result.fields||source.detail||{};
  const observation=source.kind==="observation";
+ const citation=[result.citation?.title||result.citation?.name||record.reference||record.provider,
+  result.citation?.doi||record.doi,result.table,record.record_id||source.key,result.revision?.slice(0,12)]
+  .filter(value=>value!=null&&value!==""&&!/(?:[a-z]:[\\/]|file:|\\\\)/i.test(value)).join(" · ");
+ async function copyCitation(){
+  try{await navigator.clipboard.writeText(citation);setCopied("已复制来源定位")}
+  catch{setCopied(citation)}
+ }
  return <div data-source-scope={result.scope||"error"}>
    {result.error?<p className="subtle" role="alert">{result.error} <button onClick={()=>retry(n=>n+1)}>重试</button></p>:
      <p className="subtle">{result.fields?(result.scope==="index"?"关系索引":"来源表")+" · "+result.source+" / "+result.table+" · "+result.revision.slice(0,8):"仅显示已加载字段，当前版本中未定位到唯一来源行。"}</p>}
@@ -51,6 +61,7 @@ function SourceRecord({source,transport}){
     <details className="raw-source"><summary>{result.fields?"查看原始字段":"查看已加载字段"}</summary>
      <RecordFields node={{...source,detail:record}} all/>
     </details></>:<RecordFields node={result.fields?{...source,detail:result.fields}:source} all/>}
+   {result.fields&&<div className="object-actions"><button onClick={copyCitation}>复制来源定位</button><span role="status" className="subtle">{copied}</span></div>}
    <p className="subtle">目录归属和成员注释不自动构成生物学因果关系。</p>
  </div>
 }
@@ -60,7 +71,8 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
  const animation=useRef();if(animation.current===undefined)animation.current=readAnimationPreferences(prefersReducedMotion());
  const canvas=useRef(),overlay=useRef(),renderer=useRef(),worker=useRef(),modal=useRef(),graph=useRef(session?.graph||{nodes:[],edges:[]}),seq=useRef(0),requestSeq=useRef(0),handlers=useRef({}),expansions=useRef(new Map(session?.expansions||[])),jobs=useRef(new Map()),layoutJob=useRef(null),latest=useRef({});
  const [meta,setMeta]=useState(()=>session?.meta||null),[busy,setBusy]=useState(()=>session?'':'正在读取资料关系'),[error,setError]=useState(''),[selected,setSelected]=useState(()=>saved.selected||null),[multi,setMulti]=useState(()=>saved.multi||0),[stats,setStats]=useState({}),[closed,setClosed]=useState(()=>saved.closed??window.innerWidth<700),[q,setQ]=useState(()=>saved.q||''),[kind,setKind]=useState(()=>saved.kind||'all'),[results,setResults]=useState(()=>saved.results||null),[searching,setSearching]=useState(false),[tab,setTab]=useState(()=>saved.tab||'explore'),[motion,setMotion]=useState(()=>animation.current.motion??(saved.reduced===prefersReducedMotion()?Boolean(saved.motion):false)),[labels,setLabels]=useState(()=>saved.labels??true),[reduced,setReduced]=useState(prefersReducedMotion),[smooth,setSmooth]=useState(()=>animation.current.smooth??(saved.smooth!==undefined&&saved.reduced===prefersReducedMotion()?saved.smooth:!prefersReducedMotion())),[fish,setFish]=useState(null),[opacity,setOpacity]=useState(()=>saved.opacity??0.085),[scale,setScale]=useState(()=>saved.scale??1),[notice,setNotice]=useState(''),[source,setSource]=useState(null),[expanded,setExpanded]=useState(()=>Object.fromEntries(expansions.current)),[expandingId,setExpandingId]=useState(''),[version,setVersion]=useState(0),[coverage,setCoverage]=useState(()=>saved.coverage??true),[help,setHelp]=useState(false);
- latest.current={catalogVersion,selected,multi,closed,q,kind,results,tab,motion,labels,smooth,reduced,opacity,scale,coverage};
+ const [filters,setFilters]=useState(()=>saved.filters||noFilters),[restoring,setRestoring]=useState(false);
+ latest.current={catalogVersion,filters,selected,multi,closed,q,kind,results,tab,motion,labels,smooth,reduced,opacity,scale,coverage};
  const pending=useRef(new Set()),alive=useRef(false);
  function changeMotion(on){setMotion(on);saveAnimationPreference('motion',on,prefersReducedMotion());}
  function changeSmooth(on){setSmooth(on);saveAnimationPreference('smooth',on,prefersReducedMotion());}
@@ -147,19 +159,69 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
    else setTab('coverage')
  }
  function fitView(){const r=renderer.current;r.noteUserCamera();r.fit();}
- function reset(){requestSeq.current++;setSearching(false);cancelPendingFocus();setKind('all');setQ('');setResults(null);setSelected(null);setMulti(0);renderer.current.select([],{restoreCamera:false});fitView();}
+ function reset(){setFilters(noFilters);requestSeq.current++;setSearching(false);cancelPendingFocus();setKind('all');setQ('');setResults(null);setSelected(null);setMulti(0);renderer.current.select([],{restoreCamera:false});fitView();}
  function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
- function saveLayout(){const r=renderer.current,data={format:'catalog-layout-v1',catalog:meta.catalogVersion,positions:r.nodes.map((n,i)=>[n.id,r.positions[2*i],r.positions[2*i+1],Boolean(n.pinned)]),camera:r.camera};download(new Blob([JSON.stringify(data)],{type:'application/json'}),'关系画布布局.json');notify('布局已导出，来源数据未改变。');}
- async function importLayout(e){const file=e.target.files[0];if(!file)return;try{if(!meta||file.size>16*1024**2)throw Error("请先载入画布并选择小于 16 MiB 的布局文件。");setError("");const x=JSON.parse(await file.text());if(x.format!=='catalog-layout-v1'||x.catalog!==meta.catalogVersion||!Array.isArray(x.positions))throw Error('布局文件与当前资料版本不匹配');const r=renderer.current;if(!alive.current)return;
-   const seen=new Set();
-   for(const row of x.positions){
-    if(!Array.isArray(row)||row.length!==4||typeof row[0]!=='string'||seen.has(row[0])||typeof row[3]!=='boolean'||
-       !row.slice(1,3).every(v=>Number.isFinite(v)&&Math.abs(v)<1e7))throw Error('布局文件有无效或重复的位置。');
-    seen.add(row[0]);
-   }
-   if(!x.positions.some(row=>r.index?.has(row[0])))throw Error('当前画布没有与布局对应的对象。');
-   let loaded=0;for(const row of x.positions){const i=r.index?.get(row[0]);if(i!==undefined&&Number.isFinite(row[1])&&Number.isFinite(row[2])){r.positions[2*i]=row[1];r.positions[2*i+1]=row[2];r.nodes[i].pinned=!!row[3];loaded++;}}r.upload();setVersion(v=>v+1);r.noteUserCamera();if(x.camera&&['x','y','z'].every(k=>Number.isFinite(x.camera[k])&&Math.abs(x.camera[k])<1e7)&&x.camera.z>0&&x.camera.z<=12)r.to(x.camera);else r.fit();notify(`已恢复 ${number(loaded)} 个对象的位置。`);}catch(e){setError(e.message);}e.target.value='';}
- function exportPNG(){const r=renderer.current;if(!r.nodes.length)return;const out=document.createElement('canvas');out.width=canvas.current.width;out.height=canvas.current.height;const c=out.getContext('2d');c.fillStyle='#f6f9fb';c.fillRect(0,0,out.width,out.height);c.drawImage(canvas.current,0,0);c.drawImage(overlay.current,0,0);c.fillStyle='#274451';c.font=`${13*r.dpr}px Arial`;c.fillText(`全库资料关系 · ${meta.example?"示例库 · ":""}来源切片 ${number(r.nodes.length)} 个对象 / ${number(r.edges.length)} 条关系`,24*r.dpr,30*r.dpr);out.toBlob(b=>download(b,'全库资料关系.png'));}
+ function saveLayout(exploration=false){
+  const r=renderer.current;
+  const data={format:exploration?'catalog-exploration-v1':'catalog-layout-v1',catalog:meta.catalogVersion,
+   positions:r.nodes.map((n,i)=>[n.id,r.positions[2*i],r.positions[2*i+1],Boolean(n.pinned)]),
+   camera:{...(r.transition?.target||r.camera)}};
+  if(exploration)Object.assign(data,{selected:[...r.selected],filters,query:q,kind,opacity:Number(opacity),scale:Number(scale),labels,
+   expanded:[...expansions.current].map(([id,value])=>[id,value.offset]),edges:r.edges.length});
+  try{
+   validateLayout(data,meta);
+   const blob=new Blob([JSON.stringify(data)],{type:'application/json'});
+   if(blob.size>16*1024**2)throw Error("探索文件超过 16 MiB，请仅保存布局或缩小范围。");
+   download(blob,exploration?'关系探索记录.json':'关系画布布局.json');
+   notify(exploration?'已保存布局、焦点、检索与筛选，未导出记录原文。':'布局已导出，来源数据未改变。');
+  }catch(e){setError(e.message)}
+ }
+ function applyLayout(data){
+  const r=renderer.current;
+  if(!alive.current)return;
+  let loaded=0;
+  for(const [id,x,y,pinned] of data.positions){
+   const i=r.index?.get(id);if(i===undefined)continue;
+   r.positions[2*i]=x;r.positions[2*i+1]=y;r.nodes[i].pinned=pinned;loaded++;
+  }
+  if(!loaded)throw Error('当前画布没有与布局对应的对象。');
+  const {x,y,z}=data.camera;
+  r.noteUserCamera();r.manualCamera=true;
+  if(data.format==="catalog-exploration-v1"){
+   setFilters(data.filters);setKind(data.kind);setQ(data.query);setResults(null);
+   setLabels(data.labels);setOpacity(data.opacity);setScale(data.scale);
+   r.fit(false);r.focusReturnView=null;r.select([],{restoreCamera:false});r.select(data.selected);
+   const single=data.selected.length===1?r.nodes[r.index.get(data.selected[0])]:null;
+   setSelected(single);setMulti(single?0:data.selected.length);setTab('explore');
+   r.manualCamera=true;r.to({x,y,z},false);
+  }else r.to({x,y,z});
+  r.upload();r.request();setVersion(v=>v+1);
+  notify(`已恢复 ${number(loaded)} 个对象的位置${data.format==="catalog-exploration-v1"?"、展开关系和筛选。":"。"}`);
+ }
+ async function importLayout(e){
+  const file=e.target.files[0];e.target.value='';if(!file||restoring)return;
+  const job=begin("正在核对布局与来源版本");
+  try{
+   if(!meta||file.size>16*1024**2)throw Error("请先载入画布并选择小于 16 MiB 的布局文件。");
+   setError("");const data=JSON.parse(await file.text());
+   validateLayout(data,meta);if(!alive.current)return;
+   if(data.format==="catalog-layout-v1"){applyLayout(data);return}
+   setRestoring(true);
+   const {graph:next,expanded:steps}=await replay(data,request);
+   if(!alive.current)return;
+   ++requestSeq.current;setSearching(false);cancelPendingFocus();
+   handlers.current.restore={data,previous:graph.current,steps};
+   graph.current=next;postLayout("正在恢复探索记录",true);
+  }catch(e){if(alive.current){setRestoring(false);setError(e instanceof SyntaxError?"请导入有效的布局或探索 JSON。":e.message)}}
+  finally{end(job)}
+ }
+ async function exportFigure(format){
+  const r=renderer.current;
+  try{
+   const blob=await networkFigure(r,{meta,version:context.version,palette,filters:r.scope?.descriptions||[]},format);
+   if(alive.current){download(blob,"全库资料关系."+format);notify("已导出当前视口，图内附版本、图例和关系范围。")}
+  }catch(e){if(alive.current)notify(e.message)}
+ }
  // Esc anywhere in the workbench clears the selection, except where Esc already means something:
  // text fields, the category menu (it closes itself) and the source dialog. The canvas handles its own.
  function workbenchKey(e){
@@ -172,8 +234,9 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
  // camera and return view, selection and settings, and requests again a layout that had not replied.
  function saveSession(){
   const r=renderer.current,h=handlers.current,s=latest.current;
+  if(h.restore){graph.current=h.restore.previous;h.restore=null;layoutJob.current=null}
   if(!h.meta||!graph.current.nodes.length||!s.catalogVersion||String(s.catalogVersion)!==String(h.meta.catalogVersion)){saveNetworkSession(null);return;}
-  saveNetworkSession(s.catalogVersion,{meta:h.meta,graph:graph.current,layout:r?.positions?r.snapshot():null,pending:layoutJob.current&&{label:layoutJob.current.label,reset:layoutJob.current.reset},focus:{focusAfter:h.focusAfter,focusNeighborhood:h.focusNeighborhood,focusCamera:h.focusCamera,fitNext:h.fitNext},expansions:[...expansions.current],state:{selected:s.selected,multi:s.multi,closed:s.closed,q:s.q,kind:s.kind,results:s.results,tab:s.tab,motion:s.motion,labels:s.labels,smooth:s.smooth,reduced:s.reduced,opacity:s.opacity,scale:s.scale,coverage:s.coverage}});
+  saveNetworkSession(s.catalogVersion,{meta:h.meta,graph:graph.current,layout:r?.positions?r.snapshot():null,pending:layoutJob.current&&{label:layoutJob.current.label,reset:layoutJob.current.reset},focus:{focusAfter:h.focusAfter,focusNeighborhood:h.focusNeighborhood,focusCamera:h.focusCamera,fitNext:h.fitNext},expansions:[...expansions.current],state:{selected:s.selected,filters:s.filters,multi:s.multi,closed:s.closed,q:s.q,kind:s.kind,results:s.results,tab:s.tab,motion:s.motion,labels:s.labels,smooth:s.smooth,reduced:s.reduced,opacity:s.opacity,scale:s.scale,coverage:s.coverage}});
  }
  handlers.current.choose=choose;handlers.current.expand=expand;
  useEffect(()=>{let mounted=true;alive.current=true;
@@ -185,14 +248,21 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
     try{
      if(data.error)throw Error(data.error);
      r.setData(graph.current.nodes,graph.current.edges,data.positions,data.degree,h.meta.modules,data.anchors,data.groups,data.regions,data.layoutMs,data.neighborhoods,data.overview,data.edgeStyle,{reset:job?.reset});
+     if(h.restore){
+      const {data:layout,steps}=h.restore;
+      expansions.current=steps;setExpanded(Object.fromEntries(steps));
+      applyLayout(layout);h.restore=null;setRestoring(false);
+     }
      if(h.fitNext){r.fit(false);h.fitNext=false;}
      // The reply highlights the object; the camera moves only if the user has not moved it meanwhile.
      if(h.focusAfter&&r.index.has(h.focusAfter)){const still=h.focusCamera===undefined||h.focusCamera===r.userCameraVersion;r.select([h.focusAfter],{focus:still&&!h.focusNeighborhood});if(still&&h.focusNeighborhood)r.focusNeighborhood(h.focusAfter);}
      h.focusAfter=null;h.focusNeighborhood=false;
-    }catch(e){setError(e.message);}
+    }catch(e){if(h.restore){graph.current=h.restore.previous;h.restore=null;setRestoring(false)}setError(e.message);}
     finally{refreshBusy();}
    };
-   worker.current.onerror=e=>{if(!mounted)return;layoutJob.current=null;setError(e.message||'布局计算未完成');refreshBusy();};
+   worker.current.onerror=e=>{if(!mounted)return;
+    if(handlers.current.restore){graph.current=handlers.current.restore.previous;handlers.current.restore=null;setRestoring(false)}
+    layoutJob.current=null;setError(e.message||'布局计算未完成');refreshBusy();};
    r.panelClosed=latest.current.closed;r.resize();
    if(session){
     const h=handlers.current;h.meta=session.meta;Object.assign(h,session.focus);
@@ -218,26 +288,29 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
  useEffect(()=>{if(renderer.current){renderer.current.labels=labels;renderer.current.request();}},[labels]);
  useEffect(()=>{if(renderer.current)renderer.current.animateCamera=smooth;},[smooth]);
  useEffect(()=>{if(renderer.current){renderer.current.edgeOpacity=Number(opacity);renderer.current.nodeScale=Number(scale);renderer.current.request();}},[opacity,scale]);
- useEffect(()=>{if(!source)return;const previous=document.activeElement,dialog=modal.current;dialog.querySelector('button')?.focus();const key=e=>{if(e.key==='Escape'){e.preventDefault();setSource(null);}if(e.key==='Tab'){const items=[...dialog.querySelectorAll('button,a[href],input,select,[tabindex="0"]')],first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};dialog.addEventListener('keydown',key);return()=>{dialog.removeEventListener('keydown',key);previous?.focus();};},[source]);
+ useEffect(()=>{if(!source)return;const previous=document.activeElement,dialog=modal.current;dialog.querySelector('button')?.focus();const key=e=>{if(e.key==='Escape'){e.preventDefault();setSource(null);}if(e.key==='Tab'){const items=[...dialog.querySelectorAll('button:not(:disabled),a[href],input,select,summary,[tabindex="0"]')],first=items[0],last=items.at(-1);if(e.shiftKey&&document.activeElement===first){e.preventDefault();last?.focus();}else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first?.focus();}}};dialog.addEventListener('keydown',key);return()=>{dialog.removeEventListener('keydown',key);previous?.focus();};},[source]);
  const modules=meta?.modules||[],moduleMap=Object.fromEntries(modules.map(m=>[m.id,m]));const selectedModule=selected&&moduleMap[selected.kind];
  const localCounts=useMemo(()=>{const counts={};for(const n of graph.current.nodes)counts[n.kind]=(counts[n.kind]||0)+1;return counts;},[version]);const nodeMap=useMemo(()=>new Map(graph.current.nodes.map(n=>[n.id,n])),[version]);
  useEffect(()=>{if(meta)onRows?.(modules.map(m=>({'资料模块':m.label,'当前加载对象':localCounts[m.id]||0,'目录':m.count,'状态':m.status})));},[meta,version,onRows]);
  // Scanned only when the selection or loaded graph changes, not on every canvas stats update.
+ const observationData=useMemo(()=>observationIndex(graph.current),[version]);
+ const scope=useMemo(()=>observationScope(observationData,filters),[observationData,filters]);
+ useEffect(()=>{renderer.current?.setScope(scope)},[scope]);
  const selectedId=selected?.id;
  const [linkCount,setLinkCount]=useState(30);
- useEffect(()=>setLinkCount(30),[selectedId]);
- const links=useMemo(()=>{if(!selectedId)return [];const unique=new Map();for(const edge of graph.current.edges){if(edge.source!==selectedId&&edge.target!==selectedId)continue;const node=nodeMap.get(edge.source===selectedId?edge.target:edge.source);if(node&&!unique.has(node.id+'|'+edge.relation))unique.set(node.id+'|'+edge.relation,{edge,node});}return [...unique.values()];},[selectedId,nodeMap]);
+ useEffect(()=>setLinkCount(30),[selectedId,scope]);
+ const links=useMemo(()=>{if(!selectedId)return [];const unique=new Map();for(const [index,edge] of graph.current.edges.entries()){if(scope&&!scope.edges.has(index))continue;if(edge.source!==selectedId&&edge.target!==selectedId)continue;const node=nodeMap.get(edge.source===selectedId?edge.target:edge.source);if(node&&!unique.has(node.id+'|'+edge.relation))unique.set(node.id+'|'+edge.relation,{edge,node});}return [...unique.values()];},[selectedId,nodeMap,scope]);
  const expansion=selected&&expanded[selected.id],drawn=Boolean(selected&&renderer.current?.index?.has(selected.id)),pinned=selected&&Boolean(nodeMap.get(selected.id)?.pinned??selected.pinned);
  function togglePin(){const r=renderer.current,i=r.index?.get(selected.id);if(i===undefined)return;const on=!r.nodes[i].pinned;r.setPinned(i,on);setSelected({...selected,pinned:on});notify(on?'位置已固定，仍可手动拖动。':'已解除固定。');}
  const fishImage=<img src={assets["medaka-loading"]} alt=""/>;
  return <div className="catalog-network-root" data-reviewed-rows>
-  <section id="catalog-workbench" aria-label="全库资料关系" className={closed?'drawer-closed':''} onKeyDown={workbenchKey}>
+  <section id="catalog-workbench" aria-busy={restoring} inert={restoring?true:undefined} aria-label="全库资料关系" className={closed?'drawer-closed':''} onKeyDown={workbenchKey}>
    <section className="canvas-area" aria-label="全库资料关系画布"><canvas ref={canvas} id="network-canvas" tabIndex="0" aria-label="关系画布，可拖拽、滚轮缩放，使用侧栏查询对象"/><canvas ref={overlay} className="label-canvas"/>
     <div className="canvas-heading"><h1>全库资料关系</h1><p>物质、观测与分子资料的连接</p><div className="scope-line"><span className="scope-pill">12 个资料模块</span><span>目录 {meta?.displayVersion||'…'} · 来源切片</span><button onClick={()=>{setClosed(false);setTab('coverage');}}>查看覆盖范围</button></div></div>
     <button type="button" className="catalog-more" aria-label="按表查看关系" title="按表查看关系" onClick={onTables}>···</button>
-    <div className="canvas-toolbar glass" role="toolbar" aria-label="画布操作"><button aria-label={motion?"暂停动效":"启用动效"} onClick={()=>changeMotion(!motion)} aria-pressed={motion}><Icon name={motion?'pause':'play'}/>{motion?'暂停动效':'启用动效'}</button><button aria-label="标签" onClick={()=>setLabels(!labels)} aria-pressed={labels}><Icon name="type"/>标签</button><button aria-label="导出 PNG" onClick={exportPNG} disabled={!stats.nodes}><Icon name="download"/>导出 PNG</button><button aria-label="全屏" onClick={async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.querySelector(".catalog-network-root").requestFullscreen();}catch{notify("无法进入全屏，可使用浏览器的全屏操作。")}}}><Icon name="maximize"/>全屏</button></div>
+    <div className="canvas-toolbar glass" role="toolbar" aria-label="画布操作"><button aria-label={motion?"暂停动效":"启用动效"} onClick={()=>changeMotion(!motion)} aria-pressed={motion}><Icon name={motion?'pause':'play'}/>{motion?'暂停动效':'启用动效'}</button><button aria-label="标签" onClick={()=>setLabels(!labels)} aria-pressed={labels}><Icon name="type"/>标签</button><button aria-label="导出 PNG" onClick={()=>exportFigure("png")} disabled={!stats.nodes||working}><Icon name="download"/>导出 PNG</button><button aria-label="全屏" onClick={async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await document.querySelector(".catalog-network-root").requestFullscreen();}catch{notify("无法进入全屏，可使用浏览器的全屏操作。")}}}><Icon name="maximize"/>全屏</button></div>
     <div className="canvas-footer"><div className="legend"><span style={{color:palette.chemical}}>物质与观测</span><span style={{color:palette.gene}}>分子资料</span><span style={{color:palette.species}}>物种</span><span style={{color:palette.endpoint}}>指标与测定</span><span style={{color:palette.source}}>来源</span></div><div className="camera-row"><div className="glass zoom"><button aria-label="缩小" onClick={()=>renderer.current.zoom(.8)}><Icon name="minus"/></button><output>{stats.zoom||100}%</output><button aria-label="放大" onClick={()=>renderer.current.zoom(1.25)}><Icon name="plus"/></button></div><button className="glass fit" onClick={fitView}><Icon name="minimize"/>适应画布</button><button className="overview-link" onClick={reset}>回到总览</button></div><p className="canvas-hint">拖动节点自由布局 · 拖动空白平移 · Shift 框选 · 双击展开 · Esc 取消</p></div>
-    <div className="view-caption">当前 {number(stats.nodes)} 个对象 · {number(stats.edges)} 条已加载关系 · 显示 {number(stats.drawnEdges)} 条<button aria-label="图谱说明" onClick={()=>setHelp(!help)}>?</button>{fish?.place==='inline'&&<span className={'fish-loader is-inline'+(fish.leaving?' is-leaving':'')} aria-hidden="true">{fishImage}</span>}</div>
+    <div className="view-caption">当前 {number(stats.nodes)} 个对象 · {number(stats.edges)} 条已加载关系 · 绘制 {number(stats.drawnEdges)} 条<button aria-label="图谱说明" onClick={()=>setHelp(!help)}>?</button>{fish?.place==='inline'&&<span className={'fish-loader is-inline'+(fish.leaving?' is-leaving':'')} aria-hidden="true">{fishImage}</span>}</div>
     <p className="sr-only" role="status">{busy}</p>{!busy&&!stats.nodes&&<div className="catalog-empty">{error||meta?.notes?.[0]||"暂无已接入的关系"}<button onClick={onTables}>按表查看关系</button></div>}
     {fish?.place==='center'&&<div className={'fish-loader is-center'+(fish.leaving?' is-leaving':'')} aria-hidden="true">{fishImage}</div>}
     {notice&&<div role="status" className="notice">{notice}</div>}
@@ -252,7 +325,8 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
      {tab==='explore'&&<>
       {results&&<section className="search-results"><div className="section-title"><h3>检索结果</h3><button onClick={()=>setResults(null)}>关闭</button></div><p className="subtle">{results.scope} · 已返回 {number(results.matches.length)} 项</p>{results.matches.length?results.matches.map(n=><button className="result" key={n.id} onClick={()=>choose(n)}><i style={{background:moduleMap[n.kind]?.color}}/><span><strong>{n.label}</strong><small>{moduleMap[n.kind]?.label} · {n.key}</small></span></button>):<p className="empty">没有匹配对象。可尝试精确来源编号或切换资料类别。</p>}{results.hasMore&&<button className="more" disabled={searching} onClick={e=>doSearch(e,true)}>继续读取</button>}</section>}
       {context?.available&&<div className="current-query-entry"><span>{context.summary||'Search 当前筛选范围'}</span><button onClick={onCurrentScope}>查看当前筛选关系</button></div>}
-      {selected?<section className="object-panel"><div className="section-title"><span className="object-type" style={{color:selectedModule?.color}}>{selectedModule?.label}</span><button onClick={clearSelection}>清除</button></div><h3 className="object-name">{selected.label}</h3><div className="object-id">{selected.key}</div><div className="object-actions"><button className="primary" disabled={Boolean(expandingId)||(Boolean(expansion)&&!expansion.more&&!drawn)} onClick={()=>expand(selected)}>{!expansion?'展开关系':expansion.more?'继续展开':'聚焦关系'}</button><button disabled={!drawn} onClick={togglePin}>{pinned?'解除固定':'固定位置'}</button><button onClick={()=>setSource(nodeMap.get(selected.id)||selected)}>查看来源记录</button></div>{expansion?.scopeNotice&&<p className="subtle">{expansion.scopeNotice}</p>}<div className="section-title"><h3>直接关系</h3><span>{number(links.length)} 条已加载</span></div><div className="relations">{links.slice(0,linkCount).map(({node,edge})=><button className="relation" key={node.id+edge.relation} title={node.label} onClick={()=>choose(node)}><small>{edge.label} · {moduleMap[node.kind]?.label}{node.kind==="observation"&&node.label!==node.key?" · "+node.key:""}</small><strong>{node.label}</strong></button>)}{links.length>linkCount&&<button className="relation" onClick={()=>setLinkCount(n=>n+30)}>继续查看直接关系 · 还剩 {number(links.length-linkCount)} 条</button>}{!links.length&&<p className="empty">点击“展开关系”读取这个对象的来源邻域。</p>}</div><RecordFields node={selected}/></section>:<section className="explore-intro"><div className="section-title"><h3>{multi>1?`已框选 ${multi} 个对象`:'从一个对象开始'}</h3>{multi>1&&<button onClick={clearSelection}>清除</button>}</div><p>点选画布中的节点，或搜索一个来源编号，逐层查看它连接的资料。</p><div className="examples">{meta?.examples.map(e=><button key={e.id} onClick={()=>{const n=nodeMap.get(e.id);if(n)choose(n);}}>{e.label}<Icon name="chevron-right"/></button>)}</div><details open={coverage} onToggle={e=>setCoverage(e.currentTarget.open)}><summary>资料模块 <span>图上 / 目录</span></summary>
+      <RelationScope index={observationData} filters={filters} scope={scope} change={setFilters} choose={choose} preview={setSource}/>
+      {selected?<section className="object-panel"><div className="section-title"><span className="object-type" style={{color:selectedModule?.color}}>{selectedModule?.label}</span><button onClick={clearSelection}>清除</button></div><h3 className="object-name">{selected.label}</h3><div className="object-id">{selected.key}</div><div className="object-actions"><button className="primary" disabled={Boolean(expandingId)||(Boolean(expansion)&&!expansion.more&&!drawn)} onClick={()=>expand(selected)}>{!expansion?'展开关系':expansion.more?'继续展开':'聚焦关系'}</button><button disabled={!drawn} onClick={togglePin}>{pinned?'解除固定':'固定位置'}</button><button onClick={()=>setSource(nodeMap.get(selected.id)||selected)}>查看来源记录</button></div>{expansion?.scopeNotice&&<p className="subtle">{expansion.scopeNotice}</p>}<div className="section-title"><h3>直接关系</h3><span>{number(links.length)} 条{scope?"符合筛选":"已加载"}</span></div><div className="relations">{links.slice(0,linkCount).map(({node,edge})=><div className="relation-row" key={node.id+edge.relation}><button className="relation" title={node.label} onClick={()=>choose(node)}><small>{edge.label} · {moduleMap[node.kind]?.label}{node.kind==="observation"&&node.label!==node.key?" · "+node.key:""}</small><strong>{node.label}</strong></button><button className="peek-source" aria-label={"预览来源 "+node.key} onClick={()=>setSource(node)}>预览</button></div>)}{links.length>linkCount&&<button className="relation" onClick={()=>setLinkCount(n=>n+30)}>继续查看直接关系 · 还剩 {number(links.length-linkCount)} 条</button>}{!links.length&&<p className="empty">{scope?"当前筛选内没有直接关系，可清除筛选或展开关系。":"点击“展开关系”读取这个对象的来源邻域。"}</p>}</div><RecordFields node={selected}/></section>:<section className="explore-intro"><div className="section-title"><h3>{multi>1?`已框选 ${multi} 个对象`:'从一个对象开始'}</h3>{multi>1&&<button onClick={clearSelection}>清除</button>}</div><p>点选画布中的节点，或搜索一个来源编号，逐层查看它连接的资料。</p><div className="examples">{meta?.examples.map(e=><button key={e.id} onClick={()=>{const n=nodeMap.get(e.id);if(n)choose(n);}}>{e.label}<Icon name="chevron-right"/></button>)}</div><details open={coverage} onToggle={e=>setCoverage(e.currentTarget.open)}><summary>资料模块 <span>图上 / 目录</span></summary>
         <div className="module-compact">{modules.map(m=>{
           const count=localCounts[m.id]||0,lookup=!count&&['目录检索','按编号检索'].includes(m.status);
           const directory=m.count??(m.status==="未接入"?"未接入":m.status==="画布检索"?"仅画布":m.status==="按测定定位"?"按测定":"未计数");
@@ -266,11 +340,20 @@ export function CatalogNetwork({context,catalogVersion,onCurrentScope,onObservat
      {tab==='coverage'&&<section className="coverage-panel"><h3>全库目录，分层读取</h3><button className="more" onClick={onObservations} disabled={!context.atlas}>打开完整观测关系图</button>
         {!context.atlas&&<p>还需接入完整观测索引。</p>}<button className="more" onClick={onTables}>按表查看关系</button>
         <p>首屏为已接入来源的分层切片。点击类别可定位画布区域并切换检索范围。</p>{modules.map(m=><button className="module-card" key={m.id} onClick={()=>{setTab('explore');moduleSelect(m);}}><div><i style={{background:m.color}}/><strong>{m.label}</strong><span>{m.status}</span></div><b>图上 {number(localCounts[m.id])} <small>个对象</small>　目录 {m.count??(m.available?'未计数':'未接入')} <small>{m.count!=null?m.unit:''}</small></b><p>{m.note}</p></button>)}<p className="subtle">仅在有对应目录时跨页检索。画布检索只包含已加载的对象。各模块计数不能相加为去重对象数。</p></section>}
-     {tab==='appearance'&&<section className="appearance"><h3>显示与操作</h3><label className="switch"><span>平滑镜头</span><input type="checkbox" checked={smooth} onChange={e=>changeSmooth(e.target.checked)}/></label><p className="subtle">定位对象和展开关系时平滑移动；关闭后直接切换视图。</p><label className="switch"><span>节点动效</span><input type="checkbox" checked={motion} onChange={e=>changeMotion(e.target.checked)}/></label><label className="switch"><span>显示标签</span><input type="checkbox" checked={labels} onChange={e=>setLabels(e.target.checked)}/></label><label className="range">连线清晰度<input aria-label="连线清晰度" type="range" min=".005" max=".12" step=".005" value={opacity} onChange={e=>setOpacity(e.target.value)}/></label><label className="range">节点大小<input aria-label="节点大小" type="range" min=".7" max="2" step=".1" value={scale} onChange={e=>setScale(e.target.value)}/></label><details><summary>保存与恢复布局</summary><p className="subtle">保存拖动后的节点位置与镜头；来源数据保持独立。</p><div className="object-actions"><button onClick={saveLayout} disabled={!stats.nodes}>导出布局</button><label className="file-button">导入布局<input type="file" accept="application/json" onChange={importLayout}/></label></div></details><details><summary>本机性能记录</summary><dl className="record-fields"><dt>当前对象</dt><dd>{number(stats.nodes)}</dd><dt>当前关系</dt><dd>{number(stats.edges)}</dd><dt>绘制提交 P95</dt><dd>{stats.drawP95?.toFixed(1)} ms</dd><dt>活跃帧间隔 P95</dt><dd>{stats.frameP95?.toFixed(1)} ms</dd><dt>顶点缓冲</dt><dd>{stats.bufferMB?.toFixed(1)} MB</dd></dl><p className="subtle">当前浏览器测量；提交耗时不等于 GPU 完成时间，缓冲大小不等于整体内存。</p></details></section>}
+     {tab==='appearance'&&<section className="appearance"><h3>显示与操作</h3><label className="switch"><span>平滑镜头</span><input type="checkbox" checked={smooth} onChange={e=>changeSmooth(e.target.checked)}/></label><p className="subtle">定位对象和展开关系时平滑移动；关闭后直接切换视图。</p><label className="switch"><span>节点动效</span><input type="checkbox" checked={motion} onChange={e=>changeMotion(e.target.checked)}/></label><label className="switch"><span>显示标签</span><input type="checkbox" checked={labels} onChange={e=>setLabels(e.target.checked)}/></label><label className="range">连线清晰度<input aria-label="连线清晰度" type="range" min=".005" max=".12" step=".005" value={opacity} onChange={e=>setOpacity(e.target.value)}/></label><label className="range">节点大小<input aria-label="节点大小" type="range" min=".7" max="2" step=".1" value={scale} onChange={e=>setScale(e.target.value)}/></label><details><summary>保存与恢复布局</summary><p className="subtle">布局只保留位置、固定状态与镜头。探索记录还包含对象编号、检索词、筛选和展开步骤，请妥善保管。同版资料可在本机重新读取。</p>
+        <div className="object-actions">
+          <button onClick={()=>saveLayout(false)} disabled={!stats.nodes||working}>导出布局</button>
+          <button onClick={()=>saveLayout(true)} disabled={!stats.nodes||working}>保存探索记录</button>
+          <label className="file-button">导入布局或探索<input type="file" disabled={working} accept="application/json" onChange={importLayout}/></label></div></details><details><summary>导出研究图件</summary>
+        <p className="subtle">保留当前视口、图例和筛选范围。标明已加载与绘制数量，部分线条可能在视口外。分享前请检查图中标签。</p>
+        <div className="object-actions">
+          <button disabled={!stats.nodes||working} onClick={()=>exportFigure("png")}>高清 PNG</button>
+          <button disabled={!stats.nodes||working} onClick={()=>exportFigure("svg")}>导出 SVG</button>
+        </div></details><details><summary>本机性能记录</summary><dl className="record-fields"><dt>当前对象</dt><dd>{number(stats.nodes)}</dd><dt>当前关系</dt><dd>{number(stats.edges)}</dd><dt>绘制提交 P95</dt><dd>{stats.drawP95?.toFixed(1)} ms</dd><dt>活跃帧间隔 P95</dt><dd>{stats.frameP95?.toFixed(1)} ms</dd><dt>顶点缓冲</dt><dd>{stats.bufferMB?.toFixed(1)} MB</dd></dl><p className="subtle">当前浏览器测量；提交耗时不等于 GPU 完成时间，缓冲大小不等于整体内存。</p></details></section>}
     </div>
    </aside>}
   </section>
   {source&&<div className="modal-scrim" onClick={()=>setSource(null)}><section ref={modal} className="source-modal glass" role="dialog" aria-modal="true" aria-label="来源记录" onClick={e=>e.stopPropagation()}><div className="section-title"><h2>来源记录</h2><button onClick={()=>setSource(null)}>关闭</button></div><h3>{source.label}</h3><p className="object-id">{source.key}</p><SourceRecord source={source} transport={transport}/></section></div>}
-  <output className="qa-state" data-testid="canvas-state" data-nodes={stats.nodes||0} data-edges={stats.edges||0} data-camera-x={stats.camera?.x} data-camera-y={stats.camera?.y} data-camera-z={stats.camera?.z} data-camera-ms={stats.cameraMs||0} data-selection={selected?.id||''} data-focus-level={stats.focusLevel||0} data-motion={motion} data-motion-level={stats.motionLevel||0} data-smooth={smooth} data-reduced={reduced} data-layout-ms={stats.layoutMs} data-drawn-edges={stats.drawnEdges} data-draw-p95={stats.drawP95} data-frame-p95={stats.frameP95} data-drag-p95={stats.dragP95} data-version={version} data-regions={JSON.stringify(stats.regions||[])} data-labels={JSON.stringify(stats.labels||[])}/>
+  <output className="qa-state" data-testid="canvas-state" data-nodes={stats.nodes||0} data-edges={stats.edges||0} data-camera-x={stats.camera?.x} data-camera-y={stats.camera?.y} data-camera-z={stats.camera?.z} data-camera-ms={stats.cameraMs||0} data-selection={selected?.id||''} data-focus-level={stats.focusLevel||0} data-motion={motion} data-motion-level={stats.motionLevel||0} data-smooth={smooth} data-reduced={reduced} data-layout-ms={stats.layoutMs} data-drawn-edges={stats.drawnEdges} data-common={scope?.common.length??0} data-matching={scope?.edges.size??stats.edges} data-draw-p95={stats.drawP95} data-frame-p95={stats.frameP95} data-drag-p95={stats.dragP95} data-version={version} data-regions={JSON.stringify(stats.regions||[])} data-labels={JSON.stringify(stats.labels||[])}/>
  </div>;
 }

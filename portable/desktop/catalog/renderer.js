@@ -78,6 +78,7 @@ export class CatalogRenderer{
   Object.assign(this,{nodes,edges,positions,degree,modules,anchors,groups,regions,layoutMs,neighborhoods,overview,edgeStyle});this.index=new Map(nodes.map((n,i)=>[n.id,i]));this.colors=Object.fromEntries(modules.map(m=>[m.id,rgb(m.color)]));
   // A drag in progress continues on the same object, found again by id.
   if(this.pointer?.id!==undefined){const i=this.index.get(this.pointer.id);if(i===undefined)this.pointer=null;else this.pointer.i=i;}
+  this.scope=this.nextScope?.owner===edges?this.nextScope:null;
   this.prepare();this.updateNeighbors();this.upload();this.request();
  }
  prepare(){
@@ -97,13 +98,24 @@ export class CatalogRenderer{
   const byDegree=Int32Array.from({length:n},(_,i)=>i).sort((a,b)=>degree[b]-degree[a]||a-b);
   Object.assign(this,{look,edgeEnds:ends,incidentStart:start,incidentEdges:incident,degreeOrder:byDegree});
  }
+ setScope(scope){
+  this.nextScope=scope;
+  if(!this.positions||scope&&scope.owner!==this.edges||scope===this.scope)return;
+  this.scope=scope;this.updateNeighbors();this.upload();this.request();
+ }
  updateNeighbors(){
   this.pendingClear=false;this.fadingSelected=null;this.near=new Set(this.selected);if(!this.incidentStart)return;
   const n=this.nodes.length,state=new Uint8Array(n),seen=new Uint8Array(this.edges.length),focus=[];
   for(const id of this.selected){const i=this.index.get(id);if(i!==undefined)state[i]=2;}
   for(const id of this.selected){const i=this.index.get(id);if(i===undefined)continue;
-   for(let s=this.incidentStart[i];s<this.incidentStart[i+1];s++){const k=this.incidentEdges[s];if(seen[k])continue;seen[k]=1;focus.push(k);
+   for(let s=this.incidentStart[i];s<this.incidentStart[i+1];s++){const k=this.incidentEdges[s];if(seen[k]||this.scope&&!this.scope.edges.has(k))continue;seen[k]=1;focus.push(k);
     for(const j of [this.edgeEnds[2*k],this.edgeEnds[2*k+1]]){this.near.add(this.nodes[j].id);if(!state[j])state[j]=1;}}
+  }
+  if(this.scope){
+   for(const id of this.scope.shared){
+    const i=this.index.get(id);if(i===undefined)continue;
+    this.near.add(id);if(!state[i])state[i]=1;
+   }
   }
   // Labels: selected, then neighbors, then the rest, each by degree. Points: selected drawn last.
   const labels=new Int32Array(n),points=new Int32Array(n);let at=0;
@@ -121,16 +133,27 @@ export class CatalogRenderer{
   for(let slot=0;slot<n;slot++){
    const i=order[slot],o=slot*9,s=i*6;this.pointSlots[i]=slot;
    points[o]=pos[2*i];points[o+1]=pos[2*i+1];points[o+2]=look[s];points[o+3]=look[s+1];points[o+4]=look[s+2];points[o+5]=look[s+3];points[o+6]=state[i]+(this.nodes[i].pinned?10:0);points[o+7]=look[s+4];points[o+8]=look[s+5];
+   if(this.scope){
+    const id=this.nodes[i].id;
+    if(!this.scope.nodes.has(id))points[o+8]=.05;
+    if(this.scope.shared.has(id)){points[o+5]=Math.max(9,points[o+5]);points[o+8]=1;}
+   }
   }
   // The Worker keeps rare bridges and short actual neighborhoods and limits hub
   // spokes. Selection always restores every loaded incident edge, so sampling
   // never hides the inspected relation.
-  const list=[];for(const k of this.overview){const a=ends[2*k],b=ends[2*k+1];if(a>=0&&b>=0&&state[a]!==2&&state[b]!==2)list.push(k);}
+  const list=[];
+  const eligible=this.scope?this.scope.edges:this.overview;
+  for(const k of eligible){
+   const a=ends[2*k],b=ends[2*k+1];
+   if(a>=0&&b>=0&&state[a]!==2&&state[b]!==2)list.push(k);
+   if(this.scope&&list.length>=10500)break;
+  }
   const contextCount=list.length;for(const k of this.focusEdges)list.push(k);
   const lines=new Float32Array(list.length*13),start=new Int32Array(n+1);
   for(let line=0;line<list.length;line++){
    const k=list[line],a=ends[2*k],b=ends[2*k+1],ca=this.colors[this.nodes[a].kind],cb=this.colors[this.nodes[b].kind],cross=this.groups[a]!==this.groups[b],o=line*13;
-   const repeats=Math.max(this.degree[a],this.degree[b]),weight=this.edgeStyle[2*k+1]*(cross?clamp(6/Math.sqrt(Math.max(1,repeats)),.18,.55):1);
+   const repeats=Math.max(this.degree[a],this.degree[b]),weight=this.scope?3.4:this.edgeStyle[2*k+1]*(cross?clamp(6/Math.sqrt(Math.max(1,repeats)),.18,.55):1);
    lines[o]=pos[2*a];lines[o+1]=pos[2*a+1];lines[o+2]=pos[2*b];lines[o+3]=pos[2*b+1];lines[o+4]=ca[0];lines[o+5]=ca[1];lines[o+6]=ca[2];lines[o+7]=cb[0];lines[o+8]=cb[1];lines[o+9]=cb[2];
    lines[o+10]=(line>=contextCount?1:0)+(this.nodes[a].pinned?2:0)+(this.nodes[b].pinned?4:0);lines[o+11]=this.edgeStyle[2*k];lines[o+12]=weight;
    start[a+1]++;start[b+1]++;
@@ -259,12 +282,36 @@ export class CatalogRenderer{
   // Keep group context, but give a selected object's nearby label priority.
   if([...selected].some(id=>{const i=this.index.get(id);if(i===undefined)return false;const p=this.screen(i);return p.y>y-25&&p.y<y+25&&p.x<x+w&&p.x+220>x;}))continue;
   ctx.fillStyle='#f6f9fbe8';ctx.fillRect(x-5,y-13,w,22);ctx.fillStyle=region.color;ctx.fillRect(x-7,y-13,3,22);ctx.fillStyle='#274451';ctx.fillText(text,x+2,y+2);
-  this.regionLabels.push({id:region.id,label:text,x,y});
+  this.regionLabels.push({id:region.id,label:text,x,y,w,color:region.color});
   regionBoxes.push({x:x-7,y:y-13,w:w+2,h:22});
  }ctx.globalAlpha=1;
  // Ordered selected -> neighbors -> by degree, so the walk can stop at the first ineligible label.
- const focused=selected.size>0,detailed=this.camera.z/this.baseZoom>1.7,limit=detailed?18:8,boxes=[...regionBoxes];let shown=0;
- if(focused||detailed){ctx.font='12px Arial, Microsoft YaHei, sans-serif';if(fading)ctx.globalAlpha=this.focusLevel;for(const i of (focused?this.labelOrder:this.degreeOrder)||[]){const n=this.nodes[i],isSelected=selected.has(n.id);if(!isSelected&&(shown>limit||(focused&&!this.near.has(n.id))))break;const p=this.screen(i);if(p.x<0||p.y<130||p.x>this.width-this.paddingRight||p.y>this.height-60)continue;const text=n.label.length>33?n.label.slice(0,32)+'…':n.label,w=ctx.measureText(text).width+12,box={x:Math.max(12,Math.min(p.x+8,this.width-this.paddingRight-w-12)),y:p.y-9,w,h:19};if(!isSelected&&boxes.some(b=>b.x<box.x+w&&b.x+b.w>box.x&&b.y<box.y+19&&b.y+b.h>box.y))continue;boxes.push(box);ctx.fillStyle=isSelected?'#ffffdd':'#f7fbfde8';ctx.fillRect(box.x,box.y,w,19);ctx.fillStyle='#274451';ctx.fillText(text,box.x+6,box.y+14);this.labelsList.push({id:n.id,label:n.label,x:p.x,y:p.y});shown++;}ctx.globalAlpha=1;}
+ const focused=selected.size>0||!!this.scope?.shared.size,detailed=this.camera.z/this.baseZoom>1.7,limit=detailed?18:8,boxes=[...regionBoxes];let shown=0;
+ if(focused||detailed){
+  ctx.font='12px Arial, Microsoft YaHei, sans-serif';
+  if(fading)ctx.globalAlpha=this.focusLevel;
+  const right=this.width-this.paddingRight-8;
+  for(const i of (focused?this.labelOrder:this.degreeOrder)||[]){
+   const n=this.nodes[i],isSelected=selected.has(n.id);
+   if(shown>=limit||(!isSelected&&focused&&!this.near.has(n.id)))break;
+   if(this.scope&&!isSelected&&!this.scope.nodes.has(n.id))continue;
+   const p=this.screen(i);
+   if(p.x<0||p.y<130||p.x>right+8||p.y>this.height-60)continue;
+   const chars=Array.from(n.label),max=Math.max(64,Math.min(right-20,isSelected?245:175));
+   let length=Math.min(chars.length,45),text;
+   do{text=chars.slice(0,length).join("")+(length<chars.length?"…":"");length--}while(length>0&&ctx.measureText(text).width>max);
+   const w=ctx.measureText(text).width+12,h=19;
+   const positions=[[p.x+9,p.y-9],[p.x-w-9,p.y-9],[p.x-w/2,p.y-29],[p.x-w/2,p.y+10]];
+   const slot=positions.find(([x,y])=>x>=8&&x+w<=right&&y>=113&&y+h<=this.height-43&&
+     !boxes.some(b=>b.x<x+w+3&&b.x+b.w+3>x&&b.y<y+h+2&&b.y+b.h+2>y));
+   if(!slot)continue;
+   const [x,y]=slot;boxes.push({x,y,w,h});
+   ctx.fillStyle=isSelected?'#ffffdd':'#f7fbfde8';ctx.fillRect(x,y,w,h);
+   ctx.fillStyle='#274451';ctx.fillText(text,x+6,y+14);
+   this.labelsList.push({id:n.id,label:n.label,x:p.x,y:p.y,text,box:{x,y,w,h},isSelected});shown++;
+  }
+  ctx.globalAlpha=1;
+ }
  if(this.box){ctx.strokeStyle='#167d9b';ctx.setLineDash([4,3]);ctx.strokeRect(this.box.x,this.box.y,this.box.w,this.box.h);ctx.setLineDash([]);}
  }
  bind(){const c=this.canvas;this.handlers={};const bind=(type,f)=>{this.handlers[type]=f;c.addEventListener(type,f,{passive:false});};bind('webglcontextlost',e=>{e.preventDefault();this.lostGL=this.gl;this.gl=null;c.dataset.engine="canvas2d";this.request()});
