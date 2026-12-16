@@ -1,4 +1,5 @@
 """Shared, restartable, version-checked downloads for the desktop application."""
+from collections import deque
 import concurrent.futures as futures
 import email.utils
 import hashlib
@@ -197,6 +198,26 @@ class RangeBook:
         self.path.unlink()
 
 
+class TransferMeter:
+    """Effective rate of *new* payload committed to disk over recent seconds."""
+    def __init__(self):
+        self.samples=deque([(time.monotonic(),0)])
+
+    def read(self,written,remaining):
+        now=time.monotonic()
+        points=self.samples
+        # Retain one sample before the window, so slow blocks still count.
+        while len(points)>1 and points[1][0]<=now-15:
+            points.popleft()
+        if now-points[-1][0]>=.25:
+            points.append((now,written))
+        seconds=now-points[0][0]
+        if seconds<1 or remaining<=0 or written<=points[0][1]:
+            return {}
+        rate=max(1,int((written-points[0][1])/seconds))
+        return dict(rate=rate,eta=(remaining+rate-1)//rate)
+
+
 class Transfer:
     """One transfer at a time per destination. Sender selection is never browser code."""
     def __init__(self,store,library,root,web,cancel,report,event,*,workers=4,block=4*MIB,floor=RESERVE):
@@ -213,6 +234,7 @@ class Transfer:
         self.floor=floor
         self.lock=threading.Lock()
         self.retry_epoch=0
+        self.latest={}
 
     def _retry(self,operation,urls,cancel):
         for attempt in range(4):
@@ -229,7 +251,8 @@ class Transfer:
                     self.retry_epoch+=1
                 self.event("retry",dict(code=error.code,attempt=attempt+1,wait=seconds,
                                         mirror=bool(len(urls)>1)))
-                self.report("等待来源重试",retry=attempt+1,wait=seconds,code=error.code)
+                saved={k:v for k,v in self.latest.items() if k not in ("rate","eta","connections")}
+                self.report("等待来源重试",retry=attempt+1,wait=seconds,code=error.code,**saved)
                 wait_until(time.monotonic()+seconds,cancel)
         raise Fault("disconnected")
 
@@ -252,6 +275,7 @@ class Transfer:
 
     def fetch(self,target,urls,*,sha256=None,md5=None,size=None,validator=None,
               max_size=64*GIB,legacy_part=None):
+        self.latest={}
         urls=list(dict.fromkeys(urls))
         if not urls or len(urls)>3 or (len(urls)>1 and not sha256):
             raise Fault("source_invalid","备用来源必须提供同一文件的 SHA-256。")
@@ -327,13 +351,13 @@ class Transfer:
             legacy=safe(legacy_part)
             if not legacy.is_file() or not legacy.is_relative_to(self.root):
                 legacy=None
-        start=time.monotonic()
         received=0
         verified=0
         with part.open("r+b" if part.exists() else "x+b") as out:
             confirmed=set()
             positions=[0]+list(range(len(first),total,self.block))
             lengths={n:(len(first) if n==0 else min(self.block,total-n)) for n in positions}
+            imported=[]
             for row in prior:
                 self.cancel()
                 n=row["start"]
@@ -342,14 +366,27 @@ class Transfer:
                     data=out.read(row["length"])
                     if len(data)==row["length"] and hashlib.sha256(data).hexdigest()==row["sha"]:
                         if n not in local:
-                            self.store.pin(key,[(n,len(data),row["sha"])])
+                            imported.append((n,len(data),row["sha"]))
+                            if len(imported)>=128:
+                                self.store.pin(key,imported)
+                                imported.clear()
                         confirmed.add(n)
                         verified+=len(data)
+                        self.report("核对已保存的数据块",label=target.name,done=verified,total=total,unit="bytes")
                         continue
-                self.store.discard_block(key,n)
+                if n in local:
+                    self.store.discard_block(key,n)
+            if imported:
+                self.store.pin(key,imported)
+            self.latest=dict(done=verified,total=total,unit="bytes",mode="ranges",reused=verified,label=target.name)
+            self.report("核对剩余空间",**self.latest)
             check_room(target.parent,total-verified,self.floor)
+            checked=verified
             def persist(n,data):
-                nonlocal verified
+                nonlocal verified,checked
+                if verified-checked>=64*MIB:
+                    check_room(target.parent,total-verified,self.floor)
+                    checked=verified
                 self.cancel()
                 if len(data)!=lengths[n]:
                     raise Fault("range")
@@ -381,13 +418,18 @@ class Transfer:
                             if len(data)<lengths[n]:
                                 break
                             persist(n,data)
+                            self.report("核对旧版下载片段",done=verified,total=total,unit="bytes",label=target.name)
             reused=verified-received
             if reused:
                 self.event("resume",{"bytes":reused,"blocks":len(confirmed)})
+            # Exclude probing, hashing and reuse from the rate and time forecast.
+            probe_size=received
+            meter=TransferMeter()
             def progress():
-                self.report("下载并保存数据块",done=verified,total=total,unit="bytes",received=received,
-                            reused=reused,rate=int(received/max(.2,time.monotonic()-start)),
-                            connections=self.window,label=target.name)
+                self.latest=dict(done=verified,total=total,unit="bytes",received=received,mode="ranges",
+                                 reused=reused,connections=min(self.window,len(positions)-len(confirmed)),
+                                 label=target.name,**meter.read(received-probe_size,total-verified))
+                self.report("下载并保存数据块",**self.latest)
             progress()
             aborted=threading.Event()
             def cancel():
@@ -473,6 +515,7 @@ class Transfer:
     def _whole(self,target,urls,sha256,md5,size,validator,max_size,key):
         self.event("whole_file",{"resume_supported":False})
         def transfer(url):
+            self.latest={}
             response=self.web.open(url,{},self.cancel)
             # This file is disposable only because it was created with 'xb'
             # by this attempt. Existing partial files are never truncated.
@@ -486,10 +529,14 @@ class Transfer:
                 check_room(target.parent,total,self.floor)
                 sha=hashlib.sha256()
                 check=hashlib.md5()
-                done=0
+                done=checked=0
+                meter=TransferMeter()
                 with temp.open("xb") as out:
                     mine=True
                     while done<total:
+                        if done-checked>=64*MIB:
+                            check_room(target.parent,total-done,self.floor)
+                            checked=done
                         part=self._read(response,min(self.block,total-done),self.cancel)
                         sha.update(part)
                         check.update(part)
@@ -497,7 +544,9 @@ class Transfer:
                         out.flush()
                         os.fsync(out.fileno())
                         done+=len(part)
-                        self.report("整份下载，来源不支持分块",done=done,total=total,unit="bytes",label=target.name)
+                        self.latest=dict(done=done,total=total,unit="bytes",label=target.name,mode="whole",
+                                         received=done,connections=1,**meter.read(done,total-done))
+                        self.report("整份下载，来源不支持分块",**self.latest)
                 self.cancel()
                 if ((sha256 and sha.hexdigest()!=sha256) or (md5 and check.hexdigest()!=md5)
                         or digests(temp,self.cancel)[0]!=sha.hexdigest()):

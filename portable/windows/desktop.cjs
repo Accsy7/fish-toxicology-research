@@ -254,6 +254,20 @@ async function main(){
     sameDevice=true;
     await click("ws-run-all");
     await visible("任务进度");
+    const [live,waiting,stopped,whole,expired]=await page.evaluate(()=>{
+      const p={mode:"ranges",total:128*2**20,done:32*2**20,rate:2**20,eta:96,connections:2};
+      const job={id:"12345678",kind:"pubchem",stage:"下载",updated:Date.now(),status:"running"};
+      return [{},{progress:{...p,wait:8}},{status:"interrupted"},
+        {status:"failed",progress:{...p,mode:"whole"}},{updated:job.updated-25000}].map(fields=>{
+        const div=document.createElement("div");
+        div.innerHTML=taskRow({...job,progress:p,...fields});
+        return div.querySelector(".progressinfo").textContent;
+      });
+    });
+    for(const fragment of ["96.0 MiB","1.0 MiB/s","约 2 分钟","2 个连接"])assert(live.includes(fragment),live);
+    for(const text of [waiting,stopped,whole,expired])assert(!text.includes("MiB/s")&&!text.includes("分钟"),text);
+    assert(stopped.includes("复核断点")&&!stopped.includes("个连接"));
+    assert(whole.includes("重下 128.0 MiB"));
     assert.deepEqual(selectedBatch.kinds,["pathways"]);
     assert.deepEqual(Object.keys(selectedBatch.quotes),["pathways"]);
     assert.equal(selectedBatch.quotes.pathways.source_version,"a".repeat(64));
@@ -292,6 +306,10 @@ async function main(){
     const previewJSON=await page.locator(".diagnostic-text").textContent();
     assert(!/虚构同义词|资料库接收区|[a-z]:\\/i.test(previewJSON));
     await screenshot("diagnostic-preview");
+    await ctx.grantPermissions(["clipboard-read","clipboard-write"],{origin:base});
+    await click("copy-summary");
+    await page.waitForFunction(async value=>(await navigator.clipboard.readText())===value,previewJSON);
+    await ctx.clearPermissions();
     const [privateReport]=await Promise.all([page.waitForEvent("download"),click("save-summary")]);
     const reportText=fs.readFileSync(await privateReport.path(),"utf8");
     assert(!/虚构同义词|资料库接收区|[a-z]:\\/i.test(reportText));

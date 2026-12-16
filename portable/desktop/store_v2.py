@@ -155,6 +155,7 @@ class Store:
         for suffix in ("-wal","-shm","-journal"):
             safe(str(self.db)+suffix)
         self._last={}
+        self._latest={}
         self._digests=threading.local()
         self._cache_epoch=0
         new=not self.db.exists()
@@ -367,11 +368,12 @@ class Store:
     def update(self,job,stage,**fields):
         # Only the running row changes. Commit at most twice a second per stage.
         now=time.monotonic()
+        payload={k:v for k,v in fields.items() if k in (
+            "label","done","total","unit","retry","wait","rate","eta","mode","connections","received","reused","code","item","count")}
+        self._latest[job]=payload
         previous=self._last.get(job)
         if previous and stage==previous[0] and now-previous[1]<.5 and fields.get("done",-1)!=fields.get("total"):
             return
-        payload={k:v for k,v in fields.items() if k in (
-            "label","done","total","unit","retry","wait","rate","connections","received","reused","code","item","count")}
         with self.connection(write=True) as con:
             if not con.execute("UPDATE job SET progress=?,stage=?,updated=? WHERE id=? AND status='running'",
                     (pack(payload),stage[:120],tick(),job)).rowcount:
@@ -394,10 +396,13 @@ class Store:
                     self._activate(con,item["library"],change,item["kind"])
             details=pack(dict(error.public(local=True),stage=item["stage"])) if error else None
             stage="已完成" if status=="complete" else (str(error) if error else "已停止")
-            con.execute("UPDATE job SET status=?,stage=?,error=?,receipt=?,updated=? WHERE id=?",
-                        (status,stage,details,pack(receipt) if receipt is not None else None,tick(),job))
+            progress=self._latest.get(job)
+            con.execute("UPDATE job SET status=?,stage=?,error=?,receipt=?,updated=?,progress=? WHERE id=?",
+                        (status,stage,details,pack(receipt) if receipt is not None else None,tick(),
+                         pack(progress) if progress is not None else item["progress"],job))
             self._event(con,job,status,{"code":error.code} if error else {})
         self._last.pop(job,None)
+        self._latest.pop(job,None)
 
     def _activate(self,con,library,change,reason):
         component=change["component"]

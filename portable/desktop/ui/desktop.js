@@ -335,6 +335,21 @@ function showReceipt(j){
     <p class="hint">仅核验已启用的资料。回执不含文件名、路径或原文。</p></div>`,
     btn("close","关闭","link")+btn("save-receipt","保存回执","primary"));
 }
+function timeLeft(seconds){
+  if(seconds<60)return "不足 1 分钟";
+  const mins=Math.ceil(seconds/60);
+  return mins<60?`约 ${mins} 分钟`:`约 ${Math.floor(mins/60)} 小时${mins%60?" "+mins%60+" 分钟":""}`;
+}
+function transferNote(j,p){
+  if(!p.mode||!p.total||p.done==null||j.status==="complete")return "";
+  const left=p.total-p.done,active=j.status==="running";
+  if(!active&&p.mode==="whole")return `<span>来源不支持续传，重试需重下 ${bytes(p.total)}</span>`;
+  if(!active&&["source_changed","hash_mismatch","range"].includes(j.error?.code))return "<span>请先核对来源版本，暂无法估算可复用量</span>";
+  if(left<=0)return "<span>文件仍需完整核对</span>";
+  if(!active)return `<span>按上次记录还需 ${bytes(left)}，继续前将复核断点</span>`;
+  const fresh=Date.now()-j.updated<20000&&!p.wait;
+  return `<span>本文件剩余 ${bytes(left)}</span>${fresh&&p.rate?`<span>${bytes(p.rate)}/s${p.eta?"　"+timeLeft(p.eta):""}</span>`:""}`
+}
 function taskRow(j){
   const p=j.progress??{},r=j.receipt??{},b=busy(j),ok=j.status==="complete";
   const percent=p.total&&p.done!=null?Math.min(100,100*p.done/p.total):null;
@@ -343,8 +358,8 @@ function taskRow(j){
   if(b||!ok)extra=`<div class="progressinfo"><span>${esc(j.kind==="verify_library"?labels[p.label]||p.label||j.stage:p.label||"")}</span>
       ${j.kind==="verify_library"&&p.received?`<span>已读取 ${bytes(p.received)}</span>`:""}
       ${p.total&&p.done!=null?`<span>${unit(p.done)} / ${unit(p.total)}　${percent.toFixed(1)}%</span>`:""}
-      ${p.rate?`<span>${bytes(p.rate)}/s</span>`:""}${p.reused?`<span>复用 ${bytes(p.reused)}</span>`:""}
-      ${p.connections?`<span>${esc(p.connections)} 个连接</span>`:""}${p.wait?`<span>等待 ${esc(p.wait)} 秒</span>`:""}</div>`;
+      ${transferNote(j,p)}${p.reused?`<span>复用 ${bytes(p.reused)}</span>`:""}
+      ${j.status==="running"&&p.connections?`<span>${esc(p.connections)} 个连接</span>`:""}${j.status==="running"&&p.wait?`<span>等待 ${esc(p.wait)} 秒</span>`:""}</div>`;
   const retry=["cancelled","interrupted","failed","blocked"].includes(j.status);
   const issues=ok&&["audit","adopt_legacy","catalog_zip","verify_library"].includes(j.kind)&&(r.issues||r.checked?.some(c=>c.error||c.partial||c.pending));
   const actionFor=c=>{
@@ -841,9 +856,19 @@ async function action(b){
     const data=await api("summary");
     const problems=data.tasks.filter(t=>t.error);
     show("预览诊断摘要",`<p>${esc(data.version)}　·　最近 ${nfmt(data.tasks.length)} 项任务　·　${nfmt(problems.length)} 项有错误记录</p>
-      <p>下方是将保存的全部内容。仅保存到本机，不会自动发送。</p>
+      <p>下方是可复制或保存的全部内容，不会自动发送。提交 GitHub 问题前请再次检查隐私。</p>
       <pre class="diagnostic-text" tabindex="0" aria-label="诊断摘要文件内容">${esc(JSON.stringify(data,null,2))}</pre>`,
-      btn("close","取消")+btn("save-summary","保存到本机","primary","","download"));return
+      btn("close","取消")+btn("copy-summary","复制摘要","secondary","","copy")+btn("save-summary","保存到本机","primary","","download"));return
+  }
+  if(a==="copy-summary"){
+    const preview=$(".diagnostic-text",modal);
+    try{await navigator.clipboard.writeText(preview.textContent);message("已复制诊断摘要，未自动发送。")}
+    catch{
+      const range=document.createRange();range.selectNodeContents(preview);preview.focus();
+      const selection=getSelection();selection.removeAllRanges();selection.addRange(range);
+      message("已选中摘要，请按 Ctrl+C 复制。");
+    }
+    return
   }
   if(a==="save-summary"){
     const contents=$(".diagnostic-text",modal).textContent;

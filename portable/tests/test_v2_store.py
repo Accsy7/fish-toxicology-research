@@ -64,6 +64,14 @@ class DurableState(unittest.TestCase):
         self.assertEqual(self.store.get('job',third)['status'],'cancelled')
         self.assertIsNone(self.store.current(self.lib,"base"))
 
+    def test_interrupted_progress_includes_newest_flushed_blocks(self):
+        task=self.add()
+        for n in [1024,2048,4096]:
+            self.store.update(task,"下载中",done=n,total=65536,rate=111,eta=554,mode="ranges",private="never")
+        self.store.finish(task,"interrupted",error=Fault("interrupted"))
+        progress=self.store.jobs(self.lib)["items"][0]["progress"]
+        self.assertEqual(progress,dict(done=4096,total=65536,rate=111,eta=554,mode="ranges"))
+
     def test_process_death_before_commit_and_reopen(self):
         task=self.add()
         self.store.update(task,"校验断点",done=120,total=230)

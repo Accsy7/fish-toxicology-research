@@ -135,7 +135,12 @@ class Downloads(unittest.TestCase):
             if self.stop:
                 raise Fault("cancelled")
         def progress(phase,**info):
+            if phase=="整份下载，来源不支持分块":
+                self.assertEqual(info["mode"],"whole")
+                self.assertEqual(info["done"],info["received"])
             if phase=="下载并保存数据块":
+                self.assertEqual(info["mode"],"ranges")
+                self.assertEqual(info["done"],info["received"]+info["reused"])
                 with self.store.connection() as db:
                     saved=db.execute("SELECT sum(length) FROM block").fetchone()[0]
                 self.assertEqual(saved,info["done"])
@@ -144,6 +149,15 @@ class Downloads(unittest.TestCase):
         obj=transport.Transfer(self.store,self.lib,self.root,self.net,cancel,progress,
                                lambda k,d:self.events.append((k,d)),block=BLOCK,workers=workers,floor=floor)
         return obj.fetch(self.root/name,urls,sha256=EXPECTED,legacy_part=legacy)
+
+    def test_rate_excludes_reused_bytes_and_handles_slow_blocks(self):
+        with patch.object(transport.time,"monotonic",side_effect=[0,.5,2,18,70,90]):
+            meter=transport.TransferMeter()
+            self.assertEqual(meter.read(0,1500),{})
+            self.assertEqual(meter.read(1000,5001),dict(rate=500,eta=11))
+            self.assertEqual(meter.read(2600,3401),dict(rate=100,eta=35))
+            self.assertEqual(meter.read(5200,801),dict(rate=50,eta=17))
+            self.assertEqual(meter.read(6001,0),{})
 
     def test_moved_disk_without_a_profile_uses_only_valid_saved_blocks(self):
         self.cutoff=6*BLOCK
