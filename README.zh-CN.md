@@ -4,11 +4,11 @@
 
 在自己的电脑上检索鱼类毒性资料，对照物质与实验条件，沿关系图回到来源记录。支持表格导出和整库备份。
 
-**[下载 Windows x64 安装包 · 2.0.0-rc.6](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.6/FishToxicology-Setup-2.0.0-rc.6-x64.exe)**　·　[图文指南](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.6/FishToxicology-Guide-2.0.0-rc.6.pdf)　·　[资料获取与恢复](docs/Desktop.zh-CN.md)　·　[发布说明](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.6)
+**[下载 Windows x64 安装包 · 2.0.0-rc.7](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.7/FishToxicology-Setup-2.0.0-rc.7-x64.exe)**　·　[图文指南](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.7/FishToxicology-Guide-2.0.0-rc.7.pdf)　·　[资料获取与恢复](docs/Desktop.zh-CN.md)　·　[发布说明](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.7)
 
 这是预发布版，界面以中文为主。只需下载 EXE，安装后可直接打开示例库。研究资料按需另行获取。
 
-安装包有 [GitHub 构建证明](https://github.com/Accsy7/fish-toxicology-research/attestations/81802544)，尚无 Windows 可信发布者签名。安装前请核对 [SHA-256](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.6/SHA256SUMS-2.0.0-rc.6.txt)。可下载[验证证明包](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.6/FishToxicology-Verification-2.0.0-rc.6.zip)。
+安装包和图文指南均有 [GitHub 构建证明](https://github.com/Accsy7/fish-toxicology-research/attestations/82096907)。安装包尚无 Windows 可信发布者签名。安装前请核对 [SHA-256](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.7/SHA256SUMS-2.0.0-rc.7.txt)。可下载[验证证明包](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.7/FishToxicology-Verification-2.0.0-rc.7.zip)。
 
 ![示例库的 Network 关系图。选择物质或观测，再沿连线查看对应记录](docs/assets/desktop-network.png)
 
@@ -21,7 +21,7 @@
 
 </details>
 
-[桌面版源码](https://github.com/Accsy7/fish-toxicology-research/tree/v2.0.0-rc.6/portable/desktop) · [备份与迁移](https://github.com/Accsy7/fish-toxicology-research/blob/v2.0.0-rc.6/portable/desktop/README.md) · [使用反馈](https://github.com/Accsy7/fish-toxicology-research/issues/new/choose)
+[桌面版源码](https://github.com/Accsy7/fish-toxicology-research/tree/v2.0.0-rc.7/portable/desktop) · [备份与迁移](https://github.com/Accsy7/fish-toxicology-research/blob/v2.0.0-rc.7/portable/desktop/README.md) · [使用反馈](https://github.com/Accsy7/fish-toxicology-research/issues/new/choose)
 
 ---
 
