@@ -5,6 +5,7 @@
 - 资料库检查将可选来源收起，单列已登记文件缺失、损坏和部分接入。空库不再提示需要修复。
 - 下载核对响应长度和版本。来源忽略分块请求时沿用首个完整响应。仅有版本标识时，分块回读逐块比对接收摘要。PubChem 空间估算计入同时建索引的临时空间。
 - 备份前后核对目标目录，恢复前再次确认所有文件。管理记录异常时停止写入。任务队列可等待短时锁冲突，避免重复下载和重复导出。
+- 历史副本可直接导出跨页勾选的文件。分片排序增加稳定的行顺序，避免同值记录在翻页或导出时错位。原窗口重新提交同一备份请求会返回原任务。
 - 查询缓存隔离每次返回的结果。导出本页前后核对资料库和版本。完整托管验收包含一小时的连续操作和进程资源记录。
 - Validates response lengths and block contents. Accounts for temporary SDF indexing space. Detects replaced backup folders, stale results and damaged management records. Full qualification includes one hour of repeated use of the installed reader.
 

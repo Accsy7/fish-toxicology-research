@@ -491,10 +491,11 @@ class Downloads(unittest.TestCase):
         payload=bytes(range(256))*(48*4096)+b"tail"
         expected=hashlib.sha256(payload).hexdigest()
         self.net.delay=.045
-        runs=[]
+        samples={1:[],4:[]}
         with patch.object(sys.modules[__name__],"PAYLOAD",payload):
-            for limit in (1,4):
-                destination=self.root/("larger-"+str(limit))
+            # Alternate which mode goes first and keep every elapsed time.
+            for attempt,limit in enumerate((1,4,4,1,1,4)):
+                destination=self.root/f"larger-{attempt}-{limit}"
                 self.net.count.clear()
                 self.net.peak=0
                 obj=transport.Transfer(self.store,self.lib,self.root,self.net,lambda:None,
@@ -511,5 +512,10 @@ class Downloads(unittest.TestCase):
                 # The second request should use verified local bytes without HTTP.
                 self.assertEqual(obj.fetch(destination,[SOURCE],sha256=expected)[1],expected)
                 self.assertEqual(sum(self.net.count.values()),calls)
-                runs.append(dict(limit=limit,peak=self.net.peak,requests=calls,repeat_requests=0,seconds=duration))
+                samples[limit].append((self.net.peak,calls,duration))
+        runs=[]
+        for limit,group in samples.items():
+            elapsed=[s[2] for s in group]
+            runs.append(dict(limit=limit,peak=max(s[0] for s in group),requests=max(s[1] for s in group),
+                             repeat_requests=0,seconds=sorted(elapsed)[1],sample_seconds=elapsed))
         print("BLOCK_METRICS "+json.dumps(dict(bytes=len(payload),block=obj.block,server_delay_ms=45,runs=runs)))

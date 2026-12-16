@@ -199,7 +199,15 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node --check portable/app/whole_library_ui.js
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          python -B -m unittest discover -s portable/tests -v
+          python -B -m unittest discover -s portable/tests -v 2>&1 | Tee-Object -FilePath "$env:RUNNER_TEMP/regressions.log"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          python -I -B -X utf8 portable/windows/record_regressions.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qualification-regression
+          path: ${{ runner.temp }}/regression.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Read back limited and complete desktop exports on Windows
         run: |
           Set-Location "$env:RUNNER_TEMP"
@@ -743,7 +751,7 @@ jobs:
           names = {'sender','interruption','transfer','restored','restart','verification','performance','endurance'}
           require(all(p.is_file() and p.suffix == '.json' and p.stat().st_size < 65536 for p in records.iterdir()))
           data = {p.stem:json.loads(p.read_bytes()) for p in records.iterdir()}
-          required = names | {'signing','desktop','guide'}
+          required = names | {'signing','desktop','guide','regression'}
           if env['SOURCES']=='success':
               required.add('public-source-check')
               headers = data['public-source-check']
@@ -780,6 +788,12 @@ jobs:
           for key, limit in [('indexed',5000),('deep_page',8000),('warm',2000)]:
               sample = bench[key]
               require(sample['samples']>=25 and 0<sample['p50_ms']<=sample['p95_ms']<limit)
+          suite = data['regression']
+          require(suite['commit']==env['GITHUB_SHA'] and suite['run']==env['GITHUB_RUN_ID'] and suite['version']==version)
+          require(suite['passed'] and suite['tests']>=len(suite['required'])>=8 and suite['synthetic'] and not suite['private_library_accepted'])
+          block = suite['transfer']
+          require(block['block']==4194304 and block['bytes']==50331652 and [r['limit'] for r in block['runs']]==[1,4])
+          require(all(r['repeat_requests']==0 and r['requests']==13 and len(r['sample_seconds'])==3 for r in block['runs']))
           sustained = data['endurance']
           require(sustained['passed'] and sustained['reopened'] and sustained['seconds']>=3600)
           require(sustained['setup_sha256']==env['SETUP'] and sustained['formats']==['csv','sql','xlsx','zip'])
