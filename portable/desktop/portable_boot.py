@@ -184,6 +184,8 @@ def api(s,action,data,cancel=lambda:None):
         return {}
     if not key or store.selected()!=key:
         raise Fault("version_conflict","请重新选择当前资料库。")
+    if action=="version-delta":
+        return store.version_delta(key,data.get("generation"))
     if action=="base-plan":
         from media_v2 import inspect_media
         return inspect_media(app,key,data["args"])

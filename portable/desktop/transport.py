@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 
 from diagnostics import Fault, classify, http_error
-from store_v2 import pack, safe, identity
+from store_v2 import atomic, pack, safe, identity
 
 MIB=1024**2
 GIB=1024**3
@@ -168,6 +168,7 @@ class RangeBook:
         self.cap=(metadata["size"]//metadata["block"]+3)*self.RECORD.size
 
     def load(self):
+        self.original=b""
         if not self.path.exists():
             with self.path.open("xb") as stream:
                 stream.write(self.header)
@@ -179,17 +180,30 @@ class RangeBook:
         with self.path.open("rb") as stream:
             if stream.read(len(self.header))!=self.header:
                 raise Fault("source_changed","断点文件与发布清单不匹配，已保留。")
-            data=stream.read()
+            data=stream.read(self.cap*4+1)
+        if len(data)>self.cap*4:
+            raise Fault("source_invalid","原分块登记超过预期大小，已保留。")
+        self.original=data
         aligned=len(data)//self.RECORD.size*self.RECORD.size
         return [dict(start=n,length=length,sha=digest.hex())
                 for n,length,digest in self.RECORD.iter_unpack(data[:aligned])]
 
+    def reconcile(self,verified):
+        # Carry only blocks rehashed from this .part across disks. Rebuild a
+        # torn tail as well as pins committed to SQLite just before an exit.
+        data=b"".join(self.RECORD.pack(n,length,bytes.fromhex(sha)) for n,length,sha in verified)
+        if data==self.original:
+            return
+        with safe(self.path,file=True).open("rb") as stream:
+            if stream.read(len(self.header)+len(self.original)+1)!=self.header+self.original:
+                raise Fault("source_changed","断点文件已变化，已保留。")
+        atomic(self.path,self.header+data)
+
     def remember(self,start,length,digest):
-        # SQLite is authoritative on this computer. A torn trailing record
-        # can be ignored after moving the library to another computer.
         with safe(self.path,file=True).open("ab") as stream:
-            if (stream.tell()-len(self.header))%self.RECORD.size==0 and stream.tell()<self.cap*4:
-                stream.write(self.RECORD.pack(start,length,bytes.fromhex(digest)))
+            if (stream.tell()-len(self.header))%self.RECORD.size or stream.tell()+self.RECORD.size>len(self.header)+self.cap:
+                raise Fault("source_changed","断点文件已变化，请重新核验。")
+            stream.write(self.RECORD.pack(start,length,bytes.fromhex(digest)))
 
     def close(self):
         with safe(self.path,file=True).open("rb") as stream:
@@ -381,6 +395,8 @@ class Transfer:
             self.latest=dict(done=verified,total=total,unit="bytes",mode="ranges",reused=verified,label=target.name)
             self.report("核对剩余空间",**self.latest)
             check_room(target.parent,total-verified,self.floor)
+            if book:
+                book.reconcile((r["start"],r["length"],r["sha"]) for r in prior if r["start"] in confirmed)
             checked=verified
             def persist(n,data):
                 nonlocal verified,checked

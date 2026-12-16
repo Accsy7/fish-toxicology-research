@@ -447,6 +447,26 @@ class Store:
             row=con.execute("SELECT value FROM settings WHERE key=?",("copy:"+generation,)).fetchone()
             return row[0] if row else "enabled"
 
+    def version_delta(self,library,generation):
+        """Compare registered file digests, counting repeated content once per copy."""
+        from collections import Counter
+        if not isinstance(generation,str) or not re.fullmatch("[0-9a-f]{64}",generation):
+            raise Fault("invalid_request")
+        with self.connection() as con:
+            row=con.execute("""SELECT t.component,t.receipt AS selected,a.id,a.receipt,a.revision
+                    FROM generation t LEFT JOIN current c ON c.library=t.library AND c.component=t.component
+                    LEFT JOIN generation a ON a.id=c.generation WHERE t.library=? AND t.id=?""",
+                    (library,generation)).fetchone()
+        if not row:
+            raise Fault("version_conflict")
+        current=json.loads(row["receipt"]) if row["receipt"] else {}
+        selected=json.loads(row["selected"])
+        a=Counter(current.get("files",{}).values())
+        b=Counter(selected.get("files",{}).values())
+        return dict(component=row["component"],expected=row["id"],current=current.get("label"),
+                    revision=row["revision"],shared=sum((a&b).values()),outgoing=sum((a-b).values()),
+                    incoming=sum((b-a).values()))
+
     def version_page(self,library,offset=0,component="",term="",*,limit=25):
         if (type(offset) is not int or not 0<=offset<=10**9 or type(limit) is not int or not 1<=limit<=100
                 or not isinstance(component,str) or (component and component not in COMPONENTS)

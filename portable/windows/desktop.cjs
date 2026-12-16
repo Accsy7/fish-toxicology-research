@@ -1450,6 +1450,10 @@ async function main(){
     await screenshot("versions-mobile");
     await page.setViewportSize({width:1280,height:840});
     await screenshot("versions");
+    await page.locator('[data-act="verify"]').first().click();
+    await page.getByText(/重新读取所选版本的.+份文件并比对 SHA-256/).waitFor();
+    assert.ok(await page.locator('[data-act="switch-generation"]').getAttribute("data-expected"));
+    await page.keyboard.press("Escape");
     await page.selectOption("#version-component","names");
     await page.locator("#versions-form [data-act=version-reset]").waitFor();
     assert.equal(await page.locator('[data-act="verify"]').count(),1);

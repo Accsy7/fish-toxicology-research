@@ -798,14 +798,23 @@ async function action(b){
   if(a==="verify"||a==="rollback"){
     const v=versionById(id);
     if(!v)throw new Error("版本列表已更新，请重新选择。");
-    show(a==="verify"?"重新核验当前版本":"切换数据版本",
-      `<p>${esc(v.label)}</p><p>重新读取全部文件并比对 SHA-256。${a==="rollback"?"通过后将启用这个版本，原版本仍会保留。":"大文件可能需要较长时间。"}</p>`,
-      btn("close","取消")+btn("switch-generation","确认并核验","primary",id));return;
+    const key=state.library,change=a==="rollback",plan=await api("version-delta",{generation:id});
+    if(key!==state.library||v.component!==plan.component||change===(id===plan.expected))throw new Error("当前版本已变化，请重新选择。");
+    show(change?"切换数据版本":"重新核验当前版本",
+      (change&&plan.expected?`<p>当前　${esc(plan.current)}　<small>${esc(plan.revision.slice(0,12))}</small></p>`:"")+
+      `<p>${change?"所选":"当前"}　${esc(v.label)}　<small>${esc(v.revision.slice(0,12))}</small></p>`+
+      (change?`<p>按已登记的文件摘要比较</p><p>相同 ${nfmt(plan.shared)} 份　仅当前 ${nfmt(plan.outgoing)} 份　仅所选 ${nfmt(plan.incoming)} 份</p>`:"")+
+      `<p>重新读取所选版本的 ${nfmt(plan.shared+plan.incoming)} 份文件并比对 SHA-256。${change?"通过后才切换，原版本保留。":"大文件可能需要较长时间。"}</p>`,
+      btn("close","取消")+btn("switch-generation","确认并核验","primary",id));
+    const confirm=$('[data-act="switch-generation"]',modal);
+    confirm.dataset.library=key;confirm.dataset.expected=plan.expected||"";return;
   }
   if(a==="switch-generation"){
     const v=versionById(id);
-    if(!v)throw new Error("版本列表已更新，请重新选择。");
-    await task(v.active?"verify":"rollback",{generation:v.id,expected:active(v.component)?.id??null});return;
+    const expected=b.dataset.expected||null;
+    if(!v||b.dataset.library!==state.library||(active(v.component)?.id??null)!==expected)
+      throw new Error("版本列表已更新，请重新选择。");
+    await task(id===expected?"verify":"rollback",{generation:id,expected});return;
   }
 
   if(a==="docs"){go("papers");return}

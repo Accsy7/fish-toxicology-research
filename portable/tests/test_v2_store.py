@@ -64,6 +64,20 @@ class DurableState(unittest.TestCase):
         self.assertEqual(self.store.get('job',third)['status'],'cancelled')
         self.assertIsNone(self.store.current(self.lib,"base"))
 
+    def test_version_delta_counts_content_scopes_and_does_not_return_file_names(self):
+        for index,files in enumerate([{"a":"1","copy":"1","original":"2"},{"a":"1","renamed":"2","other":"3"}]):
+            receipt={"label":"batch"+str(index),"files":{k:v*64 for k,v in files.items()}}
+            self.store.finish(self.add(),"complete",changes=[dict(component="base",revision=str(index)*64,receipt=receipt)])
+            if not index:
+                old=self.store.current(self.lib,"base")
+        active=self.store.current(self.lib,"base")
+        delta=self.store.version_delta(self.lib,old["id"])
+        self.assertEqual(delta,dict(component="base",expected=active["id"],revision=active["revision"],
+                                    current="batch1",shared=2,incoming=1,outgoing=1))
+        self.assertEqual(self.store.version_delta(self.lib,active["id"])["shared"],3)
+        with self.assertRaises(Fault):
+            self.store.version_delta("unknown",old["id"])
+
     def test_interrupted_progress_includes_newest_flushed_blocks(self):
         task=self.add()
         for n in [1024,2048,4096]:

@@ -187,6 +187,37 @@ class Downloads(unittest.TestCase):
         self.assertTrue(list(old.glob("*.ranges")))
         self.assertTrue(list(old.glob("*.part")))
 
+    def test_torn_tail_survives_two_moves_and_a_second_interruption(self):
+        self.cutoff=5*BLOCK
+        with self.assertRaises(Fault) as caught:
+            self.download(workers=1)
+        self.assertEqual(caught.exception.code,"cancelled")
+        torn=next(self.root.glob("*.ranges"))
+        with torn.open("ab") as stream:
+            stream.write(b"half a record")
+        original=torn.read_bytes()
+        for stage in (1,2):
+            prior=self.root
+            self.root=prior.parent/("copy"+str(stage))
+            shutil.copytree(prior,self.root)
+            self.store=Store(prior.parent/("manager"+str(stage)))
+            self.lib=self.store.connect(self.root,"attached")
+            self.stop=False
+            self.net.count.clear()
+            if stage==1:
+                self.cutoff=10*BLOCK
+                with self.assertRaises(Fault) as caught:
+                    self.download(workers=1)
+                self.assertEqual(caught.exception.code,"cancelled")
+                self.assertEqual(set(self.net.count),{0,*(i*BLOCK for i in range(5,10))})
+            else:
+                self.cutoff=0
+                path,sha=self.download(workers=1)
+                self.assertEqual(sha,EXPECTED)
+                self.assertEqual(path.read_bytes(),PAYLOAD)
+                self.assertEqual(set(self.net.count),{0,*(i*BLOCK for i in range(10,15))})
+        self.assertEqual(torn.read_bytes(),original)
+
     def test_interruption_local_damage_and_restart_only_refetch_bad_blocks(self):
         self.cutoff=BLOCK*5
         with self.assertRaises(Fault) as ctx:
