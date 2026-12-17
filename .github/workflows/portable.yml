@@ -1066,3 +1066,33 @@ jobs:
           path: evidence/
           if-no-files-found: error
           retention-days: 90
+
+  consumer:
+    name: Recheck the distribution using the Windows instructions
+    needs: [provenance]
+    if: >-
+      !cancelled() && github.repository == 'Accsy7/fish-toxicology-research' &&
+      (github.ref == 'refs/heads/fix/portable-v2' || github.ref == 'refs/heads/main') &&
+      (needs.provenance.result == 'success' ||
+      (needs.provenance.result == 'skipped' && github.event_name == 'push' &&
+      contains(github.event.head_commit.message, '[verify-bundle ')))
+    runs-on: windows-2025
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+      attestations: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            portable/desktop/store_v2.py
+            portable/windows/check_evidence.ps1
+            portable/windows/verify_evidence.ps1
+          sparse-checkout-cone-mode: false
+      - name: Download the attested outputs as data only and reject a modified inventory
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PROOF_RESULT: ${{ needs.provenance.result }}
+        run: ./portable/windows/check_evidence.ps1

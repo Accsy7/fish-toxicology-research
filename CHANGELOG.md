@@ -9,7 +9,10 @@
 - 随程序和证明包提供直接依赖清单，安装后复核版本、发行包摘要和许可。按固定版本查看 GitHub 公告。
 - 管理记录备份固定一次读取的快照，校验说明就绪后才显示可恢复的数据库。缺件、混用、空间不足和版本冲突单独提示。
 - 区分代理认证、网络登录、域名解析、连接失败和来源跳转。读取途中发生 TLS 错误时停止，不轮换地址。
+- 提供[独立复核步骤](portable/windows/验证与签名.md#复核-github-来源证明)。维护者可校验完整候选文件，也可核对不带旧版卸载程序的公开附件。
 - Development builds use a separate application directory, test handoff in both directions with the published rc.9 installer and exercise the legacy toolkit on synthetic data.
+- Compare a returned receipt with the original handoff locally. Management backups now save a consistent snapshot and flag mismatched files. Network errors distinguish proxy sign-in, portal access, DNS and TLS failures.
+- Review the direct dependency inventory, upstream advisories and Windows version ordering. The [verification script](portable/windows/verify_evidence.ps1) checks the installer, guide and extracted records without launching the application.
 
 ## [Windows Desktop 2.0.0-rc.9](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.9) · prerelease / 桌面预发布版
 

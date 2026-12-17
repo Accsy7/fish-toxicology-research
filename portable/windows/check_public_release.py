@@ -71,6 +71,64 @@ def verify_provenance(details, archive):
     return dict(online=subjects, offline=subjects, source=COMMIT, hosted=True)
 
 
+def verify_followup_reports(release):
+    """Read the reports through the public, commit-pinned link in the release notes."""
+    repo = "Accsy7/fish-toxicology-research"
+    docs = "49892fee2736556974a71d270835547814643ec4"
+    source = "463a347bb5e28d730f293017ca1886dd4e581e98"
+    directory = "docs/verification/" + TAG
+    base_url = f"https://raw.githubusercontent.com/{repo}/{docs}/{directory}/"
+    assert f"https://github.com/{repo}/tree/{docs}/{directory}" in release["body"]
+    assert "https://github.com/Accsy7/fish-toxicology-research/attestations/82689377" in release["body"]
+    checks = ["--repo", repo, "--source-digest", source, "--source-ref", "refs/heads/fix/portable-v2",
+              "--signer-workflow", repo + "/.github/workflows/published.yml", "--deny-self-hosted-runners"]
+    with tempfile.TemporaryDirectory(dir=TEMP) as work:
+        folder = Path(work)
+        subjects = ["structures.json", "public-desktop-release.json", "SHA256SUMS.txt"]
+        for name in [*subjects, "provenance.jsonl", "attestation-url.txt", "trusted-root.jsonl"]:
+            (folder / name).write_bytes(download(base_url + name, 2**20))
+        assert (folder / "attestation-url.txt").read_text().strip() == "https://github.com/Accsy7/fish-toxicology-research/attestations/82689377"
+        bundle = ["--bundle", str(folder / "provenance.jsonl"),
+                  "--custom-trusted-root", str(folder / "trusted-root.jsonl")]
+        for name in subjects:
+            verify = ["gh", "attestation", "verify", str(folder / name), *checks]
+            subprocess.run(verify, check=True, timeout=90)
+            subprocess.run([*verify, *bundle], check=True, timeout=90)
+        s = json.loads((folder / subjects[0]).read_bytes())
+        p = json.loads((folder / subjects[1]).read_bytes())
+        assert s["version"] == TAG[1:] and p["tag"] == TAG and p["source_run"] == RUN
+        assert s["release_commit"] == p["commit"] == p["tag_commit"] == COMMIT
+        assert s["commit"] == source and s["run"] == p["run"] == "49983369370"
+        assert p["anonymous"] and {f["name"]: f["sha256"] for f in p["files"]} == FILES
+        assert s["ok"] and s["all_structures_verified"] and s["sdf_catalogue"]["directory_stable"]
+        assert not s["whole_pubchem_downloaded"] and not s["private_library_accepted"]
+        assert s["publisher_checksums"] == s["sdf_catalogue"]["available"] == 359
+        assert s["verified_bytes"] == 117036139821 and not s["raw_bytes_retained"]
+        print("PUBLIC_FOLLOWUP_VERIFIED", s["publisher_checksums"], s["verified_bytes"], "compressed SDF bytes")
+        return dict(run=s["run"], source=source, archive_commit=docs, online=True, offline=True,
+                    publisher_checksums=s["publisher_checksums"], verified_bytes=s["verified_bytes"])
+
+
+def verify_public_instructions(details, archive):
+    # File names, subject digests, archive contents and all record hashes have
+    # already been checked against the pinned release. Do not execute the EXE.
+    with tempfile.TemporaryDirectory(prefix="public delivery ", dir=TEMP) as work:
+        base = Path(work)
+        for name, payload in details.items():
+            if name.endswith((".exe", ".pdf")):
+                (base / name).write_bytes(payload)
+        (base / "records").mkdir()
+        for name in archive.namelist():
+            if not name.endswith("/"):
+                (base / name).write_bytes(archive.read(name))
+        subprocess.run(
+            ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(Path(__file__).with_name("verify_evidence.ps1")),
+             "-Folder", work, "-Version", TAG[1:], "-Commit", COMMIT, "-RunId", RUN, "-Public"],
+            check=True, timeout=240,
+        )
+        print("PUBLIC_EVIDENCE_INSTRUCTIONS_VERIFIED", TAG, RUN)
+
+
 def main():
     release = json.loads((TEMP / "published.json").read_bytes())
     assert release["tag_name"] == TAG and not release["draft"] and release["prerelease"]
@@ -128,7 +186,10 @@ def main():
         for local, source in [("network", "network"), ("search", "catalog-search")]:
             image = Path("docs/assets/desktop-" + local + ".png").read_bytes()
             assert hashlib.sha256(image).hexdigest() == desktop["screenshots"][source + ".png"]
+        verify_public_instructions(details, z)
+    audit = verify_followup_reports(release)
     receipt = dict(tag=TAG, commit=COMMIT, source_run=RUN, page=page, anonymous=True,
+                   followup=audit, public_instructions_verified=True,
                    page_http=200, tag_commit=tag_ref, attestation=attestation, files=records, screenshots_bound=True,
                    provenance=provenance, records_verified=len(manifest["records"]),
                    run=os.environ["GITHUB_RUN_ID"], utc=datetime.now(timezone.utc).isoformat())
