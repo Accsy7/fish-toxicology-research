@@ -280,9 +280,19 @@ def verify_rollback(key):
             assert {c["kind"] for c in proof["checks"]}=={"names","personal"}
             current_zip,current_saved,again=installed_backup(api,restored,VERSION)
             assert again==file_count and current_saved["handoff"]["inventory_sha256"]==proof["inventory_sha256"]
-            api("select",library=history)
+            try:
+                api("select",library=history)
+            except urllib.error.HTTPError as exc:
+                with exc:
+                    assert exc.code==404 and json.loads(exc.read())["error"]["code"]=="missing"
+            else:
+                raise AssertionError("Detached source was selected")
+            assert api("state")["library"]==restored
     finally:
         detached.rename(root)
+    with launch() as (_,api):
+        api("select",library=history)
+        assert query_prior(api,history,VERSION)==generation
     wizard("desktop-cancel",REMOVE)
     assert read_key()==MAINT
     inspect_files()
@@ -304,6 +314,7 @@ def verify_rollback(key):
     print("PASS: rc.8 to current and back, historic generation and query, interactive setup, cancel and uninstall")
     print("PASS: installed cross-version ZIP restore in both directions, including cold read after detaching source")
     return dict(files=file_count,prior_to_current=True,prior_media_detached=True,current_to_prior=True,
+                detached_selection_refused=True,source_reconnected=True,
                 prior_sha256=prior_saved["sha256"],current_sha256=current_saved["sha256"],
                 inventory_sha256=proof["inventory_sha256"],cold_readback=True)
 

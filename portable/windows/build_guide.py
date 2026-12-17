@@ -50,7 +50,7 @@ PAGES=[
        "此 Windows x64 候选版尚无可信发布者签名。请核对来源和第 9 页的安装包摘要。若不一致，停止安装。")),
       ("从哪里打开","运行同版 Setup 安装程序，从 Windows 开始菜单打开 FishToxicology。浏览器会打开本机页面。无需另装 Python 或 AI 插件。"),
       ("第一次查询","选“打开示例库”，进入 Search，在物质列表中打开“示例物质 A”。查看一条记录后切到 Network，沿关系查看来源。示例仅供熟悉操作。"),
-      ("接入资料","已有原件先备份。新建资料库时，选择独立的可写文件夹。已有整库 ZIP 且保留了原摘要时，可从首页恢复。")]),
+      ("接入资料","已有原件先备份。新建资料库时，选择独立的可写文件夹。已有整库 ZIP 和交接清单或摘要，可从首页恢复。")]),
     ("DATA & VERSIONS","按需下载和断点续传","从 Downloads 进入。首次使用先选择查询所需的一类资料，避免占满磁盘。",
      "estimate-partial","示例中有一项来源拒绝访问，已取得估算的来源可以单独处理。容量为模拟值。",
      [("先看范围","先检查已有资料。未接入的来源会收起。可按需获取 PubChem 同义词、分子结构、BioAssay、EPA ECOTOX、Reactome 与 GOA。基础库、全文另需许可和介质。"),
@@ -87,10 +87,10 @@ PAGES=[
       ("确认范围","核对文件数、断点、目标容量和 128 MiB 复制余量。下载与建索引所需空间另计。选择同一卷会增加该卷占用。"),
       ("核对后切换","点击“复制并核验”。若发生中断，从原任务继续，已复制的文件会重新核对。完成后原库仍在使用，点“切换到新库”，再查一条熟悉的记录。"),
       ("继续下载","在新库重新选择同一来源。程序仅复用版本匹配且逐块核验通过的内容。历史版本、旧清单、未登记文件、既有导出和任务历史需另存。")]),
-    ("BACKUP & RECOVERY","换机、核验与局部修复","完整备份需要保留 ZIP 和独立保存的 SHA-256。原件保留到接收端核验完成。",
+    ("BACKUP & RECOVERY","换机、核验与局部修复","保管完整 ZIP，单独保存交接清单或 SHA-256。请保留原件直至核验完成。",
      "reception","恢复后尚未重启时的回执。请完全退出并重新打开，再核验接收范围。",
-     [("备份","在个人库选“备份当前库”，换盘后重选目标。在任务记录中另存摘要。ZIP 包含当前启用的登记文件和索引。另存管理记录、断点、历史版本和研究成果。"),
-      ("换机","在接收机的空库点“恢复整库 ZIP”。输入原摘要，核对组件与版本。恢复后完全退出，移开备份介质再打开。表格或文件选集不能替代完整 ZIP。"),
+     [("备份","选“备份当前库”，再到任务记录点“保存交接清单”。ZIP 包含启用的登记文件和索引。请另存管理记录、断点、历史版本和研究成果。"),
+      ("换机","在空库点“恢复整库 ZIP”，选“使用交接清单”或粘贴原摘要。查看缺项、组件与版本。恢复后完全退出，移开备份介质再打开。"),
       ("离线核验","点“核验当前库”。查看逐文件结果、已启用组件、查询与导出回读。仅有归档时只核对文件。另查常用文献、关系图和导出，确认需要的资料都已带走。"),
       ("只修复异常","有匹配的完整备份和可信摘要时，在恢复窗口选“仅修复异常文件”。程序复用健康原件，另存异常文件的修复副本和必要配套索引，再切换版本。")]),
     ("SUPPORT","升级、卸载与反馈","请先在“本地维护”备份管理记录，并单独备份资料库。安装目录与资料库相互独立。",
@@ -104,7 +104,7 @@ PAGES=[
         "This candidate has no trusted Windows publisher signature.")+" Open FishToxicology from Start. Choose 打开示例库 to try the example."),
       ("Research","Select two substances in Search and click Compare. Check units, species, duration and reading status. Network connections alone cannot establish causality. Use 画布设置 to save an exploration or export PNG and SVG."),
       ("Your library","Use Data & versions to create or attach a library. Research data is separate. Check permissions, disk space and selected sources before downloading. Resume interrupted work from 任务记录."),
-      ("Recovery","Save a full ZIP and its digest separately. Restore to an empty library, exit, disconnect the backup and reopen. Run 核验当前库 before retiring originals. Choose 退出软件 to exit. Uninstall.exe keeps registered data.")])
+      ("Recovery","Keep a full ZIP and its handoff JSON or SHA-256 separately. Restore to an empty library, exit via 退出软件, detach the backup and reopen. Run 核验当前库 before retiring originals. Uninstall.exe keeps your data.")])
 ]
 
 INK="#213846"

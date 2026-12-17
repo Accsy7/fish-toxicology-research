@@ -445,6 +445,66 @@ class Downloads(unittest.TestCase):
         self.net.mode=""
         self.assertEqual(self.download()[1],EXPECTED)
 
+    def test_pinned_mirror_survives_retirement_and_resumes_without_repeating_intact_blocks(self):
+        self.cutoff=4*BLOCK
+        with self.assertRaises(Fault):
+            self.download(workers=1)
+        self.stop=False
+        self.cutoff=0
+        self.net.count.clear()
+        self.net.hosts.clear()
+        original=self.net.open
+        def ranges(url,headers,cancel):
+            if url==SOURCE:
+                self.net.mode="whole"
+            else:
+                self.net.mode=""
+            return original(url,headers,cancel)
+        with patch.object(self.net,"open",side_effect=ranges):
+            path,sha=self.download(workers=1,urls=(SOURCE,ALTERNATE))
+        self.assertEqual((sha,path.read_bytes()),(EXPECTED,PAYLOAD))
+        self.assertEqual(self.net.hosts.count(SOURCE),1)
+        self.assertNotIn(BLOCK,self.net.count)
+        self.assertEqual(self.net.count[0],2)
+        self.assertTrue(any(k=="retry" and r["mirror"] and r["code"]=="range" for k,r in self.events))
+        for code in ("not_found","network_access","tls","source_changed"):
+            visited=[]
+            def answer(url,headers,cancel):
+                visited.append(url)
+                if url==SOURCE:
+                    raise Fault(code)
+                return original(url,headers,cancel)
+            with patch.object(self.net,"open",side_effect=answer):
+                if code=="not_found":
+                    self.assertEqual(self.download(code,urls=(SOURCE,ALTERNATE))[1],EXPECTED)
+                    self.assertEqual(visited.count(SOURCE),1)
+                else:
+                    with self.assertRaises(Fault) as ex:
+                        self.download(code,urls=(SOURCE,ALTERNATE))
+                    self.assertEqual(ex.exception.code,code)
+                    self.assertEqual(visited,[SOURCE])
+                    self.assertFalse((self.root/code).exists())
+
+    def test_no_range_mirror_cycle_and_no_mixed_unchecked_output(self):
+        real=self.net.open
+        def decline(url,headers,cancel):
+            if headers["Range"].startswith("bytes=0-"):
+                return real(url,headers,cancel)
+            raise Fault("range")
+        with patch.object(self.net,"open",side_effect=decline) as opened:
+            with self.assertRaises(Fault) as ex:
+                self.download(workers=1,urls=(SOURCE,ALTERNATE))
+        self.assertEqual(ex.exception.code,"range")
+        self.assertEqual(opened.call_count,3)
+        self.assertFalse((self.root/"a").exists())
+        self.net.mode="corrupt"
+        with self.assertRaises(Fault) as bad:
+            self.download(workers=1,urls=(SOURCE,ALTERNATE))
+        self.assertEqual(bad.exception.code,"hash_mismatch")
+        self.assertFalse((self.root/"a").exists())
+        self.net.mode=""
+        self.assertEqual(self.download()[1],EXPECTED)
+
     def test_short_body_rate_limit_and_approved_mirror(self):
         with patch.object(transport,"wait_until",side_effect=lambda when,cancel:cancel()):
             for mode in ("unavailable","throttle","short"):

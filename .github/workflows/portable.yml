@@ -728,6 +728,10 @@ jobs:
           pattern: qualification-*
           path: evidence/records
           merge-multiple: true
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: public-desktop-release
+          path: evidence/records
       - name: Bind the tested binaries and illustrated guide to this run and its cross-host records
         env:
           SOURCES: ${{ needs.publishers.result }}
@@ -755,7 +759,13 @@ jobs:
           names = {'sender','interruption','transfer','restored','restart','verification','performance','endurance'}
           require(all(p.is_file() and p.suffix == '.json' and p.stat().st_size < 65536 for p in records.iterdir()))
           data = {p.stem:json.loads(p.read_bytes()) for p in records.iterdir()}
-          required = names | {'signing','desktop','guide','regression'}
+          required = names | {'signing','desktop','guide','regression','public-desktop-release'}
+          prior = data['public-desktop-release']
+          require(prior['anonymous'] and prior['run']==env['GITHUB_RUN_ID'] and prior['page_http']==200)
+          require(prior['screenshots_bound'] and len(prior['files'])==4 and prior['records_verified']>=14)
+          require(prior['commit']==prior['provenance']['source'] and prior['provenance']['hosted'])
+          require(prior['provenance']['online']==prior['provenance']['offline'] and len(prior['provenance']['online'])==4)
+          require(all(f['http']==200 and f['size']>0 and re.fullmatch('[a-f0-9]{64}',f['sha256']) for f in prior['files']))
           if env['SOURCES']=='success':
               required.add('public-source-check')
               headers = data['public-source-check']
@@ -766,7 +776,15 @@ jobs:
                   live = data['publishers']
                   require(live['commit']==env['GITHUB_SHA'] and live['run']==env['GITHUB_RUN_ID'])
                   require(live['setup_sha256']==env['SETUP'] and live['ok'] and not live['raw_bytes_retained'])
-                  require(live['publisher_checksums']==5 and 2**31 < live['verified_bytes'] <= 6*2**30)
+                  require(live['publisher_checksums']==7 and 2**31 < live['verified_bytes'] <= 6*2**30)
+                  directory = live['sdf_catalogue']
+                  count = directory['available']
+                  require(count==directory['checksums']>=3 and directory['directory_stable'])
+                  require(all(re.fullmatch('[a-f0-9]{64}',directory[key]) for key in ('snapshot_sha256','listing_sha256')))
+                  sampled = live['groups']['pubchem']['files']
+                  require([r['position'] for r in sampled]==directory['positions']==[1,count//2+1,count])
+                  require(len({r['name'] for r in sampled})==3 and all(r['publisher_md5'] for r in sampled))
+                  require(sum(len(g['files']) for g in live['groups'].values())==11)
           require(required==data.keys())
           sent, received, transfer = data['sender'],data['restart'],data['transfer']
           version = sent['version']
@@ -824,6 +842,8 @@ jobs:
           require(components['tests']>=11 and components['names']['rows']==250000)
           require(components['shards']==dict(initial=2,changed=1,requests=3,physical_files=3,versions=2))
           require(desktop['published_prior'] and desktop['prior_version']=='2.0.0-rc.8')
+          require(prior['tag']=='v'+desktop['prior_version'])
+          require([f['sha256'] for f in prior['files'] if f['name'].endswith('.exe')]==[desktop['prior_setup']])
           require(desktop['prior_setup']=='ca2c8a06cac386f579fe8a2a8d86c15ab559a4b79f16593d37c64af2e48fe3c6')
           require(all(desktop[k] is True for k in ('prior_reopened','prior_query_preserved','in_place_reinstall',
                   'cross_volume','management_recovery','selector_loss_blocked','uninstall_retained_data')))
@@ -831,7 +851,8 @@ jobs:
           require(re.fullmatch('[a-f0-9]{64}',desktop['gallery_sha256']))
           compatibility = desktop['compatibility']
           require(compatibility['files']>25 and all(compatibility[k] for k in
-                  ('prior_to_current','prior_media_detached','current_to_prior','cold_readback')))
+                  ('prior_to_current','prior_media_detached','current_to_prior','cold_readback',
+                   'detached_selection_refused','source_reconnected')))
           require(all(re.fullmatch('[a-f0-9]{64}',compatibility[k]) for k in
                   ('prior_sha256','current_sha256','inventory_sha256')))
           handoff = desktop['metrics']['handoff']
@@ -899,12 +920,6 @@ jobs:
             exit 1
           fi
           echo 'PASS: locally verified bundle rejected modified EXE'
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: release-evidence
-          path: evidence/
-          if-no-files-found: error
-          retention-days: 90
       - name: Verify independently against GitHub by subject digest
         env:
           GH_TOKEN: ${{ github.token }}
@@ -920,3 +935,9 @@ jobs:
             done
             echo "PASS: public provenance $f"
           done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-evidence
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90

@@ -884,7 +884,7 @@ async function action(b){
     const r=await api("events",{job:id});
     const desc={...states,plan:"已锁定来源版本",retry:"准备重试",resume:"接续下载",whole_file:"来源仅支持完整下载",reused:"复用原件",shard_reused:"跨版本复用分片与索引",hint_skipped:"跨盘接续提示未能保存",old_index_retained:"已保留旧索引",previous_retained:"已保留旧版本"};
     show("处理记录",`<ul class="picker">${r.events.map(e=>`<li><span>${esc(desc[e.kind]||e.kind)}
-      <small>${esc([e.fields.code,e.fields.attempt?"第 "+e.fields.attempt+" 次":"",e.fields.bytes?bytes(e.fields.bytes):"",e.fields.version].filter(Boolean).join(" · "))}</small></span><small>${stamp(e.created)}</small></li>`).join("")}</ul>`);return
+      <small>${esc([e.fields.mirror?"改用同版备用来源":"",e.fields.code,e.fields.attempt?"第 "+e.fields.attempt+" 次":"",e.fields.bytes?bytes(e.fields.bytes):"",e.fields.version].filter(Boolean).join(" · "))}</small></span><small>${stamp(e.created)}</small></li>`).join("")}</ul>`);return
   }
   if(a==="verify"||a==="rollback"){
     const v=versionById(id);

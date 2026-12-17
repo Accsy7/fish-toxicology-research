@@ -279,18 +279,33 @@ class Transfer:
     def _retry(self,operation,urls,cancel):
         for attempt in range(4):
             cancel()
+            with self.lock:
+                url=urls[0]
             try:
-                return operation(urls[attempt%len(urls)])
+                return operation(url)
             except Exception as exc:
                 error=classify(exc)
-                if (not error.retryable or attempt==3 or (error.retry_after or 0)>60):
+                # All mirrors were explicitly supplied with one SHA-256.
+                # A removed file or unsupported ranges can be local to one
+                # host. Never override access denials, TLS or integrity errors.
+                unavailable=len(urls)>1 and error.code in ("not_found","range")
+                if (not (unavailable or error.retryable) or attempt==3 or (error.retry_after or 0)>60):
                     raise error from exc
-                seconds=max(2**attempt,error.retry_after or 0)
+                seconds=0 if unavailable else max(2**attempt,error.retry_after or 0)
                 with self.lock:
+                    if unavailable:
+                        self.unsuitable.add(url)
+                    replacement=next((u for u in urls if u!=url and u not in self.unsuitable),None)
+                    if unavailable and not replacement:
+                        raise error from exc
+                    # Share the working source across subsequent blocks. A
+                    # delayed failure must not rotate a newer choice back.
+                    if replacement and urls[0]==url:
+                        urls[:]=[replacement,*(u for u in urls if u!=replacement)]
+                    switched=urls[0]!=url
                     self.window=max(1,self.window//2)
                     self.retry_epoch+=1
-                self.event("retry",dict(code=error.code,attempt=attempt+1,wait=seconds,
-                                        mirror=bool(len(urls)>1)))
+                self.event("retry",dict(code=error.code,attempt=attempt+1,wait=seconds,mirror=switched))
                 saved={k:v for k,v in self.latest.items() if k not in ("rate","eta","connections")}
                 self.report("等待来源重试",retry=attempt+1,wait=seconds,code=error.code,**saved)
                 wait_until(time.monotonic()+seconds,cancel)
@@ -321,6 +336,7 @@ class Transfer:
     def fetch(self,target,urls,*,sha256=None,md5=None,size=None,validator=None,
               max_size=64*GIB,legacy_part=None):
         self.latest={}
+        self.unsuitable=set()
         urls=list(dict.fromkeys(urls))
         if not urls or len(urls)>3 or (len(urls)>1 and not sha256):
             raise Fault("source_invalid","备用来源必须提供同一文件的 SHA-256。")
@@ -361,6 +377,13 @@ class Transfer:
             # A server ignoring Range has already sent the full response.
             # Hand the open stream to the whole-file path, including ownership.
             if reply.status==200:
+                if len(urls)>1:
+                    try:
+                        if part.exists() and part.stat().st_size:
+                            raise Fault("range")
+                    except BaseException:
+                        self.web.close(reply)
+                        raise
                 return None,None,reply
             try:
                 m=re.fullmatch(r"bytes 0-(\d+)/(\d+)",reply.headers.get("Content-Range",""))
@@ -507,7 +530,7 @@ class Transfer:
                     response=self.web.open(url,headers,cancel)
                     try:
                         if response.status!=206:
-                            raise Fault("source_changed" if version else "range")
+                            raise Fault("source_changed" if version and len(urls)==1 else "range")
                         if response.headers.get("Content-Range")!=f"bytes {n}-{end}/{total}":
                             raise Fault("source_changed")
                         if (len(urls)==1 and version and version_of(response.headers)!=version
@@ -523,20 +546,27 @@ class Transfer:
             with futures.ThreadPoolExecutor(max_workers=self.workers) as pool:
                 streak=0
                 epoch=self.retry_epoch
+                def fill():
+                    while len(pending)<self.window:
+                        cancel()
+                        n=next(remaining,None)
+                        if n is None:
+                            break
+                        pending[pool.submit(piece,n)]=n
                 try:
                     while True:
                         cancel()
-                        while len(pending)<self.window:
-                            n=next(remaining,None)
-                            if n is None:
-                                break
-                            pending[pool.submit(piece,n)]=n
+                        fill()
                         if not pending:
                             break
                         done,_=futures.wait(pending,timeout=.2,return_when=futures.FIRST_COMPLETED)
                         for job in done:
                             n=pending.pop(job)
                             data=job.result()
+                            # Keep a spare network slot busy during a disk
+                            # flush. A single connection stays strictly serial.
+                            if self.window>1:
+                                fill()
                             received+=len(data)
                             persist(n,data)
                             with self.lock:
