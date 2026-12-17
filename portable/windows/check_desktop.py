@@ -23,6 +23,7 @@ HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
 from dialog_qa import wizard
 from release_version import windows_file_version
+from desktop_inventory import FILENAME, build_inventory
 TEMP=Path(os.environ["RUNNER_TEMP"])
 WORK=TEMP/"desktop"
 SETUP=next((WORK/"dist").glob("*.exe"))
@@ -64,6 +65,10 @@ def inspect_files():
         assert p.is_relative_to(INSTALLED) and hashof(p)==item["sha256"],p.name
         assert "recipient-materials" not in item["path"]
     assert not (INSTALLED/"runtime").exists()
+    app=INSTALLED/"software/app"
+    inventory=(app/"licenses"/FILENAME).read_bytes()
+    assert inventory==build_inventory(app,VERSION,os.environ["GITHUB_SHA"])
+    return inventory
 
 
 def install():
@@ -72,13 +77,14 @@ def install():
         subprocess.run([SETUP,"/VERYSILENT","/SUPPRESSMSGBOXES","/SP-","/NORESTART","/LOG="+str(log)],
                        timeout=120,check=True)
         assert read_key()==MAINT and MAINT.is_file()
-        inspect_files()
+        inventory=inspect_files()
         subprocess.run([REMOVE,"--check-registration"],timeout=15,check=True)
     except BaseException:
         if log.is_file():
             print(log.read_text("utf8",errors="replace")[-1550:])
         raise
-    print("PASS: current-user installation, verified files, uninstall registration",len(MANIFEST["files"]))
+    print("PASS: current-user installation, verified files, uninstall registration and inventory",len(MANIFEST["files"]))
+    return inventory
 
 
 def request(host,path,headers=None,data=None):
@@ -366,7 +372,7 @@ def main():
     untouched=LIBRARY/"自有文件.txt"
     untouched.write_bytes(b"preserved")
     install_prior()
-    install()
+    inventory=install()
     assert OLDER.is_file()
     embedded=INSTALLED/"software/app/software/runtime/python/python.exe"
     subprocess.run([embedded,"-I","-B","-X","utf8",HERE/"check_components.py"],timeout=300,check=True)
@@ -478,6 +484,7 @@ def main():
     assert metrics["atlas"]["full"]["nodes"]==1058673 and metrics["atlas"]["full"]["lines"]==4356543
     proofs=TEMP/"desktop-proof"
     proofs.mkdir()
+    (proofs/FILENAME).write_bytes(inventory)
     import base64
     from html import escape
     previews=TEMP/"desktop-preview"
@@ -500,6 +507,7 @@ def main():
     record=dict(schema=1,commit=os.environ["GITHUB_SHA"],run=os.environ["GITHUB_RUN_ID"],
                 version=VERSION,synthetic=True,private_library_accepted=False,setup_sha256=digest,
                 windows_file_version=MANIFEST["windows_file_version"],version_resources=5,
+                inventory_sha256=hashlib.sha256(inventory).hexdigest(),inventory_reconstructed=True,
                 prior_version=HISTORY,prior_setup=hashof(PRIOR_SETUP),published_prior=hashof(PRIOR_SETUP)==PRIOR_HASH,
                 prior_reopened=True,prior_query_preserved=True,in_place_reinstall=True,compatibility=compatibility,
                 cross_volume=True,management_recovery=True,selector_loss_blocked=True,uninstall_retained_data=True,

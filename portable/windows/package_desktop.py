@@ -17,12 +17,11 @@ from store_v2 import VERSION
 
 sys.path.insert(0,str(HERE))
 from release_version import windows_file_version
+from desktop_inventory import FILENAME, PYTHON_URL, PYTHON_SHA, RDKIT, build_inventory
 
 FILE_VERSION=windows_file_version(VERSION)
 
 COMPILER=Path(os.environ.get("SystemRoot","."))/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
-PYTHON_URL="https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
-PYTHON_SHA="52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964"
 EXISTING=(
     "base_release_tools.py","full_recovery.py","public_base_media.py","public_current_base.py","portable_common.py","data_preparation.py","local_library_discovery.py",
     "current_synonyms.py","synonym_materials.py","current_sdf_reader.py","public_ecotox.py",
@@ -60,8 +59,8 @@ def get_drawer(work,app):
     import tarfile
     import time
     import urllib.error
-    url="https://registry.npmjs.org/@rdkit/rdkit/-/rdkit-2026.9.3.tgz"
-    expected="95tRQOv/ouVdi132vuLJGiTFhBWkfCM3bTANHWd6l7cBroilbkNfrfpaKiSMuiELy2i98TF1gRnlBTaedbXXqw=="
+    url=RDKIT["url"]
+    expected=RDKIT["integrity"].removeprefix("sha512-")
     notice="https://raw.githubusercontent.com/rdkit/rdkit/Release_2026_09_3/license.txt"
     notice_digest="daeb8d194502cbcf34c05c39541a0d02be65bc9bada5b891c1974cd24e9fca30"
     def fetch(addr,limit):
@@ -79,7 +78,7 @@ def get_drawer(work,app):
     terms=fetch(notice,65536)
     if hashlib.sha256(terms).hexdigest()!=notice_digest:
         raise ValueError("RDKit.js copyright notice digest mismatch")
-    archive=work/"dependencies"/"rdkit-2026.9.3.tgz"
+    archive=work/"dependencies"/url.rsplit("/",1)[1]
     archive.write_bytes(data)
     with tarfile.open(archive,"r:gz") as package:
         for name in ("RDKit_minimal.js","RDKit_minimal.wasm"):
@@ -87,7 +86,7 @@ def get_drawer(work,app):
             if not entry.isfile() or entry.size>10*1024**2:
                 raise ValueError("Unexpected RDKit.js file")
             (app/"ui"/name).write_bytes(package.extractfile(entry).read())
-    (app/"licenses"/"RDKit-2026.9.3.txt").write_bytes(terms)
+    (app/"licenses"/("RDKit-"+RDKIT["version"]+".txt")).write_bytes(terms)
     ledger=app/"licenses"/"versions.json"
     versions=json.loads(ledger.read_bytes())
     versions[archive.name]=sha(archive)
@@ -261,6 +260,8 @@ def package(work,platform_only=False,*,stage_signing=False):
         shutil.copy2(SOURCE/"desktop"/name,dst)
     get_drawer(work,app)
     build_catalog(work,app)
+    inventory=build_inventory(app,VERSION,os.environ.get("GITHUB_SHA"),inputs=work/"dependencies")
+    (app/"licenses"/FILENAME).write_bytes(inventory)
     shutil.copy2(SOURCE/"desktop/使用说明.txt",dest/"使用说明.txt")
     files=[{"path":p.relative_to(dest).as_posix(),"bytes":p.stat().st_size,"sha256":sha(p)}
            for p in sorted(dest.rglob("*")) if p.is_file()]
