@@ -10,6 +10,8 @@ Open PowerShell in your download folder. Run `Get-FileHash .\FishToxicology-Setu
 
 Installer SHA-256 is `0367ad2a2bc22f0ee46fff280fd30a7f435e0163de26efb2261b7e6656977f65`. The [original build](https://github.com/Accsy7/fish-toxicology-research/actions/runs/49990660727) and [independent verification](https://github.com/Accsy7/fish-toxicology-research/actions/runs/50000658648/job/154129553851) cover the installer, guide and 19 records. The `public_release: false` field describes the build before manual publication. The desktop uninstaller is bundled in Setup. The separate legacy tool listed in the manifest is unnecessary.
 
+[Post-release checks](verification/v2.0.0-rc.10/README.md) used the public download on two Windows servers to recover 15,112 synthetic files. Verify your own library after removing the backup media and reopening it.
+
 ## First query
 
 1. Run the EXE, then open FishToxicology from the Start menu. The app opens a local page in your browser. It runs without a separate Python installation or AI client. Most controls are in Chinese.

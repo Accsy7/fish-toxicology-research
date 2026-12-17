@@ -1,0 +1,63 @@
+{
+  "synthetic": true,
+  "private_library_accepted": false,
+  "version": "2.0.0-rc.10",
+  "commit": "6b268e257efb0a36264d9996c41d57707799ccb0",
+  "exercise_commit": "49c0fab2084cccc941afd335ab7234453ec0d9c3",
+  "published": true,
+  "windows_build": 20348,
+  "setup_sha256": "0367ad2a2bc22f0ee46fff280fd30a7f435e0163de26efb2261b7e6656977f65",
+  "distribution_sha256": "6055f63551f6c13356e4ecc7deeef0fa95dbdc0f2f873c7f1ddceffe266732ea",
+  "installed_files": 539,
+  "tier": "full",
+  "run": "50008261709",
+  "rows": 1003400,
+  "offset": 1003349,
+  "indexed": {
+    "samples": 25,
+    "first_ms": 31.103,
+    "p50_ms": 29.999,
+    "p95_ms": 37.272,
+    "max_ms": 54.449
+  },
+  "deep_page": {
+    "samples": 25,
+    "first_ms": 98.691,
+    "p50_ms": 73.621,
+    "p95_ms": 77.033,
+    "max_ms": 98.691
+  },
+  "warm": {
+    "samples": 25,
+    "first_ms": 10.185,
+    "p50_ms": 10.185,
+    "p95_ms": 10.812,
+    "max_ms": 11.427
+  },
+  "inventory_page": {
+    "samples": 25,
+    "first_ms": 73.246,
+    "p50_ms": 70.844,
+    "p95_ms": 73.792,
+    "max_ms": 74.783,
+    "full_scan_ms": 19628.99,
+    "files": 15112,
+    "paths_per_page": 25,
+    "offset": 15087,
+    "matched": true
+  },
+  "first_lookup_ms": 292.883,
+  "receiver_process_peak_bytes": 171163648,
+  "limits": {
+    "indexed": 5000,
+    "deep_page": 8000,
+    "warm": 2000,
+    "inventory_page": 3000,
+    "working_set": 2147483648
+  },
+  "passed": true,
+  "count_reused": true,
+  "changed_device_blocked": true,
+  "removal_blocked": true,
+  "reconnected": true
+}
