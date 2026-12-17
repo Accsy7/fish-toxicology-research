@@ -4,8 +4,9 @@
 
 - 修正多个组件共用文件时的数量核对。新恢复的回执可追溯原备份的软件版本、压缩包大小和版本清单摘要。缺少应有的回读记录时会提示补验。旧回执仍可使用。
 - 用公开的 rc.10 原始安装包核对升级、回退和双向恢复。检查安装后的说明是否指向本版本的实际卸载程序。
-- 完整构建可在独立 Windows 主机生成并重新核对安装包、PDF、证明 ZIP 和摘要清单。可信签名流程会复核受保护分支、版本、发布者与时间戳。正式签名默认关闭。
-- The release workflow checks recovery receipts and the actual rc.10 upgrade path. It stages four verified files without publishing them. Signing rehearsals do not confer Windows trust.
+- 文件路径按盘符和目录名逐段校验。打开已完成的备份前重新核对目标目录身份。研究工具从内置列表选取排序列和方向。
+- 完整构建检查工作流、C#、前端和 Python 源码。独立 Windows 主机生成并重新核对安装包、PDF、证明 ZIP 和摘要清单。可信签名流程会复核受保护分支、版本、发布者与时间戳。正式签名默认关闭。
+- The release workflow checks source, recovery receipts and the actual rc.10 upgrade path. It downloads the staged files again and compares all four digests before handoff. Signing rehearsals do not confer Windows trust.
 
 ## [Windows Desktop 2.0.0-rc.10](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.10) · prerelease / 桌面预发布版
 
