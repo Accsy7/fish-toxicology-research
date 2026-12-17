@@ -7,6 +7,8 @@
 - 修复 Linux 上旧工具首次绑定尚未创建的课题目录时找不到资料的问题。Windows 安装包和程序统一核对版本号，保留正式版高于同一补丁版本下所有候选版的顺序。
 - 本地维护可用原交接清单核对接收方返回的回执，区分未重启、部分核验、文件不符和回读通过。两个 JSON 均在当前窗口读取。
 - 随程序和证明包提供直接依赖清单，安装后复核版本、发行包摘要和许可。按固定版本查看 GitHub 公告。
+- 管理记录备份固定一次读取的快照，校验说明就绪后才显示可恢复的数据库。缺件、混用、空间不足和版本冲突单独提示。
+- 区分代理认证、网络登录、域名解析、连接失败和来源跳转。读取途中发生 TLS 错误时停止，不轮换地址。
 - Development builds use a separate application directory, test handoff in both directions with the published rc.9 installer and exercise the legacy toolkit on synthetic data.
 
 ## [Windows Desktop 2.0.0-rc.9](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.9) · prerelease / 桌面预发布版

@@ -20,7 +20,8 @@ OWNER="fish-whole-library-intake-v1"
 LEAF="FishToxicology-Library"
 APP=Path(__file__).resolve().parent
 APP_ROOT=APP.parent.parent if APP.name=="app" else APP.parent
-BLOCKED={"missing","unsupported","no_library","permission","network_access","not_found","space","locked"}
+BLOCKED={"missing","unsupported","no_library","permission","network_access","not_found","space","locked",
+         "proxy","proxy_auth","portal","redirect"}
 PUBLIC={"pubchem","bioassay","ecotox","pathways","names_online"}
 LIMITATIONS=["base","epa-toxval","fulltext","kegg-local","molecular-sources","originals",
              "rebuilt-sources","source-catalogs","toxref"]

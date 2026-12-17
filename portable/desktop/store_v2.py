@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sqlite3
 import stat
 import tempfile
@@ -17,6 +18,7 @@ from diagnostics import Fault, classify
 
 VERSION = "2.0.0-rc.10"
 SCHEMA = 2
+MAX_MANAGEMENT_BACKUP = 16*1024**3
 KINDS = {"migrate_library","verify_library","catalog_zip","base_media","restore_library","repair_library","adopt_legacy","personal_import","personal_index","personal_restore","personal_embed","export_library","audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}
 STATES = ("queued","running","cancelling","cancelled","complete","interrupted","failed","blocked")
 LEGACY_GROUPS=("epa-toxval","fulltext","kegg-local","molecular-sources","originals","rebuilt-sources",
@@ -156,6 +158,16 @@ def atomic(path,data):
         os.replace(temp,safe(path))
     finally:
         temp.unlink(missing_ok=True)
+
+
+def publish(part,target):
+    # A second writer must never be overwritten on a race.
+    if os.name=="nt":
+        safe(part).rename(safe(target))
+    else:
+        os.link(safe(part),safe(target))
+        part.unlink()
+
 
 
 def validate_state(con,*,full=False):
@@ -301,8 +313,7 @@ class Store:
         if selector_stamp(self._selector)!=self._selection:
             raise Fault("damaged_state","管理记录指针已变化，已停止写入。请关闭程序并核对管理记录。")
 
-    @contextmanager
-    def connection(self,write=False,*,timeout=10):
+    def _active_file(self):
         self._check_selection()
         db=safe(self.db)
         try:
@@ -311,6 +322,11 @@ class Store:
             raise Fault("damaged_state","管理文件缺失，已停止写入。") from exc
         if not st.st_size or (st.st_dev,st.st_ino)!=self._file_id:
             raise Fault("damaged_state","管理文件为空或已更换，已停止写入。")
+        return db
+
+    @contextmanager
+    def connection(self,write=False,*,timeout=10):
+        db=self._active_file()
         # Never let a vanished database be silently re-created by a poll.
         con=sqlite3.connect(db.as_uri()+"?mode=rw",uri=True,isolation_level=None,timeout=timeout)
         con.row_factory=sqlite3.Row
@@ -322,7 +338,7 @@ class Store:
                 con.execute("BEGIN IMMEDIATE")
             yield con
             if write:
-                self._check_selection()
+                self._active_file()
                 con.execute("COMMIT")
         except BaseException:
             if con.in_transaction:
@@ -338,18 +354,61 @@ class Store:
         path=safe(folder/("management-"+str(tick())+"-"+uid()[:8]+".sqlite"))
         with tempfile.TemporaryDirectory(prefix="preparing-",dir=folder) as scratch:
             pending=safe(Path(scratch)/"copy.sqlite")
-            with self.connection() as src,closing(sqlite3.connect(pending)) as dest:
+            with closing(sqlite3.connect(pending)) as dest:
                 dest.execute("PRAGMA trusted_schema=OFF")
-                src.backup(dest)
+                # Hold one read snapshot while copying in small steps. Ongoing
+                # WAL writes no longer force an unbounded sequence of restarts.
+                with self.connection() as src:
+                    src.execute("BEGIN")
+                    pages=src.execute("PRAGMA page_count").fetchone()[0]
+                    size=pages*src.execute("PRAGMA page_size").fetchone()[0]
+                    if size>MAX_MANAGEMENT_BACKUP:
+                        raise Fault("backup_limit")
+                    if shutil.disk_usage(folder).free<size+4096:
+                        raise Fault("space","管理记录备份需要约 "+str((size+1024**2-1)//1024**2)+" MiB。")
+                    progress_at=time.monotonic()
+                    def advance(status,remaining,total):
+                        nonlocal progress_at
+                        if status in (sqlite3.SQLITE_BUSY,sqlite3.SQLITE_LOCKED):
+                            if time.monotonic()-progress_at>10:
+                                raise Fault("busy","管理记录暂时不能复制。")
+                        else:
+                            progress_at=time.monotonic()
+                    src.backup(dest,pages=256,progress=advance,sleep=0.1)
                 dest.execute("PRAGMA journal_mode=DELETE")
                 validate_state(dest,full=True)
             with pending.open("r+b") as stream:
                 os.fsync(stream.fileno())
                 sha=hashlib.file_digest(stream,"sha256").hexdigest()
-            os.rename(pending,path)
-        meta=dict(schema=SCHEMA,version=VERSION,created=tick(),file=path.name,
-                  sha256=sha,bytes=path.stat().st_size)
-        atomic(path.with_suffix(".json"),pack(meta).encode())
+            meta=dict(schema=SCHEMA,version=VERSION,created=tick(),file=path.name,
+                      sha256=sha,bytes=pending.stat().st_size)
+            if meta["bytes"]>MAX_MANAGEMENT_BACKUP:
+                raise Fault("backup_limit")
+            # The recovery picker enumerates .sqlite files. Prepare both files
+            # and publish the database last. A crash cannot expose a new
+            # selectable database before its own checksum is in place.
+            staged=pending.with_suffix(".json")
+            note=path.with_suffix(".json")
+            atomic(staged,pack(meta).encode())
+            self._active_file()
+            if path.exists() or note.exists():
+                raise Fault("version_conflict","同名备份已存在，请重新备份。")
+            prepared=staged.stat()
+            publish(staged,note)
+            try:
+                self._active_file()
+                publish(pending,path)
+            except BaseException as failure:
+                # Never remove a concurrent replacement, or the sidecar of
+                # a completed rename/link interrupted immediately afterwards.
+                try:
+                    if (pending.exists() and (not path.exists() or not path.samefile(pending))
+                            and note.exists() and os.path.samestat(prepared,safe(note).stat())
+                            and note.stat().st_size==prepared.st_size and note.read_bytes()==pack(meta).encode()):
+                        note.unlink()
+                except (OSError,Fault) as cleanup:
+                    failure.add_note("Could not clean up the backup descriptor: "+type(cleanup).__name__)
+                raise
         return path
 
     def get(self,table,key):

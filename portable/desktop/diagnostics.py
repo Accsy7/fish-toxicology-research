@@ -12,11 +12,18 @@ import zipfile
 # title, action, whether an unassisted network retry is appropriate
 MESSAGES = {
     "handoff": ("交接清单与备份不匹配", "请选择这次完整备份对应的交接清单，或改用导出时单独保存的 SHA-256。", False),
+    "backup_pair": ("管理备份缺件或配套说明不匹配", "请选择同时保留同名 .sqlite 和 .json 的备份。请勿改名、混用或手动补写摘要。", False),
+    "backup_limit": ("管理备份超过恢复上限", "单份管理备份的恢复上限为 16 GiB。请保留当前管理目录和历史备份。", False),
     "backup_changed": ("备份在预览后发生变化", "请重新选择原始 ZIP 并核对恢复范围。原有资料和版本已保留。", False),
     "archive_format": ("不能恢复此资料库归档", "请使用正式资料库「导出当前库」生成的完整 ZIP。示例、文件选集和个人文档备份需分开处理。", False),
     "document": ("无法处理个人文档", "请核对原件类型、大小和完整性，或重新选择有效备份。已有资料会保留。", False),
     "model": ("本机语义检索不可用", "核对本机模型服务和索引。关键词检索仍可用。", False),
     "permission": ("没有读取或写入权限", "确认该文件夹可用，或改选本人可写的本机目录。", False),
+    "dns": ("无法解析来源地址", "请检查网络连接与 DNS 设置。网络恢复后可以继续，不会重下已核对的数据块。", True),
+    "proxy_auth": ("代理服务器要求登录", "请先在系统或单位提供的代理客户端中完成身份验证，再继续任务。请勿在反馈中附上账号或密码。", False),
+    "proxy": ("无法连接代理服务器", "请核对系统代理地址和端口，确认代理服务可用后再继续。", False),
+    "portal": ("当前网络需要登录", "请先在系统浏览器中完成网络登录，再继续任务。", False),
+    "redirect": ("来源要求转到其他地址", "已停止下载。请重新核对发布清单与来源地址，保留已有断点。", False),
     "network_access": ("来源拒绝访问", "确认该版本允许下载。有获准原件时请使用本地导入。", False),
     "not_found": ("来源已移除该版本", "核对发布清单。换版前先保留现有文件。", False),
     "rate_limited": ("来源限制请求频率", "软件会按来源的等待时间重试。长时间限流可稍后继续。", True),
@@ -73,6 +80,12 @@ class Fault(Exception):
 def http_error(status, retry_after=None):
     if status in (401,403):
         code = "network_access"
+    elif status == 407:
+        code = "proxy_auth"
+    elif status == 511:
+        code = "portal"
+    elif status in (301,302,303,307,308):
+        code = "redirect"
     elif status in (404,410):
         code = "not_found"
     elif status == 429:
@@ -102,7 +115,9 @@ def classify(exc):
         return Fault("hash_mismatch","压缩文件损坏或格式不匹配。")
     if isinstance(exc,MemoryError):
         return Fault("memory")
-    if isinstance(exc,(ConnectionError,socket.gaierror,EOFError,http.client.IncompleteRead)):
+    if isinstance(exc,socket.gaierror):
+        return Fault("dns")
+    if isinstance(exc,(ConnectionError,EOFError,http.client.IncompleteRead)):
         return Fault("disconnected")
     if getattr(exc,"errno",None) in (errno.ENOSPC,getattr(errno,"EDQUOT",-1)) or getattr(exc,"winerror",None)==112:
         return Fault("space")

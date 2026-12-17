@@ -29,7 +29,7 @@ internal static class Restore {
     }
     static int Choose(){
         if(!Directory.Exists(Backups)||Directory.GetFiles(Backups,"management-*.sqlite").Length==0)
-            throw new Exception("还没有可用的管理备份。请在软件「设置」中备份管理记录。\n\n"+Backups);
+            throw new Exception("还没有可用的管理备份。请在软件「本地维护」中备份管理记录。\n\n"+Backups);
         string name;
         using(var select=new OpenFileDialog()){
             select.Title="选择管理备份，建议按修改时间排序";
@@ -43,6 +43,8 @@ internal static class Restore {
                !Regex.IsMatch(name,@"^management-[0-9]{12,16}-[0-9a-f]{8}\.sqlite$"))
                 throw new Exception("请从本机管理备份目录选择文件。\n\n"+Backups);
         }
+        if(!File.Exists(Path.ChangeExtension(Path.Combine(Backups,name),".json")))
+            throw new Exception("缺少同名的 .json 校验文件。请找回原配文件，或选择另一份完整备份。");
         string title=File.GetLastWriteTime(Path.Combine(Backups,name)).ToString("yyyy-MM-dd HH:mm:ss");
         if(MessageBox.Show("使用 "+title+" 的备份恢复任务、资料版本登记、断点和设置？\n\n"+
             "备份以后的管理记录将不再显示。现有管理文件会保留，资料库和个人导出不会被改动。\n\n"+

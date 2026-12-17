@@ -170,6 +170,67 @@ class Downloads(unittest.TestCase):
                                lambda k,d:self.events.append((k,d)),block=BLOCK,workers=workers,floor=floor)
         return obj.fetch(self.root/name,urls,sha256=EXPECTED,legacy_part=legacy)
 
+    def test_proxy_auth_tls_dns_and_connect_errors_are_distinct_and_private(self):
+        import socket
+        import ssl
+        import urllib3
+        from unittest.mock import Mock
+        from diagnostics import classify
+        web=transport.Web()
+        errors=urllib3.exceptions
+        secret="private-proxy-marker"
+        proxy="http://user:"+secret+"@proxy.invalid:8000"
+        with patch("urllib.request.getproxies",return_value={"https":proxy}), \
+                patch("urllib.request.proxy_bypass",return_value=False), \
+                patch.object(urllib3,"ProxyManager",side_effect=ValueError(proxy)), \
+                self.assertRaises(Fault) as invalid:
+            web.open(SOURCE,{},lambda:None)
+        self.assertEqual(invalid.exception.code,"proxy")
+        self.assertNotIn(secret,str(invalid.exception.public(local=True)))
+        pool=Mock()
+        dns=socket.gaierror(-2,secret)
+        self.assertEqual(classify(dns).code,"dns")
+        with patch.object(web,"_pool",return_value=pool),patch.object(web,"_admit"):
+            for exc,code,transient in [
+                (errors.ProxyError(proxy,OSError("Tunnel connection failed: 407 "+secret)),"proxy_auth",False),
+                (errors.ProxyError(proxy,OSError(secret)),"proxy",False),
+                (errors.ProxyError(proxy,ssl.SSLError(secret)),"tls",False),
+                (errors.NameResolutionError("host",None,dns),"dns",True),
+                (errors.NewConnectionError(None,secret),"disconnected",True),
+                (errors.ConnectTimeoutError(secret),"network_timeout",True),
+                (errors.SSLError(secret),"tls",False)]:
+                with self.subTest(code=code):
+                    pool.request.side_effect=exc
+                    with self.assertRaises(Fault) as failure:
+                        web.open(SOURCE,{},lambda:None)
+                    self.assertEqual(failure.exception.code,code)
+                    self.assertEqual(failure.exception.retryable,transient)
+                    self.assertNotIn(secret,str(failure.exception.public(local=True)))
+            pool.request.side_effect=None
+            for status,code in [(403,"network_access"),(407,"proxy_auth"),(511,"portal"),(302,"redirect")]:
+                reply=Mock(status=status,headers={"Location":proxy})
+                pool.request.return_value=reply
+                with self.assertRaises(Fault) as failure:
+                    web.open(SOURCE,{},lambda:None)
+                self.assertEqual(failure.exception.code,code)
+                self.assertFalse(failure.exception.retryable)
+                self.assertNotIn(secret,str(failure.exception.public(local=True)))
+                reply.release_conn.assert_called_once()
+
+    def test_tls_failure_in_body_never_rotates_to_a_mirror(self):
+        import ssl
+        from unittest.mock import Mock
+        stream=Mock()
+        stream.read.side_effect=ssl.SSLError("test-only TLS failure")
+        transfer=transport.Transfer(self.store,self.lib,self.root,self.net,lambda:None,
+                                    lambda *a,**kw:None,lambda *a:None)
+        sources=[SOURCE,ALTERNATE]
+        with self.assertRaises(Fault) as failure:
+            transfer._retry(lambda url:transfer._read(stream,1,lambda:None),sources,lambda:None)
+        self.assertEqual(failure.exception.code,"tls")
+        self.assertEqual(sources,[SOURCE,ALTERNATE])
+        stream.read.assert_called_once()
+
     def test_rate_excludes_reused_bytes_and_handles_slow_blocks(self):
         with patch.object(transport.time,"monotonic",side_effect=[0,.5,2,18,70,90]):
             meter=transport.TransferMeter()
@@ -502,7 +563,7 @@ class Downloads(unittest.TestCase):
         self.assertNotIn(BLOCK,self.net.count)
         self.assertEqual(self.net.count[0],2)
         self.assertTrue(any(k=="retry" and r["mirror"] and r["code"]=="range" for k,r in self.events))
-        for code in ("not_found","network_access","tls","source_changed"):
+        for code in ("not_found","network_access","tls","source_changed","proxy","proxy_auth","portal","redirect"):
             visited=[]
             def answer(url,headers,cancel):
                 visited.append(url)

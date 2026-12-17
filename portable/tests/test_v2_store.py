@@ -32,6 +32,88 @@ class DurableState(unittest.TestCase):
         self.assertEqual(self.store.claim()['id'],key)
         return key
 
+    def test_management_backup_only_publishes_complete_pairs_and_preserves_other_writers(self):
+        import errno
+        from unittest.mock import patch
+        from store_v2 import publish
+        from recovery_v2 import manifest, validate
+        first=self.store.backup()
+        folder=first.parent
+        existing={p.name:p.read_bytes() for p in folder.iterdir()}
+
+        def stop(part,target):
+            if target.suffix==".sqlite":
+                self.assertFalse(target.exists())
+                self.assertEqual(json.loads(target.with_suffix(".json").read_bytes())["file"],target.name)
+                raise OSError(errno.ENOSPC,"synthetic out of space")
+            publish(part,target)
+
+        with patch("store_v2.atomic",side_effect=OSError(errno.ENOSPC,"metadata full")), self.assertRaises(OSError):
+            self.store.backup()
+        with patch("store_v2.publish",side_effect=stop), self.assertRaises(OSError) as full:
+            self.store.backup()
+        self.assertEqual(classify(full.exception).code,"space")
+        self.assertEqual({p.name:p.read_bytes() for p in folder.iterdir()},existing)
+
+        def collision(part,target):
+            if target.suffix==".sqlite":
+                target.write_bytes(b"separate concurrent writer")
+            publish(part,target)
+
+        with patch("store_v2.publish",side_effect=collision), self.assertRaises(FileExistsError):
+            self.store.backup()
+        other,=[p for p in folder.iterdir() if p.name not in existing]
+        self.assertEqual(other.read_bytes(),b"separate concurrent writer")
+        self.assertFalse(other.with_suffix(".json").exists())
+        with self.assertRaises(Fault) as unpaired:
+            manifest(self.home,other.name)
+        self.assertEqual(unpaired.exception.code,"backup_pair")
+        for name,content in existing.items():
+            self.assertEqual((folder/name).read_bytes(),content)
+        final=self.store.backup()
+        db,meta=manifest(self.home,final.name)
+        validate(db)
+        self.assertEqual(hashlib.sha256(db.read_bytes()).hexdigest(),meta["sha256"])
+
+    def test_management_backup_keeps_one_snapshot_during_live_commits(self):
+        from contextlib import closing
+        from unittest.mock import patch
+        import shutil
+        second=self.top/"第二个合成库"
+        second.mkdir()
+        key=self.store.connect(second,"attached",select=False)
+        disk=shutil.disk_usage
+
+        def update(folder):
+            self.store.select(key)
+            return disk(folder)
+
+        with patch("store_v2.shutil.disk_usage",side_effect=update):
+            path=self.store.backup()
+        self.assertEqual(self.store.selected(),key)
+        with closing(sqlite3.connect(path.as_uri()+"?mode=ro&immutable=1",uri=True)) as db:
+            self.assertEqual(db.execute("SELECT value FROM settings WHERE key='selected'").fetchone()[0],self.lib)
+        with patch("store_v2.MAX_MANAGEMENT_BACKUP",1),self.assertRaises(Fault) as limit:
+            self.store.backup()
+        self.assertEqual(limit.exception.code,"backup_limit")
+        self.assertEqual({p.name for p in path.parent.iterdir()},{path.name,path.with_suffix(".json").name})
+
+    def test_management_restore_rejects_missing_mixed_or_invalid_descriptor(self):
+        from recovery_v2 import manifest
+        backup=self.store.backup()
+        other=self.store.backup()
+        descriptor=backup.with_suffix(".json")
+        original=descriptor.read_bytes()
+        for bad in (b"",b"{",b"[]",b"x"*4097,other.with_suffix(".json").read_bytes(),
+                    pack(dict(json.loads(original),sha256="not-a-digest")).encode()):
+            descriptor.write_bytes(bad)
+            with self.assertRaises(Fault) as refused:
+                manifest(self.home,backup.name)
+            self.assertEqual(refused.exception.code,"backup_pair")
+        descriptor.write_bytes(original)
+        self.assertEqual(manifest(self.home,backup.name)[0],backup)
+        self.assertEqual(self.store.selected(),self.lib)
+
     def test_disappearing_history_and_zero_length_file_are_not_reinitialized(self):
         db=self.store.db
         elsewhere=db.with_suffix(".offline")

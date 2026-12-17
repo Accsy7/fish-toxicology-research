@@ -280,6 +280,7 @@ function recoveryAction(j){
   };
   if(["missing","hash_mismatch","bad_index"].includes(code)&&["verify_library","verify","audit"].includes(j.kind)&&!sample())
     return btn("ws-restore-library","从备份修复","secondary")+btn("goto","核对版本","link","versions");
+  if(["proxy","proxy_auth","portal"].includes(code))return btn("retry","处理后继续","secondary",j.id);
   if(code==="response_invalid")return btn("retry","重新核对并继续","secondary",j.id);
   if(code==="busy"||code==="locked")return btn("retry","重新检查","secondary",j.id);
   if(j.kind==="migrate_library")return btn("migrate","重选位置","link")+btn("retry","处理后继续","secondary",j.id);

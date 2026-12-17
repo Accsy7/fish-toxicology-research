@@ -12,7 +12,7 @@ import tempfile
 sys.path.insert(0,str(Path(__file__).resolve().parent))
 from diagnostics import Fault, classify
 from library_v2 import lease
-from store_v2 import SCHEMA, atomic, pack, read_object, safe, tick, uid, validate_state
+from store_v2 import MAX_MANAGEMENT_BACKUP, SCHEMA, atomic, pack, read_object, safe, tick, uid, validate_state
 
 NAME=re.compile(r"management-[0-9]{12,16}-[0-9a-f]{8}\.sqlite")
 
@@ -21,10 +21,21 @@ def manifest(manager,name):
     if not NAME.fullmatch(name):
         raise Fault("unsafe_path")
     db=safe(manager/"backups"/name,file=True)
-    meta=read_object(db.with_suffix(".json"),4096)
-    if (meta.get("file")!=name or meta.get("schema")!=SCHEMA or not meta.get("sha256")
-            or meta.get("bytes")!=db.stat().st_size or not 0<db.stat().st_size<=16*1024**3):
-        raise Fault("damaged_state","备份文件与对应说明不一致。")
+    try:
+        meta=read_object(db.with_suffix(".json"),4096)
+    except Fault as exc:
+        if exc.code not in ("missing","source_invalid"):
+            raise
+        raise Fault("backup_pair") from exc
+    except (ValueError,RecursionError) as exc:
+        raise Fault("backup_pair") from exc
+    size=db.stat().st_size
+    if size>MAX_MANAGEMENT_BACKUP:
+        raise Fault("backup_limit")
+    if (meta.get("file")!=name or meta.get("schema")!=SCHEMA or
+            not isinstance(meta.get("sha256"),str) or not re.fullmatch("[a-f0-9]{64}",meta["sha256"]) or
+            type(meta.get("bytes")) is not int or meta["bytes"]!=size or size<=0):
+        raise Fault("backup_pair")
     return db,meta
 
 

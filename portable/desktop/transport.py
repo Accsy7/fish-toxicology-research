@@ -16,7 +16,7 @@ import urllib.parse
 import urllib.request
 
 from diagnostics import Fault, classify, http_error
-from store_v2 import atomic, pack, safe, identity
+from store_v2 import atomic, pack, safe, identity, publish
 
 MIB=1024**2
 GIB=1024**3
@@ -107,15 +107,6 @@ def digests(path,cancel,report=None,*,blocks=None):
     return sha.hexdigest(),md5.hexdigest()
 
 
-def publish(part,target):
-    # A second writer must never be overwritten on a race.
-    if os.name=="nt":
-        safe(part).rename(safe(target))
-    else:
-        os.link(safe(part),safe(target))
-        part.unlink()
-
-
 class Web:
     def __init__(self):
         import urllib3
@@ -132,8 +123,14 @@ class Web:
             if proxy not in self.pools:
                 arguments=dict(num_pools=10,maxsize=5,block=True,ssl_context=self.context,
                               timeout=self.urllib3.Timeout(connect=8,read=20),retries=False)
-                self.pools[proxy]=(self.urllib3.ProxyManager(proxy,**arguments) if proxy
-                                   else self.urllib3.PoolManager(**arguments))
+                if proxy:
+                    try:
+                        self.pools[proxy]=self.urllib3.ProxyManager(proxy,**arguments)
+                    except (ValueError,self.urllib3.exceptions.HTTPError):
+                        # Library errors may include the full proxy URL and credentials.
+                        raise Fault("proxy") from None
+                else:
+                    self.pools[proxy]=self.urllib3.PoolManager(**arguments)
             return self.pools[proxy]
 
     def _admit(self,host,cancel):
@@ -155,11 +152,27 @@ class Web:
         try:
             reply=pool.request("GET",url,headers={"Accept-Encoding":"identity","User-Agent":"FishToxicology/2",**headers},
                                preload_content=False,decode_content=False,redirect=False,pool_timeout=20)
-        except self.urllib3.exceptions.SSLError:
-            raise Fault("tls") from None
-        except self.urllib3.exceptions.TimeoutError:
-            raise Fault("network_timeout") from None
-        except self.urllib3.exceptions.HTTPError:
+        except self.urllib3.exceptions.HTTPError as exc:
+            errors=self.urllib3.exceptions
+            reason=exc.reason if isinstance(exc,errors.MaxRetryError) else exc
+            if isinstance(reason,errors.ProxyError):
+                cause=reason.original_error
+                if isinstance(cause,(errors.SSLError,ssl.SSLError)):
+                    raise Fault("tls") from None
+                # A failed HTTPS CONNECT can carry 407 inside an OSError.
+                # Inspect only the status. Never retain proxy details.
+                auth=getattr(cause,"status",None)==407 or re.search(r"(?i)\b(?:failed|status):?\s*407\b",str(cause))
+                raise Fault("proxy_auth" if auth else "proxy") from None
+            if isinstance(reason,(errors.SSLError,ssl.SSLError)):
+                raise Fault("tls") from None
+            # NameResolutionError derives from NewConnectionError, which in
+            # turn derives from ConnectTimeoutError. Check them in that order.
+            if isinstance(reason,errors.NameResolutionError):
+                raise Fault("dns") from None
+            if isinstance(reason,errors.NewConnectionError):
+                raise Fault("disconnected") from None
+            if isinstance(reason,(errors.TimeoutError,TimeoutError)):
+                raise Fault("network_timeout") from None
             raise Fault("disconnected") from None
         if reply.status not in (200,206):
             error=http_error(reply.status,after(reply.headers))
@@ -327,6 +340,8 @@ class Transfer:
             except TimeoutError:
                 raise Fault("network_timeout") from None
             except Exception as err:
+                if isinstance(err,ssl.SSLError) or type(err).__name__=="SSLError":
+                    raise Fault("tls") from None
                 if type(err).__name__ in ("ReadTimeoutError","TimeoutError"):
                     raise Fault("network_timeout") from None
                 raise Fault("disconnected") from None
