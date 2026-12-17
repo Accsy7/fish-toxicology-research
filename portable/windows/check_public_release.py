@@ -102,24 +102,56 @@ def verify_followup_reports(release):
     repo = "Accsy7/fish-toxicology-research"
     docs = "49892fee2736556974a71d270835547814643ec4"
     source = "463a347bb5e28d730f293017ca1886dd4e581e98"
+    proof = "https://github.com/Accsy7/fish-toxicology-research/attestations/82689377"
+    subjects = ["structures.json", "public-desktop-release.json", "SHA256SUMS.txt"]
+    workflow = "published.yml"
+    if CURRENT:
+        docs = "40e295e72b1746a9341c4cc9b8b56e0137b25faa"
+        source = "49c0fab2084cccc941afd335ab7234453ec0d9c3"
+        proof = "https://github.com/Accsy7/fish-toxicology-research/attestations/82729922"
+        subjects = ["public-desktop-release.json", "sender.json", "restart.json", "restored.json", "verification.json",
+                    "interruption.json", "transfer.json", "performance.json", "SHA256SUMS.txt"]
+        workflow = "portable.yml"
     directory = "docs/verification/" + TAG
     base_url = f"https://raw.githubusercontent.com/{repo}/{docs}/{directory}/"
     assert f"https://github.com/{repo}/tree/{docs}/{directory}" in release["body"]
-    assert "https://github.com/Accsy7/fish-toxicology-research/attestations/82689377" in release["body"]
+    assert proof in release["body"]
     checks = ["--repo", repo, "--source-digest", source, "--source-ref", "refs/heads/fix/portable-v2",
-              "--signer-workflow", repo + "/.github/workflows/published.yml", "--deny-self-hosted-runners"]
+              "--signer-workflow", repo + "/.github/workflows/" + workflow, "--deny-self-hosted-runners"]
     with tempfile.TemporaryDirectory(dir=TEMP) as work:
         folder = Path(work)
-        subjects = ["structures.json", "public-desktop-release.json", "SHA256SUMS.txt"]
         for name in [*subjects, "provenance.jsonl", "attestation-url.txt", "trusted-root.jsonl"]:
             (folder / name).write_bytes(download(base_url + name, 2**20))
-        assert (folder / "attestation-url.txt").read_text().strip() == "https://github.com/Accsy7/fish-toxicology-research/attestations/82689377"
+        assert (folder / "attestation-url.txt").read_text().strip() == proof
         bundle = ["--bundle", str(folder / "provenance.jsonl"),
                   "--custom-trusted-root", str(folder / "trusted-root.jsonl")]
         for name in subjects:
             verify = ["gh", "attestation", "verify", str(folder / name), *checks]
             subprocess.run(verify, check=True, timeout=90)
             subprocess.run([*verify, *bundle], check=True, timeout=90)
+        if CURRENT:
+            rows = (folder / "SHA256SUMS.txt").read_text(encoding="utf-8").splitlines()
+            expected = [hashlib.sha256((folder / n).read_bytes()).hexdigest() + "  " + n
+                        for n in subjects if n.endswith(".json")]
+            assert sorted(rows) == sorted(expected)
+            records = {name[:-5]: json.loads((folder / name).read_bytes()) for name in subjects if name.endswith(".json")}
+            public = records.pop("public-desktop-release")
+            assert public["tag"] == TAG and public["commit"] == public["tag_commit"] == COMMIT
+            assert public["source_run"] == RUN and public["run"] == "50008261709" and public["exercise_commit"] == source
+            assert public["anonymous"] and public["public_instructions_verified"] and public["records_verified"] == 19
+            assert {f["name"]: f["sha256"] for f in public["files"]} == FILES
+            for record in records.values():
+                assert record["exercise_commit"] == source and record["run"] == public["run"] and record["commit"] == COMMIT
+                assert record["setup_sha256"] == FILES[SETUP] and record["published"] and record["synthetic"]
+                assert record["distribution_sha256"] == public["distribution_sha256"] and not record["private_library_accepted"]
+            sent, received = records["sender"], records["restart"]
+            report = records["verification"]["report"]
+            assert received["media_detached"] and received["verified_files"] == sent["files"] == report["files"]
+            assert report["verified_recovery"] and report["handoff_checked"] and report["archive_sha256"] == sent["sha256"]
+            assert report["restarted"] and report["readback_ok"] and records["transfer"]["damaged_block_refetched"]
+            print("PUBLIC_HANDOFF_ARCHIVE_VERIFIED", public["run"], len(subjects), "subjects", sent["files"], "synthetic files")
+            return dict(run=public["run"], source=source, archive_commit=docs, online=True, offline=True,
+                        synthetic=True, private_library_accepted=False, files=sent["files"])
         s = json.loads((folder / subjects[0]).read_bytes())
         p = json.loads((folder / subjects[1]).read_bytes())
         assert s["version"] == TAG[1:] and p["tag"] == TAG and p["source_run"] == RUN
@@ -222,7 +254,7 @@ def main():
             image = Path("docs/assets/desktop-" + local + ".png").read_bytes()
             assert hashlib.sha256(image).hexdigest() == desktop["screenshots"][source + ".png"]
         verify_public_instructions(details, z)
-    audit = None if CURRENT else verify_followup_reports(release)
+    audit = verify_followup_reports(release)
     receipt = dict(tag=TAG, commit=COMMIT, source_run=RUN, page=page, anonymous=True,
                    followup=audit, public_instructions_verified=True, exercise_commit=os.environ["GITHUB_SHA"],
                    pinned_setup=FILES[SETUP], release_id=RELEASE_ID, previews=[pair[0] for pair in previews],
