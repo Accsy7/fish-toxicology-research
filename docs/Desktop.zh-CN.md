@@ -10,6 +10,8 @@
 
 本版安装包 SHA-256 为 `0367ad2a2bc22f0ee46fff280fd30a7f435e0163de26efb2261b7e6656977f65`。[原始构建](https://github.com/Accsy7/fish-toxicology-research/actions/runs/49990660727)与[独立复核](https://github.com/Accsy7/fish-toxicology-research/actions/runs/50000658648/job/154129553851)核对了安装包、指南及 19 份回执。证明包里的 `public_release: false` 记录构建当时的状态。桌面卸载程序随安装包提供，清单所列独立旧版工具无需下载。
 
+[发布后复核](verification/v2.0.0-rc.10/README.md)从公开页面取回安装包，在两台 Windows 主机间恢复 15,112 份合成文件。实际接收仍需移走备份介质，重开并核验自己的资料库。
+
 ## 第一次查询
 
 1. 运行安装包，从 Windows 开始菜单打开 FishToxicology。程序会在浏览器里打开本机界面。无需另装 Python 或 AI 插件。

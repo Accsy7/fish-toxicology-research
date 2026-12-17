@@ -1,0 +1,259 @@
+{
+  "synthetic": true,
+  "private_library_accepted": false,
+  "version": "2.0.0-rc.10",
+  "commit": "6b268e257efb0a36264d9996c41d57707799ccb0",
+  "exercise_commit": "49c0fab2084cccc941afd335ab7234453ec0d9c3",
+  "published": true,
+  "windows_build": 20348,
+  "setup_sha256": "0367ad2a2bc22f0ee46fff280fd30a7f435e0163de26efb2261b7e6656977f65",
+  "distribution_sha256": "6055f63551f6c13356e4ecc7deeef0fa95dbdc0f2f873c7f1ddceffe266732ea",
+  "installed_files": 539,
+  "tier": "full",
+  "run": "50008261709",
+  "report": {
+    "additional": [],
+    "archive_matches": true,
+    "archive_sha256": "967bf747493b1bc56942366362aaf7899c184663c99860a740378498b6e88048",
+    "bytes": 2322646265,
+    "changed": [],
+    "checks": [
+      {
+        "formats": [
+          "xlsx",
+          "sql"
+        ],
+        "kind": "species",
+        "ok": true,
+        "rows": 5
+      },
+      {
+        "formats": [
+          "csv"
+        ],
+        "kind": "names",
+        "ok": true,
+        "rows": 1
+      },
+      {
+        "formats": [
+          "csv"
+        ],
+        "kind": "ecotox",
+        "ok": true,
+        "rows": 1
+      },
+      {
+        "formats": [
+          "csv"
+        ],
+        "kind": "reactome",
+        "ok": true,
+        "rows": 2
+      },
+      {
+        "formats": [
+          "csv"
+        ],
+        "kind": "goa",
+        "ok": true,
+        "rows": 1
+      },
+      {
+        "formats": [
+          "csv"
+        ],
+        "kind": "cid",
+        "ok": true,
+        "rows": 1
+      },
+      {
+        "formats": [
+          "csv"
+        ],
+        "kind": "pubchem",
+        "ok": true,
+        "rows": 1
+      },
+      {
+        "kind": "sdf",
+        "ok": true
+      },
+      {
+        "kind": "pdf",
+        "ok": true
+      },
+      {
+        "kind": "personal",
+        "ok": true
+      }
+    ],
+    "components": [
+      {
+        "component": "base",
+        "files": 400,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "personal",
+        "files": 2,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "names",
+        "files": 259,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "documents",
+        "files": 66,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "pubchem",
+        "files": 6,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "bioassay",
+        "files": 7,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "ecotox",
+        "files": 3,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "pathways",
+        "files": 7,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "archive",
+        "files": 1,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "legacy-epa-toxval",
+        "files": 1105,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "legacy-fulltext",
+        "files": 1105,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "legacy-kegg-local",
+        "files": 1106,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "legacy-molecular-sources",
+        "files": 1105,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "legacy-originals",
+        "files": 1105,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "legacy-rebuilt-sources",
+        "files": 1105,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "legacy-source-catalogs",
+        "files": 1105,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "legacy-toxref",
+        "files": 1105,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "legacy-ecotox",
+        "files": 1104,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "legacy-reactome-goa",
+        "files": 1104,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "legacy-activity-source",
+        "files": 1104,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "legacy-bioassay-snapshots",
+        "files": 1104,
+        "missing": 0,
+        "skipped": 0
+      },
+      {
+        "component": "legacy-synonym-source",
+        "files": 1104,
+        "missing": 0,
+        "skipped": 0
+      }
+    ],
+    "coverage_complete": true,
+    "file_integrity": true,
+    "file_only": [
+      "archive",
+      "legacy-activity-source",
+      "legacy-bioassay-snapshots",
+      "legacy-ecotox",
+      "legacy-epa-toxval",
+      "legacy-fulltext",
+      "legacy-kegg-local",
+      "legacy-molecular-sources",
+      "legacy-originals",
+      "legacy-reactome-goa",
+      "legacy-rebuilt-sources",
+      "legacy-source-catalogs",
+      "legacy-synonym-source",
+      "legacy-toxref"
+    ],
+    "files": 15112,
+    "handoff_checked": true,
+    "has_baseline": true,
+    "inactive": [],
+    "inventory_compared": true,
+    "inventory_sha256": "3d6fd6cc6a142d7442b4e828de19aef60808ce90f2d2bb18b23c1147758d6381",
+    "notes": [],
+    "readback_ok": true,
+    "restarted": true,
+    "schema": 2,
+    "scope": "active_files",
+    "tables": 34,
+    "utc": "2026-12-17T08:34:00+00:00",
+    "verified_recovery": true,
+    "version": "2.0.0-rc.10"
+  }
+}
