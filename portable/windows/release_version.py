@@ -16,3 +16,15 @@ def windows_file_version(version):
     # Keep existing candidate numbers. The final build sorts after every RC
     # for this patch and before the first RC of the following patch.
     return ".".join((major, minor, patch, rc or str(STABLE)))
+
+
+def write_product_attributes(path, version):
+    """Give every project-owned C# program the same Windows product identity."""
+    native = windows_file_version(version)
+    path.write_text(
+        'using System.Reflection;\n'
+        '[assembly: AssemblyProduct("FishToxicology Desktop")]\n'
+        f'[assembly: AssemblyFileVersion("{native}")]\n'
+        f'[assembly: AssemblyInformationalVersion("{version}")]\n',
+        encoding="ascii",
+    )

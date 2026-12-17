@@ -166,7 +166,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Signed Inno compilation failed' }
     $setup = Join-Path $out.FullName "FishToxicology-Setup-$version-x64.exe"
     Confirm-FileSignature $setup
-    & (Join-Path $PSScriptRoot 'check_file_versions.ps1') -Root $tree -Setup $setup
+    & (Join-Path $PSScriptRoot 'check_file_versions.ps1') -Root $tree -Setup $setup -Legacy $legacy
     $record = [ordered]@{
         schema=1
         commit=$env:GITHUB_SHA
@@ -189,6 +189,7 @@ try {
         $process = Start-Process -FilePath $setup -WindowStyle Hidden -ArgumentList $arguments -Wait -PassThru
         if ($process.ExitCode -ne 0) { throw "Test-only setup failed: $($process.ExitCode)" }
         Confirm-InstalledSignatures $install
+        & (Join-Path $PSScriptRoot 'check_file_versions.ps1') -Root $install -Setup $setup -Legacy $legacy -NativeUninstaller (Join-Path $install 'maintenance/unins000.exe')
         if ((Get-FileHash -LiteralPath (Join-Path $install 'distribution.json')).Hash -ne (Get-FileHash -LiteralPath $manifestPath).Hash) {
             throw 'Installed manifest does not match the signed staging set'
         }

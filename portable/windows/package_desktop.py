@@ -16,7 +16,7 @@ sys.path.insert(0,str(SOURCE/'desktop'))
 from store_v2 import VERSION
 
 sys.path.insert(0,str(HERE))
-from release_version import windows_file_version
+from release_version import windows_file_version, write_product_attributes
 from desktop_inventory import FILENAME, PYTHON_URL, PYTHON_SHA, RDKIT, build_inventory
 
 FILE_VERSION=windows_file_version(VERSION)
@@ -221,9 +221,7 @@ def compile_windows(work,dest):
     run([COMPILER,"/nologo","/target:exe","/reference:System.Drawing.dll","/out:"+str(builder),HERE/"BuildIcon.cs"])
     run([builder,icon,work,SOURCE/"desktop/ui/medaka-filled.png"])
     info=work/"Product.cs"
-    info.write_text('using System.Reflection; [assembly: AssemblyProduct("FishToxicology")] '
-                    '[assembly: AssemblyFileVersion("'+FILE_VERSION+'")] '
-                    '[assembly: AssemblyInformationalVersion("'+VERSION+'")]','utf8')
+    write_product_attributes(info,VERSION)
     compiler+=["/win32icon:"+str(icon)]
     run(compiler+["/define:DESKTOP_V2","/out:"+str(dest/"FishToxicology.exe"),
                   SOURCE/"launcher/Launcher.cs",SOURCE/"launcher/StartupWindow.cs",info])

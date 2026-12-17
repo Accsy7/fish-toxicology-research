@@ -13,6 +13,9 @@ import zipfile
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
 from dialog_qa import wizard
+from release_version import write_product_attributes
+sys.path.insert(0,str(HERE.parent/"desktop"))
+from store_v2 import VERSION
 CSC=Path(os.environ["SystemRoot"])/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 
 
@@ -21,7 +24,10 @@ def compile_tool(dest,fixture=None):
           "/reference:System.Web.Extensions.dll","/reference:System.IO.Compression.dll","/out:"+str(dest),str(HERE/"LegacyRemoval.cs")]
     if fixture:
         args.extend(["/define:FIXTURE",str(fixture)])
-    subprocess.run(args,check=True)
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        metadata=Path(tmp)/"Product.cs"
+        write_product_attributes(metadata,VERSION)
+        subprocess.run(args+[str(metadata)],check=True)
 
 
 def check():

@@ -41,10 +41,10 @@ jobs:
       github.repository == 'Accsy7/fish-toxicology-research' &&
       ((github.event_name == 'push' && (github.ref == 'refs/heads/fix/portable-v2' || github.ref == 'refs/heads/main') &&
       (contains(github.event.head_commit.message, '[desktop-pilot]') || contains(github.event.head_commit.message, '[desktop-scale]') ||
-       contains(github.event.head_commit.message, '[published-handoff]'))) ||
+       contains(github.event.head_commit.message, '[signpath-check]') || contains(github.event.head_commit.message, '[published-handoff]'))) ||
       (github.event_name == 'workflow_dispatch' && (inputs.windows_signing || inputs.qualification == 'released' || inputs.qualification == 'pilot' || inputs.qualification == 'full')))
     runs-on: windows-2025
-    timeout-minutes: 18
+    timeout-minutes: 24
     env:
       PYTHONUTF8: '1'
       FISH_ISOLATED_LIBRARY_QA: '1'
@@ -66,6 +66,16 @@ jobs:
       - name: Rehearse rejection of malformed signing settings without cloud access
         if: ${{ !inputs.windows_signing }}
         run: ./portable/windows/check_signing_config.ps1 -Rehearse
+      - name: Rehearse both SignPath artifact exchanges and reject modified responses without a service account
+        if: ${{ !inputs.windows_signing }}
+        run: ./portable/windows/signpath.ps1 -Stage Rehearse
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !inputs.windows_signing }}
+        with:
+          name: signpath-offline-rehearsal
+          path: ${{ runner.temp }}/signpath-rehearsal.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Exercise all seven signature positions in isolation
         if: ${{ !inputs.windows_signing }}
         run: ./portable/windows/sign_windows.ps1 -Mode Rehearse
@@ -296,8 +306,15 @@ jobs:
           abort "incorrect public version" unless !release['draft'] && release['tag_name'] == 'v2.0.0-rc.10'
           assets = release.fetch('assets').map { |a| a.fetch('browser_download_url') }
           abort "missing release files" unless assets.length >= 4
+          policy = File.read('CODE_SIGNING.md')
+          abort "missing signing scope" unless policy.include?("SignPath Foundation") && policy.include?("(PRIVACY.md)")
+          %w[CODE_SIGNING.md PRIVACY.md].each do |page|
+            abort "missing release policy link" unless release.fetch('body').include?("/blob/main/#{page})")
+          end
+          abort "missing release policy" unless release.fetch('body').include?('Code signing policy')
           %w[README.md README.zh-CN.md docs/Desktop.en.md docs/Desktop.zh-CN.md].each do |path|
             guide = File.read(path)
+            abort "missing policy link in #{path}" unless %w[CODE_SIGNING.md PRIVACY.md].all? { |page| guide.include?("#{page})") } && guide.include?('Code signing policy')
             %w[.exe .pdf .zip .txt].each do |suffix|
               abort "#{path} has no published #{suffix} link" unless assets.any? { |url| url.end_with?(suffix) && guide.include?("(#{url})") }
             end

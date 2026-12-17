@@ -5,6 +5,11 @@
 #ifdef SignWindows
 SignTool=FishRelease
 SignedUninstaller=yes
+#else
+#ifdef SignPathCache
+SignedUninstaller=yes
+SignedUninstallerDir={#SignPathCache}
+#endif
 #endif
 AppId=FishToxicology.Desktop.{#BuildVersion}
 AppName=FishToxicology
@@ -37,6 +42,7 @@ AppMutex=Local\FishToxicology-Desktop-v2
 SetupLogging=no
 SetupIconFile={#BuildRoot}\software\app\FishToxicology.ico
 VersionInfoVersion={#FileVersion}
+VersionInfoProductName=FishToxicology Desktop
 VersionInfoProductVersion={#FileVersion}
 VersionInfoProductTextVersion={#BuildVersion}
 VersionInfoDescription=FishToxicology desktop
