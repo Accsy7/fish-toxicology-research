@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全问题 · Report a vulnerability privately
+    url: https://github.com/Accsy7/fish-toxicology-research/security/advisories/new
+    about: 涉及数据泄露或安装包安全时请私密报告。Please keep sensitive details out of public issues.
