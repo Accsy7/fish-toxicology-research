@@ -6,6 +6,8 @@
 
 安装前核对安装包的 SHA-256 和 [GitHub 构建证明](https://github.com/Accsy7/fish-toxicology-research/attestations/82703815)。本版还没有 Windows 可信发布者签名，系统可能显示「未知发布者」。摘要不符或来源存疑时停止安装。请保留系统防护。
 
+[代码签名政策 · Code signing policy](../CODE_SIGNING.md) · [隐私政策](../PRIVACY.md)
+
 在安装包所在目录打开 PowerShell，运行 `Get-FileHash .\FishToxicology-Setup-2.0.0-rc.10-x64.exe -Algorithm SHA256`。对照上方「附件摘要」中同名文件的一行。要核对构建者和源码提交，按[发布说明](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.10)中的命令验证。
 
 本版安装包 SHA-256 为 `0367ad2a2bc22f0ee46fff280fd30a7f435e0163de26efb2261b7e6656977f65`。[原始构建](https://github.com/Accsy7/fish-toxicology-research/actions/runs/49990660727)与[独立复核](https://github.com/Accsy7/fish-toxicology-research/actions/runs/50000658648/job/154129553851)核对了安装包、指南及 19 份回执。证明包里的 `public_release: false` 记录构建当时的状态。桌面卸载程序随安装包提供，清单所列独立旧版工具无需下载。

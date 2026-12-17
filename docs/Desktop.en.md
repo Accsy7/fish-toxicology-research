@@ -6,6 +6,8 @@
 
 Check the installer’s SHA-256 and [GitHub build provenance](https://github.com/Accsy7/fish-toxicology-research/attestations/82703815) before installing. This prerelease has no trusted Windows publisher signature. Windows may show “Unknown publisher”. Stop if the digest or source is unexpected. Keep system protections enabled.
 
+[Code signing policy](../CODE_SIGNING.md) · [Privacy policy](../PRIVACY.md)
+
 Open PowerShell in your download folder. Run `Get-FileHash .\FishToxicology-Setup-2.0.0-rc.10-x64.exe -Algorithm SHA256` and compare the result with the installer line in Checksums above. To verify the build workflow and source revision, follow the [release instructions](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.10).
 
 Installer SHA-256 is `0367ad2a2bc22f0ee46fff280fd30a7f435e0163de26efb2261b7e6656977f65`. The [original build](https://github.com/Accsy7/fish-toxicology-research/actions/runs/49990660727) and [independent verification](https://github.com/Accsy7/fish-toxicology-research/actions/runs/50000658648/job/154129553851) cover the installer, guide and 19 records. The `public_release: false` field describes the build before manual publication. The desktop uninstaller is bundled in Setup. The separate legacy tool listed in the manifest is unnecessary.
