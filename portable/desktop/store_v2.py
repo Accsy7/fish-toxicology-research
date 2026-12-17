@@ -16,7 +16,7 @@ from types import SimpleNamespace
 
 from diagnostics import Fault, classify
 
-VERSION = "2.0.0-rc.10"
+VERSION = "2.0.0-rc.11"
 SCHEMA = 2
 MAX_MANAGEMENT_BACKUP = 16*1024**3
 KINDS = {"migrate_library","verify_library","catalog_zip","base_media","restore_library","repair_library","adopt_legacy","personal_import","personal_index","personal_restore","personal_embed","export_library","audit","names_local","names_online","ecotox","ecotox_local","bioassay","pathways","pubchem","documents","base","verify","rollback","example","archive"}

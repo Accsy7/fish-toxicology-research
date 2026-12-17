@@ -495,7 +495,7 @@ jobs:
           path: ${{ runner.temp }}/current-public-setup/*.exe
           if-no-files-found: error
           retention-days: 1
-      - name: Recheck the rc.9 upgrade baseline and its separate SDF reports
+      - name: Recheck the historical rc.9 release and its separate SDF reports
         if: >-
           github.repository == 'Accsy7/fish-toxicology-research' &&
           (contains(github.event.head_commit.message, '[check-desktop-release]') ||
@@ -598,7 +598,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Retrieve the hash-pinned public rc.9 installer for upgrade QA
+      - name: Retrieve the hash-pinned public rc.10 installer for upgrade QA
         id: archive
         run: |
           python -I -B -X utf8 portable/windows/previous_candidate.py
@@ -607,14 +607,14 @@ jobs:
         if: steps.archive.outputs.rebuild == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 050c5c2d2ea6a3cf11e55912e49316f9a56a3207
-          path: history/rc9
+          ref: 6b268e257efb0a36264d9996c41d57707799ccb0
+          path: history/rc10
           persist-credentials: false
       - name: Rebuild the actual prior candidate for upgrade QA
         if: steps.archive.outputs.rebuild == 'true'
         run: |
-          $env:GITHUB_SHA = "050c5c2d2ea6a3cf11e55912e49316f9a56a3207"
-          python -I -B -X utf8 history/rc9/portable/windows/package_desktop.py "$env:RUNNER_TEMP\previous"
+          $env:GITHUB_SHA = "6b268e257efb0a36264d9996c41d57707799ccb0"
+          python -I -B -X utf8 history/rc10/portable/windows/package_desktop.py "$env:RUNNER_TEMP\previous"
       - name: Check the bundled interface syntax
         run: |
           Get-ChildItem portable/desktop/ui/*.js | ForEach-Object {
@@ -771,7 +771,7 @@ jobs:
       (github.ref == 'refs/heads/fix/portable-v2' || github.ref == 'refs/heads/main') &&
       ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[check-sources]') ||
       contains(github.event.head_commit.message, '[source-streams]'))) ||
-      (github.event_name == 'workflow_dispatch' && (inputs.public_metadata || inputs.publisher_digests)))
+      (github.event_name == 'workflow_dispatch' && (inputs.public_metadata || inputs.publisher_digests || inputs.windows_signing)))
     # Share the public-network slot with the opt-in full SDF audit.
     concurrency:
       group: published-sdf-serial
@@ -784,7 +784,7 @@ jobs:
       FISH_CHECK_PUBLIC_METADATA: '1'
       VERIFIED_EXE: ${{ needs.desktop.outputs.setup }}
       VERIFIED_MANIFEST: ${{ needs.desktop.outputs.distribution }}
-      BULK: ${{ (inputs.publisher_digests || contains(github.event.head_commit.message, '[source-streams]')) && 'yes' || 'no' }}
+      BULK: ${{ (inputs.windows_signing || inputs.publisher_digests || contains(github.event.head_commit.message, '[source-streams]')) && 'yes' || 'no' }}
     outputs:
       bulk: ${{ env.BULK }}
     steps:
@@ -1149,10 +1149,12 @@ jobs:
           merge-multiple: true
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: public-desktop-release
+          name: published-rc-readback
           path: evidence/records
       - name: Bind the tested binaries and illustrated guide to this run and its cross-host records
         env:
+          PUBLISHER: ${{ vars.FISH_PUBLISHER }}
+          PROTECTED: ${{ github.ref_protected }}
           SOURCES: ${{ needs.publishers.result }}
           BULK: ${{ needs.publishers.outputs.bulk }}
           TRUST: ${{ inputs.windows_signing && 'true' || 'false' }}
@@ -1197,7 +1199,10 @@ jobs:
               require(legacy[key]==historical[key])
           prior = data['public-desktop-release']
           require(prior['anonymous'] and prior['run']==env['GITHUB_RUN_ID'] and prior['page_http']==200)
-          require(prior['screenshots_bound'] and len(prior['files'])==4 and prior['records_verified']==15)
+          require(prior['screenshots_bound'] and len(prior['files'])==4 and prior['records_verified']==19)
+          require(prior['exercise_commit']==env['GITHUB_SHA'] and prior['public_instructions_verified'])
+          require(prior['commit']==prior['tag_commit']=='6b268e257efb0a36264d9996c41d57707799ccb0')
+          require(prior['pinned_setup']=='0367ad2a2bc22f0ee46fff280fd30a7f435e0163de26efb2261b7e6656977f65')
           require(prior['commit']==prior['provenance']['source'] and prior['provenance']['hosted'])
           require(prior['provenance']['online']==prior['provenance']['offline'] and len(prior['provenance']['online'])==4)
           require(all(f['http']==200 and f['size']>0 and re.fullmatch('[a-f0-9]{64}',f['sha256']) for f in prior['files']))
@@ -1235,6 +1240,7 @@ jobs:
           require(received['media_detached'] and data['restored']['wrong_digest_rejected'])
           report = data['verification']['report']
           require(report['verified_recovery'] and report['archive_sha256']==sent['sha256'])
+          require(report['backup_origin']=={k:sent['handoff'][k] for k in ('version','versions_sha256','archive_bytes')})
           require(report['handoff_checked'] and report['inventory_compared'] and data['restored']['wrong_handoff_rejected'])
           require(all(sent['handoff'][k]==report[k] for k in ('files','bytes','inventory_sha256','components')))
           require(sent['handoff']['archive_sha256']==sent['sha256'] and sent['handoff']['archive_bytes']==sent['bytes'])
@@ -1305,10 +1311,10 @@ jobs:
           components = desktop['components']
           require(components['tests']>=11 and components['names']['rows']==250000)
           require(components['shards']==dict(initial=2,changed=1,requests=3,physical_files=3,versions=2))
-          require(desktop['published_prior'] and desktop['prior_version']=='2.0.0-rc.9')
+          require(desktop['published_prior'] and desktop['prior_version']=='2.0.0-rc.10')
           require(prior['tag']=='v'+desktop['prior_version'])
           require([f['sha256'] for f in prior['files'] if f['name'].endswith('.exe')]==[desktop['prior_setup']])
-          require(desktop['prior_setup']=='c66f346b8929b42ea2307361025a617e446c9c2e588cf6740223b57d7f92b253')
+          require(desktop['prior_setup']=='0367ad2a2bc22f0ee46fff280fd30a7f435e0163de26efb2261b7e6656977f65')
           require(all(desktop[k] is True for k in ('prior_reopened','prior_query_preserved','in_place_reinstall',
                   'cross_volume','management_recovery','selector_loss_blocked','uninstall_retained_data')))
           require(len(desktop['screenshots'])==15 and all(re.fullmatch('[a-f0-9]{64}',s) for s in desktop['screenshots'].values()))
@@ -1319,7 +1325,7 @@ jobs:
                   ('prior_to_current','prior_media_detached','current_to_prior','cold_readback',
                    'detached_selection_refused','source_reconnected','paged_inventory','handoff_both_ways',
                    'digest_only_readback','modified_handoffs_rejected','returned_receipt',
-                   'receipt_mismatch_blocked','receipt_manual_distinguished')))
+                   'receipt_mismatch_blocked','receipt_manual_distinguished','backup_origin_checked')))
           require(all(re.fullmatch('[a-f0-9]{64}',compatibility[k]) for k in
                   ('prior_sha256','current_sha256','inventory_sha256')))
           require(desktop['metrics']['receiptWidths']==[320,390,600,760,1440])
@@ -1348,13 +1354,17 @@ jobs:
           require(desktop['version_resources']==5 and sign['windows_file_version']==native==desktop['windows_file_version'])
           require(sign['commit']==env['GITHUB_SHA'] and sign['version']==version and sign['run']==env['GITHUB_RUN_ID'])
           if trust:
+              require(env['BULK']=='yes' and env['PROTECTED']=='true' and env['GITHUB_REF']=='refs/heads/main')
+              require(env['PUBLISHER'].strip() and sign['signer'] in ('signpath-foundation','microsoft-artifact-signing'))
               require(sign['timestamp_required'] and sign['setup']==env['SETUP'].lower() and sign['legacy']==env['TOOL'].lower())
           else:
               require(sign['tampering_detected'] and sign['untrusted_rejected'] and sign['installed_uninstaller_checked'])
               require(sign['setup']!=env['SETUP'].lower() and sign['legacy']!=env['TOOL'].lower())
+          require(trust or '-rc.' in version)
           manifest = dict(schema=1,version=version,repository=env['GITHUB_REPOSITORY'],source=env['GITHUB_SHA'],
                           ref=env['GITHUB_REF'],run=env['GITHUB_RUN_ID'],attempt=env['GITHUB_RUN_ATTEMPT'],
                           workflow=env['GITHUB_WORKFLOW_REF'],sha256=subjects,windows_authenticode=trust,
+                          windows_publisher=env['PUBLISHER'] if trust else None,
                           publisher_streams_checked=env['BULK']=='yes',
                           qualification='hosted-synthetic',private_library_accepted=False,public_release=False,
                           records={p.name:digest(p) for p in sorted(records.iterdir())})
@@ -1435,9 +1445,31 @@ jobs:
             portable/desktop/store_v2.py
             portable/windows/check_evidence.ps1
             portable/windows/verify_evidence.ps1
+            portable/windows/prepare_delivery.py
           sparse-checkout-cone-mode: false
-      - name: Download the attested outputs as data only and reject a modified inventory
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: Independently verify, stage and reopen the exact download files without publishing
+        id: consumer
         env:
           GH_TOKEN: ${{ github.token }}
           PROOF_RESULT: ${{ needs.provenance.result }}
+          REQUIRE_WINDOWS: ${{ inputs.windows_signing && 'true' || 'false' }}
+          FISH_PUBLISHER: ${{ vars.FISH_PUBLISHER }}
         run: ./portable/windows/check_evidence.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.consumer.outputs.ready == 'yes'
+        with:
+          name: windows-distribution
+          path: ${{ runner.temp }}/ready/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.consumer.outputs.ready == 'yes'
+        with:
+          name: delivery-review
+          path: ${{ runner.temp }}/delivery-review.json
+          if-no-files-found: error
+          retention-days: 90

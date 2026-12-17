@@ -6,15 +6,41 @@ function openReceiptComparison(){
   const digest=value=>typeof value==="string"&&/^[a-f0-9]{64}$/.test(value);
   const number=value=>Number.isSafeInteger(value)&&value>=0;
   const group=value=>typeof value==="string"&&/^[a-z][a-z0-9-]{0,63}$/.test(value);
+  const version=v=>typeof v==="string"&&/^\d{1,5}\.\d{1,5}\.\d{1,5}(?:-rc\.\d{1,5})?$/.test(v);
+  const fileOnly=c=>c==="archive"||c.startsWith("legacy-");
+  const reads=new Map([
+    ["base",["species"]],["names",["names"]],["personal",["personal"]],["pubchem",["pubchem","sdf"]],
+    ["bioassay",["cid"]],["ecotox",["ecotox"]],["pathways",["reactome","goa"]]
+  ]);
+  function coverage(b){
+    const kinds=new Set(b.checks.map(c=>c.kind));
+    const declared=new Set(b.file_only);
+    if(kinds.size!==b.checks.length||declared.size!==b.file_only.length)return false;
+    for(const {component:key} of b.components){
+      if(fileOnly(key)){
+        if(!declared.delete(key))return false;
+      }else if(key==="documents"){
+        if(!kinds.delete("pdf")&&!kinds.delete("original"))return false;
+      }else if(!reads.has(key)||!reads.get(key).every(kind=>kinds.delete(kind)))return false;
+    }
+    return kinds.size===0&&declared.size===0;
+  }
   function valid(r,ticket){
-    if(!r||r.scope!=="active_files"||typeof r.version!=="string"||!/^\d{1,5}\.\d{1,5}\.\d{1,5}(?:-rc\.\d{1,5})?$/.test(r.version)||
+    if(!r||r.scope!=="active_files"||!version(r.version)||
        !number(r.files)||!number(r.bytes)||
        !digest(r.inventory_sha256)||!Array.isArray(r.components)||r.components.length>128||
        !r.components.every(c=>group(c?.component)&&number(c.files)&&number(c.missing)&&number(c.skipped))||
        new Set(r.components.map(c=>c.component)).size!==r.components.length||
-       r.components.reduce((total,c)=>total+c.files,0)!==r.files)return false;
+       !r.components.length||!r.files||r.components.some(c=>c.files>r.files))return false;
+    // Multiple components may use the same file. Count each path once in
+    // the archive and once per referencing component in the inventory.
+    const references=r.components.reduce((total,c)=>total+c.files,0);
+    if(!number(references)||references<r.files)return false;
     if(ticket)return r.format==="FishToxicology.handoff"&&r.schema===1&&digest(r.archive_sha256)&&
       digest(r.versions_sha256)&&number(r.archive_bytes)&&r.archive_bytes>0&&r.files>0;
+    const origin=r.backup_origin;
+    if(origin!==undefined&&(!origin||!version(origin.version)||!digest(origin.versions_sha256)||
+       !number(origin.archive_bytes)||origin.archive_bytes<1))return false;
     return r.schema===2&&(r.archive_sha256===null||digest(r.archive_sha256))&&
       typeof r.utc==="string"&&Number.isFinite(Date.parse(r.utc))&&
       ["verified_recovery","has_baseline","file_integrity","archive_matches","inventory_compared",
@@ -26,6 +52,8 @@ function openReceiptComparison(){
   function compare(a,b){
     if(!b.has_baseline||!b.archive_sha256)return ["pending","没有恢复记录","请接收方在恢复后的资料库中重新核验。"];
     if(a.archive_sha256!==b.archive_sha256)return ["different","不是同一份备份","请确认两份 JSON 对应同一份整库 ZIP。"];
+    if(b.backup_origin&&["version","versions_sha256","archive_bytes"].some(k=>a[k]!==b.backup_origin[k]))
+      return ["different","原备份信息不同","请核对备份版本、归档大小和版本摘要，重新选择原交接清单。"];
     const components=new Map(b.components.map(c=>[c.component,c]));
     const same=a.components.length===components.size&&a.components.every(c=>
       ["files","missing","skipped"].every(k=>components.get(c.component)?.[k]===c[k]));
@@ -38,9 +66,11 @@ function openReceiptComparison(){
     if(!b.checks.length)return ["pending","仅完成文件核对","当前回执没有查询或原件回读记录。"];
     if(!b.verified_recovery||b.readback_ok!==true||!empty(b.notes)||b.checks.some(c=>!c.ok))
       return ["pending","接收方核验未通过","请查看接收方回执中的回读明细和待处理项。"];
+    if(!coverage(b))return ["pending","回读范围不完整","请重新核验，确认每个可查询组件都有对应的回读记录。"];
     const method=b.handoff_checked?"恢复前已比对清单。":"恢复时仅使用摘要，本次已补比清单。";
     const only=b.file_only.length?"其中 "+nfmt(b.file_only.length)+" 个组件仅核对文件。":"";
-    return ["matched","清单与回执一致",nfmt(a.files)+" 份启用文件，"+nfmt(b.checks.length)+" 项回读通过。"+only+method];
+    const note=b.backup_origin?"":"旧记录未包含原备份版本摘要。";
+    return ["matched","清单与回执一致",nfmt(a.files)+" 份启用文件，"+nfmt(b.checks.length)+" 项回读通过。"+only+method+note];
   }
 
   const row=(id,title,label)=>'<li class="item"><div class="copy"><h3>'+title+
@@ -69,6 +99,11 @@ function openReceiptComparison(){
         add("交接清单 · "+label+" SHA-256　"+a[key],"path");
         add("核验回执 · "+label+" SHA-256　"+(b[key]||"无记录"),"path");
       }
+    }
+    if(b.backup_origin){
+      const src=b.backup_origin;
+      add("原备份版本 "+src.version+"　·　"+nfmt(src.archive_bytes)+" 字节");
+      add("原版本清单 SHA-256　"+src.versions_sha256,"path");
     }
     origin.hidden=false;
   }

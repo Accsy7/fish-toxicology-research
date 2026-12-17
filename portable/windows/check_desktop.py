@@ -22,6 +22,7 @@ if (os.name!="nt" or os.environ.get("GITHUB_ACTIONS")!="true"
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
 from dialog_qa import wizard
+from previous_candidate import HISTORY, PRIOR_COMMIT, FILE_SHA as PRIOR_HASH
 from release_version import windows_file_version
 from desktop_inventory import FILENAME, build_inventory
 TEMP=Path(os.environ["RUNNER_TEMP"])
@@ -160,10 +161,8 @@ def uninstall(interactive=False):
         raise AssertionError("Stale uninstall registration")
 
 
-HISTORY="2.0.0-rc.9"
 PRIOR=INSTALLED.parent/HISTORY
 OLDER=PRIOR/"FishToxicology.exe"
-PRIOR_HASH="c66f346b8929b42ea2307361025a617e446c9c2e588cf6740223b57d7f92b253"
 PREVIOUS=TEMP/"previous"
 PRIOR_SETUP=PREVIOUS/"dist"/("FishToxicology-Setup-"+HISTORY+"-x64.exe")
 
@@ -171,14 +170,14 @@ PRIOR_SETUP=PREVIOUS/"dist"/("FishToxicology-Setup-"+HISTORY+"-x64.exe")
 def install_prior():
     assert not PRIOR.exists() and HISTORY!=VERSION
     if os.environ.get("PRIOR_RELEASE_REQUIRED")=="1":
-        assert hashof(PRIOR_SETUP)==PRIOR_HASH,"Full qualification needs the actual published rc.9 installer"
+        assert hashof(PRIOR_SETUP)==PRIOR_HASH,"Full qualification needs the actual published rc.10 installer"
     rebuild=PREVIOUS/"product/distribution.json"
     if not rebuild.exists():
         assert hashof(PRIOR_SETUP)==PRIOR_HASH
     subprocess.run([PRIOR_SETUP,"/VERYSILENT","/SUPPRESSMSGBOXES","/SP-","/NORESTART"],timeout=120,check=True)
     subprocess.run([PRIOR/"Uninstall.exe","--check-registration"],timeout=20,check=True)
     manifest=json.loads((PRIOR/"distribution.json").read_bytes())
-    assert manifest["version"]==HISTORY and manifest["commit"]=="050c5c2d2ea6a3cf11e55912e49316f9a56a3207"
+    assert manifest["version"]==HISTORY and manifest["commit"]==PRIOR_COMMIT
     assert not manifest["private_materials"]
     for item in manifest["files"]:
         assert hashof(PRIOR/item["path"])==item["sha256"]
@@ -304,10 +303,13 @@ def verify_rollback(key):
             proof=installed_job(api,restored,"verify_library")["verification"]
             assert proof["verified_recovery"] and proof["restarted"] and proof["files"]==file_count
             assert proof["inventory_compared"] and proof["handoff_checked"]
+            origin={k:prior_saved["handoff"][k] for k in ("version","versions_sha256","archive_bytes")}
+            assert proof["backup_origin"]==origin
             assert proof["inventory_sha256"]==manual["inventory_sha256"]
             api("select",library=digest_only)
             legacy_proof=installed_job(api,digest_only,"verify_library")["verification"]
             assert legacy_proof["verified_recovery"] and not legacy_proof["handoff_checked"]
+            assert legacy_proof["backup_origin"]==origin
             assert legacy_proof["inventory_sha256"]==proof["inventory_sha256"]
             api("select",library=restored)
             assert {c["kind"] for c in proof["checks"]}=={"names","personal"}
@@ -355,11 +357,11 @@ def verify_rollback(key):
     subprocess.run([PRIOR/"maintenance/unins000.exe","/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"],
                    timeout=100,check=True)
     assert not OLDER.exists() and all(hashof(p)==sha for p,sha in before.items())
-    print("PASS: rc.9 to current and back, historic generation and query, interactive setup, cancel and uninstall")
+    print("PASS: rc.10 to current and back, historic generation and query, interactive setup, cancel and uninstall")
     print("PASS: installed cross-version ZIP restore in both directions, including cold read after detaching source")
     return dict(files=file_count,prior_to_current=True,prior_media_detached=True,current_to_prior=True,
                 detached_selection_refused=True,source_reconnected=True,paged_inventory=True,
-                returned_receipt=True,receipt_mismatch_blocked=True,receipt_manual_distinguished=True,
+                returned_receipt=True,backup_origin_checked=True,receipt_mismatch_blocked=True,receipt_manual_distinguished=True,
                 prior_sha256=prior_saved["sha256"],current_sha256=current_saved["sha256"],
                 inventory_sha256=proof["inventory_sha256"],cold_readback=True,
                 handoff_both_ways=True,digest_only_readback=True,modified_handoffs_rejected=True)
@@ -526,7 +528,7 @@ def main():
             print("\nSHA-256 `"+digest+"`\n",file=report)
             print("- 当前账户安装、同版修复、托盘启动、异常恢复、静默卸载及保留资料均通过。",file=report)
             prior="原安装包" if hashof(PRIOR_SETUP)==PRIOR_HASH else "固定提交重构建"
-            print("- 已验证 rc.9（"+prior+"）接续、回退、图形安装和卸载确认。使用合成资料。",file=report)
+            print("- 已验证 rc.10（"+prior+"）接续、回退、图形安装和卸载确认。使用合成资料。",file=report)
             trust="已复核 Windows 发布者签名和时间戳" if os.environ.get("WINDOWS_SIGNED")=="true" else "无 Windows 发布者签名"
             print("- "+trust+"。接收机实库和发布决定另行确认。",file=report)
 

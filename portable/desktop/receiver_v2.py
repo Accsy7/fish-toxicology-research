@@ -2,6 +2,7 @@
 from datetime import datetime, timezone
 import hashlib
 import json
+import re
 
 from assets_v2 import member, signature
 from catalogue_v2 import Snapshot
@@ -171,6 +172,17 @@ def verify_library(ctx):
                  inventory_sha256=digest,inventory_compared=compared,
                  handoff_checked=bool(transfer and transfer.get("handoff_checked")),
                  restarted=restarted,changed=changed,additional=extra,components=groups,checks=checks,notes=notes)
+    # Earlier installations saved only the file inventory. Do not infer
+    # the original archive metadata from the current app or destination.
+    if transfer and "backup_origin" in transfer:
+        origin=transfer["backup_origin"]
+        if (not isinstance(origin,dict) or not isinstance(origin.get("version"),str)
+                or not re.fullmatch(r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(?:-rc\.[0-9]{1,5})?",origin["version"])
+                or not isinstance(origin.get("versions_sha256"),str)
+                or not re.fullmatch(r"[0-9a-f]{64}",origin["versions_sha256"])
+                or type(origin.get("archive_bytes")) is not int or origin["archive_bytes"]<1):
+            raise Fault("archive_format")
+        receipt["backup_origin"]={k:origin[k] for k in ("version","versions_sha256","archive_bytes")}
     summary=("恢复核验通过。" if passed else notes[0] if notes else
              "本次仅核对文件，未做查询抽查。" if not checks else "查询与导出抽查通过，未比较备份。" if any(c.get("formats") for c in checks)
              else "原件或文档抽查通过，未比较备份。")

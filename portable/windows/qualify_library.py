@@ -390,6 +390,8 @@ def receive(stage):
         handoff=json.loads(os.environ["HANDOFF"])
         assert proof["handoff_checked"] and proof["inventory_compared"]
         assert all(proof[k]==handoff[k] for k in ("inventory_sha256","components","files","bytes"))
+        if not ORIGIN:
+            assert proof["backup_origin"]=={k:handoff[k] for k in ("version","versions_sha256","archive_bytes")}
         assert all(c["ok"] for c in proof["checks"])
         assert proof["schema"]==2 and proof["file_integrity"] and proof["readback_ok"]
         assert proof["coverage_complete"] and proof["has_baseline"] and not proof["inactive"]

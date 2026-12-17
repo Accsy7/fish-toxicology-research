@@ -41,7 +41,8 @@ def header(archive):
             raise bad
         body=json.loads(archive.read(HEADER),object_pairs_hook=unique)
         if (body["format"]!="FishToxicology.library.v2" or body["scope"]!="all" or
-                body["example"] is not False or not body["files"] or not body["receipts"]):
+                body["example"] is not False or not body["files"] or not body["receipts"] or
+                not re.fullmatch(r"[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(?:-rc\.[0-9]{1,5})?",body["software"])):
             raise bad
         if len(members)!=len(body["files"])+1 or len({m.filename.casefold() for m in members})!=len(members):
             raise bad
@@ -399,6 +400,7 @@ def restore(ctx):
             return repair(ctx,z,source,before,sha)
     with zipfile.ZipFile(source) as z:
         doc=header(z)
+        archive_bytes=source.stat().st_size
         root,destinations,observed,separate=prepare_restore(ctx,doc,sha)
         reused=len(observed)
         with tempfile.TemporaryDirectory(dir=root,prefix="preparing-") as td:
@@ -432,7 +434,11 @@ def restore(ctx):
     _,digest=inventory(doc["receipts"])
     if inventory({c["component"]:c["receipt"] for c in changes})[1]!=digest:
         raise Fault("archive_format","恢复后的组件或文件摘要与备份清单不符。")
-    transfer=dict(session=ctx.service.session,sha256=sha,files=len(destinations),
+    # Restored revision IDs change with the new directory. Retain the source
+    # version digest separately, never the source names or document paths.
+    origin=dict(version=doc["software"],archive_bytes=archive_bytes,
+                versions_sha256=signature(doc["versions"]))
+    transfer=dict(session=ctx.service.session,sha256=sha,files=len(destinations),backup_origin=origin,
                   bytes=sum(r["bytes"] for r in doc["files"]),inventory_sha256=digest,
                   handoff_checked=args.get("review",{}).get("via")=="handoff",
                   versions={c["component"]:c["revision"] for c in changes})

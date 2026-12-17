@@ -1,4 +1,4 @@
-FishToxicology 2.0.0-rc.10　Windows x64 候选版
+FishToxicology 2.0.0-rc.11　Windows x64 候选版
 
 从开始菜单打开 FishToxicology。浏览器连接本机服务。安装和启动均不会自动下载研究资料。
 关闭标签页后后台任务仍可运行。完全关闭时，请选择右上角或 Windows 通知区域的「退出软件」。
@@ -88,6 +88,7 @@ FishToxicology 2.0.0-rc.10　Windows x64 候选版
   缺项、跳过、另有启用或版本变化均需单独确认。旧记录没有可比对的恢复范围时，只核对启用资料。
   另行检查所需资料是否全部带走，并试读常用文献、关系图和导出。回执只覆盖当前启用的文件。
   接收方可保存核验回执。发送方在「本地维护 → 资料备份 → 核对回执」选择原交接清单和返回的核验回执。
+  新恢复的回执还会核对原备份版本、归档大小和版本摘要。不同组件共用的同一文件仅按一份计算。
   两份 JSON 只在当前窗口读取。请确认回执来源，核对文件与回读结果，保留原件。
   在「本地维护」备份管理记录。若提示损坏，请保留管理目录，完全退出后用开始菜单「恢复管理记录」
   或 Restore.exe。此备份只恢复登记、任务和设置。另行保管资料库与整库 ZIP。
@@ -95,8 +96,8 @@ FishToxicology 2.0.0-rc.10　Windows x64 候选版
   若清理文件后无法识别恢复的副本，程序会停止写入。请保留整个管理目录，按上面的方法恢复。
 
 路径和卸载
-  程序　　　　%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.10
-  卸载　　　　%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.10\Uninstall.exe
+  程序　　　　%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.11
+  卸载　　　　%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.11\Uninstall.exe
   管理记录　　%LOCALAPPDATA%\FishToxicology\Desktop2
   新建资料库　所选目录下的 FishToxicology-Library。保留 .fish-v2，任务式导出默认在 .fish-v2\exports。
   升级前备份管理记录及资料库，再完全退出。不同版本独立安装，共用管理记录，一次只打开一个。

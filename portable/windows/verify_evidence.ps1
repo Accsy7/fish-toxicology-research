@@ -8,6 +8,8 @@ param(
     [Parameter(Mandatory)][ValidatePattern('^[1-9][0-9]*$')][string]$RunId,
     [ValidateSet('refs/heads/fix/portable-v2', 'refs/heads/main')][string]$Ref = 'refs/heads/fix/portable-v2',
     [switch]$Public,
+    [switch]$RequireWindowsSignature,
+    [string]$ExpectedPublisher,
     [string]$OfflineRoot
 )
 
@@ -57,6 +59,14 @@ if ($manifest.schema -ne 1 -or $manifest.repository -cne $repo -or $manifest.wor
     $manifest.version -cne $Version -or $manifest.run -cne $RunId -or $manifest.source -cne $Commit -or
     $manifest.ref -cne $Ref) { throw 'Unexpected candidate identity' }
 
+if ($manifest.windows_authenticode -isnot [bool] -or $manifest.publisher_streams_checked -isnot [bool] -or
+    $manifest.private_library_accepted -isnot [bool] -or $manifest.private_library_accepted -or
+    $manifest.qualification -cne 'hosted-synthetic') { throw 'Unexpected qualification scope' }
+$signed = $manifest.windows_authenticode
+if (-not $signed -and ($RequireWindowsSignature -or $ExpectedPublisher -or $Version -cnotmatch '-rc\.')) {
+    throw 'A trusted Windows signature is required'
+}
+
 $names = @("FishToxicology-Setup-$Version-x64.exe", "FishToxicology-Guide-$Version.pdf", 'Uninstall.exe')
 $lines = [IO.File]::ReadAllLines((Get-DeliveryPath 'SHA256SUMS.txt'))
 $digest = (Get-FileHash -LiteralPath $manifestFile -Algorithm SHA256).Hash.ToLowerInvariant()
@@ -84,6 +94,32 @@ foreach ($name in $manifest.records.Keys) {
     }
     Confirm-DeliveryHash "records/$name" $manifest.records[$name]
 }
+$publisher = $null
+if ($signed) {
+    if (-not $IsWindows -or $Ref -cne 'refs/heads/main' -or -not $manifest.publisher_streams_checked) {
+        throw 'Signed deliveries require Windows, main and the public stream checks'
+    }
+    $publisher = $manifest.windows_publisher
+    if ($publisher -isnot [string] -or [string]::IsNullOrWhiteSpace($publisher) -or
+        ($ExpectedPublisher -and $publisher -cne $ExpectedPublisher)) { throw 'Unexpected Windows publisher' }
+    if ($entries.Name -cnotcontains 'signing.json') { throw 'Missing signing record' }
+    $record = Get-Content -LiteralPath (Get-DeliveryPath 'records/signing.json') -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable
+    if ($record.trusted -isnot [bool] -or -not $record.trusted -or $record.rehearsal -isnot [bool] -or $record.rehearsal -or
+        $record.timestamp_required -isnot [bool] -or -not $record.timestamp_required -or
+        $record.signer -cnotin @('signpath-foundation','microsoft-artifact-signing') -or
+        $record.run -cne $RunId -or $record.commit -cne $Commit -or $record.version -cne $Version -or
+        $record.setup -cne $manifest.sha256[$names[0]] -or $record.legacy -cne $manifest.sha256['Uninstall.exe']) {
+        throw 'Unexpected Windows signing record'
+    }
+    foreach ($name in @($names[0], 'Uninstall.exe')) {
+        if ($Public -and $name -ceq 'Uninstall.exe') { continue }
+        $signature = Get-AuthenticodeSignature -LiteralPath (Get-DeliveryPath $name)
+        if ($signature.Status -ne 'Valid' -or $signature.SignatureType -ne 'Authenticode' -or
+            -not $signature.TimeStamperCertificate -or -not $signature.SignerCertificate -or
+            $signature.SignerCertificate.Subject -cne $publisher) { throw "Invalid Windows publisher or timestamp for $name" }
+    }
+}
+
 [pscustomobject]@{
     Version = $Version
     Source = $Commit
@@ -91,4 +127,8 @@ foreach ($name in $manifest.records.Keys) {
     Subjects = if ($Public) { 4 } else { 5 }
     Records = $entries.Count
     Offline = [bool]$OfflineRoot
+    WindowsAuthenticode = $signed
+    Publisher = $publisher
+    PublisherStreams = $manifest.publisher_streams_checked
+    PrivateLibraryAccepted = $manifest.private_library_accepted
 }

@@ -134,7 +134,8 @@ class Documents(unittest.TestCase):
         self.assertFalse(review["partial"])
         bad=[dict(files=data["files"]+1),dict(schema=True),dict(bytes=-1),dict(components=[]),
              dict(archive_sha256="0"*64),dict(inventory_sha256="0"*64),
-             dict(archive_bytes=data["archive_bytes"]+1),dict(extra="field")]
+             dict(archive_bytes=data["archive_bytes"]+1),dict(versions_sha256="0"*64),
+             dict(version="0.0.1"),dict(extra="field")]
         for other in ["{",raw[:-1]+',"schema":1}'," "*32769]+[json.dumps(dict(data,**m)) for m in bad]:
             with self.assertRaises(Fault) as ex:
                 plan(self.app,self.key,dict(scope,handoff=other))
@@ -153,6 +154,7 @@ class Documents(unittest.TestCase):
         record=self.job("verify_library")["verification"]
         self.assertTrue(record["handoff_checked"] and record["archive_matches"] and record["inventory_compared"])
         self.assertEqual(record["inventory_sha256"],data["inventory_sha256"])
+        self.assertEqual(record["backup_origin"],{f:data[f] for f in ("archive_bytes","version","versions_sha256")})
         self.assertFalse(record["verified_recovery"])
         self.assertNotIn(note.name,json.dumps(record))
 
