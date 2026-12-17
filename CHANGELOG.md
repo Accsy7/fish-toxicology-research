@@ -1,8 +1,12 @@
 # Release notes / 版本说明
 
-## Windows Desktop 2.0.0-rc.10 · in development / 开发中
+## [Windows Desktop 2.0.0-rc.10](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.10) · prerelease / 桌面预发布版
 
-- 将 rc.9 公开原包固定为下一轮的升级和回退基准。开发构建使用独立版本目录，保留已发布的安装包和原始证明。
+[安装包 / Windows x64](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.10/FishToxicology-Setup-2.0.0-rc.10-x64.exe) · [使用说明 / Guide](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.10/FishToxicology-Guide-2.0.0-rc.10.pdf) · [构建证明 / Provenance](https://github.com/Accsy7/fish-toxicology-research/attestations/82703815) · [摘要 / SHA-256](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.10/SHA256SUMS-2.0.0-rc.10.txt)
+
+预发布版未附 Windows 可信发布者签名。The installer has GitHub provenance and no trusted Windows publisher signature.
+
+- 使用已发布的 rc.9 原包验证升级、回退与双向恢复。两个版本分目录安装，共用管理记录。
 - 交接清单在新旧版本间双向核对，保留只提供摘要时的恢复路径。GitHub 用合成资料单独运行旧工具包的安装、回退和查询测试。
 - 修复 Linux 上旧工具首次绑定尚未创建的课题目录时找不到资料的问题。Windows 安装包和程序统一核对版本号，保留正式版高于同一补丁版本下所有候选版的顺序。
 - 本地维护可用原交接清单核对接收方返回的回执，区分未重启、部分核验、文件不符和回读通过。两个 JSON 均在当前窗口读取。
@@ -10,7 +14,7 @@
 - 管理记录备份固定一次读取的快照，校验说明就绪后才显示可恢复的数据库。缺件、混用、空间不足和版本冲突单独提示。
 - 区分代理认证、网络登录、域名解析、连接失败和来源跳转。读取途中发生 TLS 错误时停止，不轮换地址。
 - 提供[独立复核步骤](portable/windows/验证与签名.md#复核-github-来源证明)。维护者可校验完整候选文件，也可核对不带旧版卸载程序的公开附件。
-- Development builds use a separate application directory, test handoff in both directions with the published rc.9 installer and exercise the legacy toolkit on synthetic data.
+- The release uses a separate application directory. Hosted checks exercised handoff in both directions with the published rc.9 installer and tested the legacy toolkit using synthetic data.
 - Compare a returned receipt with the original handoff locally. Management backups now save a consistent snapshot and flag mismatched files. Network errors distinguish proxy sign-in, portal access, DNS and TLS failures.
 - Review the direct dependency inventory, upstream advisories and Windows version ordering. The [verification script](portable/windows/verify_evidence.ps1) checks the installer, guide and extracted records without launching the application.
 

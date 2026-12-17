@@ -225,11 +225,14 @@ def main():
     audit = None if CURRENT else verify_followup_reports(release)
     receipt = dict(tag=TAG, commit=COMMIT, source_run=RUN, page=page, anonymous=True,
                    followup=audit, public_instructions_verified=True, exercise_commit=os.environ["GITHUB_SHA"],
-                   distribution_sha256=desktop["distribution_sha256"], installed_files=desktop["installed_files"],
                    pinned_setup=FILES[SETUP], release_id=RELEASE_ID, previews=[pair[0] for pair in previews],
                    page_http=200, tag_commit=tag_ref, attestation=attestation, files=records, screenshots_bound=True,
                    provenance=provenance, records_verified=len(manifest["records"]),
                    run=os.environ["GITHUB_RUN_ID"], utc=datetime.now(timezone.utc).isoformat())
+    # The rc.9 desktop record predates the per-installation inventory. Never
+    # manufacture those details or relax the rc.10 checks to read an older build.
+    if CURRENT:
+        receipt.update(distribution_sha256=desktop["distribution_sha256"], installed_files=desktop["installed_files"])
     print("PUBLIC_DESKTOP_RELEASE", json.dumps(receipt), flush=True)
     folder = TEMP / "current-public" if CURRENT else TEMP
     if CURRENT:
