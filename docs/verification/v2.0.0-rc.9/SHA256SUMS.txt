@@ -1,0 +1,2 @@
+802ee74308b9d2560e13be5b8e29c1d4781fde7b6de8f73c42e32d13e77ae9ec  public-desktop-release.json
+d58f7e0a500b7c6b09e2f3b2ed4a3955d45481d8233bc3692cd20f2c290dda54  structures.json
