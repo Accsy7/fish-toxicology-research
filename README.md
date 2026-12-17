@@ -10,6 +10,8 @@ This prerelease has a primarily Chinese interface. Download the EXE to try the b
 
 The installer and guide have [GitHub build provenance](https://github.com/Accsy7/fish-toxicology-research/attestations/82703815). The installer has no trusted Windows publisher signature yet. Check the [SHA-256](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.10/SHA256SUMS-2.0.0-rc.10.txt) before installation. [Download verification records](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.10/FishToxicology-Verification-2.0.0-rc.10.zip).
 
+[Code signing policy](CODE_SIGNING.md) · [Privacy policy](PRIVACY.md)
+
 ![Network overview of the synthetic example library, with substances, observations, species and pathway records](docs/assets/desktop-network.png)
 
 <details>

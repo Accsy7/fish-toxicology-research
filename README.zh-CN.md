@@ -10,6 +10,8 @@
 
 安装包和图文指南均有 [GitHub 构建证明](https://github.com/Accsy7/fish-toxicology-research/attestations/82703815)。安装包尚无 Windows 可信发布者签名。安装前请核对 [SHA-256](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.10/SHA256SUMS-2.0.0-rc.10.txt)。可下载[验证证明包](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.10/FishToxicology-Verification-2.0.0-rc.10.zip)。
 
+[代码签名政策 · Code signing policy](CODE_SIGNING.md) · [隐私政策](PRIVACY.md)
+
 ![示例库的 Network 关系图。选择物质或观测，再沿连线查看对应记录](docs/assets/desktop-network.png)
 
 <details>
