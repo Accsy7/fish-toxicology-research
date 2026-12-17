@@ -6,7 +6,7 @@
 
 ## Scope of the application
 
-We are preparing to use [SignPath Foundation](https://signpath.org/) for future Windows builds. The following credit applies **only to future releases explicitly identified as signed through this program**.
+We applied to [SignPath Foundation](https://signpath.org/) on 17 December 2026 for future Windows builds. Approval is pending. The following credit applies **only to future releases explicitly identified as signed through this program**.
 
 > Free code signing provided by [SignPath.io](https://signpath.io/), certificate by [SignPath Foundation](https://signpath.org/)
 
@@ -30,7 +30,7 @@ These roles define the policy for future signing. They grant no account privileg
 
 **2.0.0-rc.10 没有 Windows 发布者签名。** 当前的 [GitHub 构建证明](https://github.com/Accsy7/fish-toxicology-research/attestations/82703815)可核对安装包由哪个提交生成。请保留系统防护，来源或摘要异常时停止安装。
 
-项目正在为后续 Windows 版本准备 SignPath Foundation 开源签名申请。只有获批、完成签名并在发布页明确标注的版本，才适用上面的服务与证书署名。
+项目已于 2026 年 12 月 17 日为后续 Windows 版本提交 SignPath Foundation 开源签名申请，尚待审核。只有获批、完成签名并在发布页明确标注的版本，才适用上面的服务与证书署名。
 
 仓库所有者和有写权限的协作者维护源码。签名启用前，团队须核实 GitHub 与 SignPath 的双重验证和分工。由[仓库所有者](https://github.com/Accsy7)审核外部贡献，逐次核对提交、构建、版本、文件清单及测试结果，再手动批准签名。仅允许为公开源码构建的项目自有程序及安装包申请签名，排除第三方程序、私人资料和凭据。
 
