@@ -46,6 +46,8 @@ jobs:
     permissions:
       actions: read
       contents: read
+      # Only the dedicated scan job can write to the repository security view.
+      security-events: write
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -64,10 +66,11 @@ jobs:
       - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         id: analyze
         with:
-          upload: never
+          upload: always
           upload-database: false
-          wait-for-processing: false
-      - name: Check results without publishing SARIF, snippets or paths
+          wait-for-processing: true
+          category: /language:${{ matrix.language }}
+      - name: Retain only aggregate counts in public build evidence
         env:
           REVIEW_RESULTS: ${{ steps.analyze.outputs.sarif-output }}
           REVIEW_LANGUAGE: ${{ matrix.language }}

@@ -4,7 +4,8 @@ param([switch]$Rehearse)
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $repo = 'Accsy7/fish-toxicology-research'
-if ($env:GITHUB_REPOSITORY -cne $repo -or $env:GITHUB_ACTIONS -ne 'true' -or
+if ($env:GITHUB_REPOSITORY -cne $repo -or $env:GITHUB_REPOSITORY_ID -cne '1423275641' -or
+    $env:GITHUB_REPOSITORY_OWNER_ID -cne '244917899' -or $env:GITHUB_ACTIONS -ne 'true' -or
     $env:RUNNER_ENVIRONMENT -cne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows') {
     throw 'Original hosted Windows workflow required'
 }
@@ -16,6 +17,21 @@ function Confirm-ReleaseHead([string]$Version, [string]$Commit, $Branch, [string
         throw 'Protected main is missing or has changed'
     }
     if ("refs/tags/v$Version" -in $Tags) { throw 'Release tag already exists' }
+}
+
+function Confirm-SigningReview([object[]]$Reviews) {
+    # A bypass, an approval from another run, or a reviewer with the same
+    # display name cannot stand in for an approval of this environment.
+    $found = 0
+    foreach ($review in $Reviews) {
+        foreach ($deployment in $review.environments) {
+            if ($deployment.name -cne 'windows-signing') { continue }
+            if ($review.state -cne 'approved' -or $review.user.login -cne 'Accsy7' -or
+                $review.user.id -ne 244917899) { throw 'Unexpected signing reviewer or decision' }
+            $found++
+        }
+    }
+    if ($found -ne 1) { throw 'Expected one manual approval for windows-signing' }
 }
 
 if ($Rehearse) {
@@ -38,8 +54,34 @@ if ($Rehearse) {
         }
         throw 'A stale or unsafe signing request was accepted'
     }
-    Write-Host 'SIGNING_SOURCE_REHEARSED four rejections and a distinct prefix match'
-    return
+    $approval = @{
+        state='approved'
+        user=@{login='Accsy7'; id=244917899}
+        environments=@(@{name='windows-signing'})
+    }
+    Confirm-SigningReview @($approval)
+    foreach ($change in @(
+        @{user=@{login='Accsy7'; id=1}},
+        @{user=@{login='Other'; id=244917899}},
+        @{state='rejected'},
+        @{environments=@(@{name='unrelated'})}
+    )) {
+        $sample = $approval.Clone()
+        foreach ($key in $change.Keys) { $sample[$key] = $change[$key] }
+        try { Confirm-SigningReview @($sample) }
+        catch {
+            if ($_.Exception.Message -notin @('Unexpected signing reviewer or decision','Expected one manual approval for windows-signing')) { throw }
+            continue
+        }
+        throw 'An invalid environment approval was accepted'
+    }
+    try { Confirm-SigningReview @() }
+    catch {
+        if ($_.Exception.Message -cne 'Expected one manual approval for windows-signing') { throw }
+        Write-Host 'SIGNING_SOURCE_REHEARSED four source and five approval rejections, one distinct prefix match'
+        return
+    }
+    throw 'Approval was optional'
 }
 
 if ($env:GITHUB_REF -cne 'refs/heads/main' -or $env:GITHUB_REF_PROTECTED -cne 'true' -or
@@ -53,6 +95,9 @@ if ($staged.commit -cne $env:GITHUB_SHA -or $staged.private_materials -ne $false
     $staged.version -isnot [string] -or $staged.version -cnotmatch '^[0-9]{1,5}(\.[0-9]{1,5}){2}(-rc\.[1-9][0-9]{0,4})?\z') {
     throw 'Unexpected staged identity'
 }
+$reviews = @(gh api "repos/$repo/actions/runs/$env:GITHUB_RUN_ID/approvals" | ConvertFrom-Json)
+if ($LASTEXITCODE) { throw 'Signing review lookup failed' }
+Confirm-SigningReview $reviews
 $branch = gh api "repos/$repo/branches/main" | ConvertFrom-Json
 if ($LASTEXITCODE) { throw 'Main branch lookup failed' }
 $tags = @(gh api "repos/$repo/git/matching-refs/tags/v$($staged.version)" --jq '.[].ref')
