@@ -1,0 +1,199 @@
+name: Published desktop acceptance
+on:
+  push:
+    branches: ['fix/portable-v2']
+    paths:
+      - '.github/workflows/published.yml'
+      - 'portable/windows/verify_publisher_streams.py'
+      - 'portable/windows/isolated_install.ps1'
+      - 'portable/windows/check_public_release.py'
+  workflow_dispatch:
+    inputs:
+      full_structures:
+        description: 'Check every PubChem Compound SDF file (up to 128 GiB, sequential, digests only)'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# No schedules. A full catalogue observation must not be cancelled by another branch build.
+jobs:
+  public:
+    name: Verify the published installer, guide, proof, digests and tag
+    if: >-
+      github.repository == 'Accsy7/fish-toxicology-research' &&
+      ((github.event_name == 'push' && github.ref == 'refs/heads/fix/portable-v2' &&
+       contains(github.event.head_commit.message, '[published-structures]')) ||
+       (github.event_name == 'workflow_dispatch' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/fix/portable-v2')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Compare anonymous bytes against the original workflow and exact source revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api repos/Accsy7/fish-toxicology-research/releases/tags/v2.0.0-rc.9 > "$RUNNER_TEMP/published.json"
+          python3 -I -B portable/windows/check_public_release.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: verified-release
+          path: ${{ runner.temp }}/public-desktop-release.json
+          retention-days: 30
+          if-no-files-found: error
+
+  structures:
+    name: Stream all public SDF files through the installed rc.9 reader
+    needs: public
+    if: >-
+      (github.event_name == 'push' && contains(github.event.head_commit.message, '[published-structures]')) ||
+      (github.event_name == 'workflow_dispatch' && inputs.full_structures)
+    concurrency:
+      group: published-sdf-serial
+      cancel-in-progress: false
+    runs-on: windows-2025
+    timeout-minutes: 345
+    env:
+      PYTHONUTF8: '1'
+      FISH_ISOLATED_LIBRARY_QA: '1'
+      PRIOR_RELEASE_REQUIRED: '1'
+      FISH_PUBLISHED_ACCEPTANCE: '1'
+      VERIFIED_EXE: 'c66f346b8929b42ea2307361025a617e446c9c2e588cf6740223b57d7f92b253'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: '3.12'
+      - name: Fetch the exact verified distribution without a source fallback
+        run: |
+          python -I -B portable/windows/previous_candidate.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item -LiteralPath "$env:RUNNER_TEMP/previous/dist" -Destination "$env:RUNNER_TEMP/candidate" -Recurse
+      - name: Recheck SHA-256 and installed package identity
+        run: ./portable/windows/isolated_install.ps1
+      - name: Check the live directory, every publisher checksum, every complete stream and the final directory
+        timeout-minutes: 330
+        env:
+          FISH_PUBLISHER_DIGESTS: '1'
+          FISH_ALL_STRUCTURES: '1'
+        run: '& $env:READER -I -B -X utf8 portable/windows/verify_publisher_streams.py'
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: structure-digests
+          path: ${{ runner.temp }}/structures.json
+          retention-days: 30
+          if-no-files-found: error
+
+  proof:
+    name: Verify coverage and attest both public readbacks
+    needs: [public, structures]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      # The attesting job consumes data only. It never checks out or executes repository code.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: verified-release
+          path: evidence
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: structure-digests
+          path: evidence
+      - name: Require continuous coverage with the exact publisher checksums
+        run: |
+          python3 -I -B - <<'PY'
+          import hashlib,json,os,pathlib,re
+          root=pathlib.Path('evidence')
+          def require(value):
+              if not value:
+                  raise SystemExit('Incomplete or mismatched public audit')
+          def read(name):
+              p=root/name
+              require(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<1048576)
+              return json.loads(p.read_bytes())
+          require({p.name for p in root.iterdir()}=={'public-desktop-release.json','structures.json'})
+          p=read('public-desktop-release.json')
+          s=read('structures.json')
+          require(p['run']==s['run']==os.environ['GITHUB_RUN_ID'] and s['commit']==os.environ['GITHUB_SHA'])
+          require(p['commit']==p['tag_commit']==s['release_commit']=='050c5c2d2ea6a3cf11e55912e49316f9a56a3207')
+          require(p['tag']=='v'+s['version']=='v2.0.0-rc.9' and p['anonymous'] and p['page_http']==200)
+          require(p['source_run']=='49943797772' and p['records_verified']==15 and p['screenshots_bound'])
+          require(p['provenance']['online']==p['provenance']['offline'] and len(p['provenance']['online'])==4)
+          require([f['sha256'] for f in p['files'] if f['name'].endswith('.exe')]==[s['setup_sha256']])
+          require(s['setup_sha256']=='c66f346b8929b42ea2307361025a617e446c9c2e588cf6740223b57d7f92b253' and len(p['files'])==4)
+          require(s['ok'] and not s['raw_bytes_retained'] and not s['private_library_accepted'])
+          require(s['all_structures_verified'] and not s['whole_pubchem_downloaded'] and s['max_streams']==1)
+          d=s['sdf_catalogue']
+          rows=s['groups']['pubchem']['files']
+          require(d['directory_stable'] and 300<=len(rows)==d['checksums']==d['available']==s['publisher_checksums']<=512)
+          require(d['positions']==[f['position'] for f in rows]==list(range(1,len(rows)+1)))
+          require(all(re.fullmatch('[a-f0-9]{64}',d[k]) for k in ('listing_sha256','snapshot_sha256')))
+          require(sum(f['bytes'] for f in rows)==s['verified_bytes']<=s['byte_limit']==128*1024**3)
+          require(s['verified_bytes']>80*1024**3)
+          def identity(value):
+              canonical=json.dumps(value,ensure_ascii=True,sort_keys=True,separators=(',',':')).encode()
+              return hashlib.sha256(canonical).hexdigest()
+          fields=('modified','listed_size','md5_modified','md5_size')
+          listing={}
+          entries=[]
+          end=0
+          for f in rows:
+              m=re.fullmatch(r'Compound_(\d{9,10})_(\d{9,10})\.sdf\.gz',f['name'])
+              require(m and int(m[1])==end+1 and int(m[2])>=int(m[1]))
+              end=int(m[2])
+              require(f['validation']=='publisher-md5' and re.fullmatch('[0-9a-f]{32}',f['publisher_md5']))
+              require(re.fullmatch('[0-9a-f]{64}',f['sha256']) and 0<f['bytes']<2**31)
+              require(f['host']=='ftp.ncbi.nlm.nih.gov' and f['available']==len(rows))
+              meta=f['listing']
+              require(set(meta)==set(fields) and all(isinstance(meta[k],str) for k in fields))
+              listing[f['name']]=[meta[k] for k in fields]
+              entries.append(dict(name=f['name'],md5=f['publisher_md5'],**meta))
+          require(identity(listing)==d['listing_sha256'] and identity(entries)==d['snapshot_sha256'])
+          print('VERIFIED_CURRENT_FULL_SDF',len(rows),'files',s['verified_bytes'],'bytes',
+                sum(r['retries']+r['probe_retries'] for r in rows),'retries')
+          PY
+          (cd evidence && sha256sum *.json > SHA256SUMS.txt)
+      - id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: 'evidence/*'
+          create-storage-record: false
+      - name: Verify online and using the offline bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          ATTESTATION: ${{ steps.attest.outputs.attestation-url }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" evidence/provenance.jsonl
+          gh attestation trusted-root > evidence/trusted-root.jsonl
+          printf '%s\n' "$ATTESTATION" > evidence/attestation-url.txt
+          flags=(--repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF"
+                 --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/published.yml" --deny-self-hosted-runners)
+          for f in evidence/*.json evidence/SHA256SUMS.txt; do
+            gh attestation verify "$f" "${flags[@]}" --bundle evidence/provenance.jsonl --custom-trusted-root evidence/trusted-root.jsonl
+            for delay in 0 5 10 20 40 60; do
+              sleep "$delay"
+              if gh attestation verify "$f" "${flags[@]}"; then break; fi
+              if [[ $delay == 60 ]]; then exit 1; fi
+            done
+            echo "Verified $f"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: published-acceptance
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90

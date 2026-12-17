@@ -1,4 +1,4 @@
-# No external path or executable input. Only an artifact produced by the tested job of this run.
+# Only the same-run candidate, or the separately pinned public installer checked below.
 $ErrorActionPreference = 'Stop'
 if ($env:RUNNER_ENVIRONMENT -ne 'github-hosted' -or $env:RUNNER_OS -ne 'Windows' -or
     $env:FISH_ISOLATED_LIBRARY_QA -ne '1' -or $env:GITHUB_ACTIONS -ne 'true') {
@@ -14,12 +14,22 @@ if ($env:VERIFIED_EXE -notmatch '^[a-fA-F0-9]{64}$' -or
     (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash -ne $env:VERIFIED_EXE) {
     throw 'Missing or incorrect tested installer digest'
 }
+$expectedCommit = $env:GITHUB_SHA
+if ($env:FISH_PUBLISHED_ACCEPTANCE -eq '1') {
+    if ($env:GITHUB_REPOSITORY -ne 'Accsy7/fish-toxicology-research' -or
+        $env:GITHUB_WORKFLOW_REF -ne "Accsy7/fish-toxicology-research/.github/workflows/published.yml@$env:GITHUB_REF" -or
+        $env:GITHUB_REF -notin @('refs/heads/main', 'refs/heads/fix/portable-v2') -or
+        $version -ne '2.0.0-rc.9' -or $env:VERIFIED_EXE -ne 'c66f346b8929b42ea2307361025a617e446c9c2e588cf6740223b57d7f92b253') {
+        throw 'Unexpected public acceptance request'
+    }
+    $expectedCommit = '050c5c2d2ea6a3cf11e55912e49316f9a56a3207'
+}
 $root = Join-Path $env:LOCALAPPDATA "Programs/FishToxicology/$version"
 if (Test-Path -LiteralPath $root) { throw 'The host already contains this build' }
 $process = Start-Process -FilePath $path -WindowStyle Hidden -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/SP-','/NORESTART') -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw "Installation failed ($($process.ExitCode))" }
 $manifest = Get-Content -LiteralPath (Join-Path $root 'distribution.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-if ($manifest.commit -ne $env:GITHUB_SHA -or $manifest.version -ne $version -or $manifest.private_materials -ne $false) {
+if ($manifest.commit -ne $expectedCommit -or $manifest.version -ne $version -or $manifest.private_materials -ne $false) {
     throw 'Installed product does not match this run'
 }
 $reader = Join-Path $root 'software/app/software/runtime/python/python.exe'

@@ -216,17 +216,30 @@ def installed_backup(api,key,version):
     return archive,saved,len(info["files"])
 
 
-def restore_as_new(api,directory,source,saved,version):
-    # Use the single digest supported by older releases, never fixtures
-    # injected into the manager or a re-packaged legacy binary.
+def restore_as_new(api,directory,source,saved,version,*,handoff=True):
+    # Both installers support handoffs. Also exercise the original digest
+    # path with a separate destination and the same unmodified ZIP.
     folder=TEMP/directory
     folder.mkdir()
     dest=api("connect",kind="new",path=str(folder))["library"]
     args=dict(path=str(source),sha256=saved["sha256"])
-    plan=api("restore-plan",library=dest,args=args)
-    if version==VERSION:
-        assert plan["review"]["via"]=="digest"
-        args["review"]=plan["review"]
+    preview=dict(args)
+    if handoff:
+        ticket=saved["handoff"]
+        assert ticket["archive_sha256"]==saved["sha256"] and ticket["archive_bytes"]==source.stat().st_size
+        invalid=dict(ticket,files=ticket["files"]+1)
+        try:
+            api("restore-plan",library=dest,args=dict(args,handoff=json.dumps(invalid)))
+        except urllib.error.HTTPError as exc:
+            with exc:
+                assert json.loads(exc.read())["error"]["code"]=="handoff"
+        else:
+            raise AssertionError("Altered handoff accepted")
+        preview["handoff"]=json.dumps(ticket)
+    plan=api("restore-plan",library=dest,args=preview)
+    assert plan["review"]["via"]==("handoff" if handoff else "digest")
+    assert plan["sha256"]==saved["sha256"]
+    args["review"]=plan["review"]
     installed_job(api,dest,"restore_library",token=plan["token"],**args)
     query_prior(api,dest,version)
     return dest
@@ -255,7 +268,7 @@ def verify_rollback(key):
             note.write_text(f"Synthetic cross-version document {i}","utf8")
         installed_job(api,history,"personal_import",paths=[str(n) for n in notes])
         prior_zip,prior_saved,file_count=installed_backup(api,history,HISTORY)
-        assert "handoff" not in prior_saved
+        assert prior_saved["handoff"]["files"]==file_count
     before={p:hashof(p) for p in root.rglob("*") if p.is_file() and not p.name.endswith(".lock")}
     config={p:hashof(p) for p in (STATE/"manager").glob("*.sqlite")}
     wizard("setup",SETUP,"/LANG=en","/SP-","/NORESTART")
@@ -265,6 +278,10 @@ def verify_rollback(key):
     assert all(hashof(p)==sha for p,sha in before.items())
     with launch() as (_,api):
         assert query_prior(api,history,VERSION)==generation
+        digest_only=restore_as_new(api,"只用摘要",prior_zip,prior_saved,VERSION,handoff=False)
+        manual=installed_job(api,digest_only,"verify_library")["verification"]
+        assert manual["archive_matches"] and manual["inventory_compared"] and not manual["handoff_checked"]
+        assert manual["inventory_sha256"]==prior_saved["handoff"]["inventory_sha256"]
         restored=restore_as_new(api,"接收旧备份",prior_zip,prior_saved,VERSION)
         first=installed_job(api,restored,"verify_library")["verification"]
         assert first["archive_matches"] and not first["restarted"] and not first["verified_recovery"]
@@ -276,7 +293,13 @@ def verify_rollback(key):
             query_prior(api,restored,VERSION)
             proof=installed_job(api,restored,"verify_library")["verification"]
             assert proof["verified_recovery"] and proof["restarted"] and proof["files"]==file_count
-            assert proof["inventory_compared"] and not proof["handoff_checked"]
+            assert proof["inventory_compared"] and proof["handoff_checked"]
+            assert proof["inventory_sha256"]==manual["inventory_sha256"]
+            api("select",library=digest_only)
+            legacy_proof=installed_job(api,digest_only,"verify_library")["verification"]
+            assert legacy_proof["verified_recovery"] and not legacy_proof["handoff_checked"]
+            assert legacy_proof["inventory_sha256"]==proof["inventory_sha256"]
+            api("select",library=restored)
             assert {c["kind"] for c in proof["checks"]}=={"names","personal"}
             current_zip,current_saved,again=installed_backup(api,restored,VERSION)
             assert again==file_count and current_saved["handoff"]["inventory_sha256"]==proof["inventory_sha256"]
@@ -310,6 +333,8 @@ def verify_rollback(key):
         api("select",library=previous)
         proof_back=installed_job(api,previous,"verify_library")["verification"]
         assert proof_back["verified_recovery"] and proof_back["files"]==file_count and proof_back["readback_ok"]
+        assert proof_back["handoff_checked"] and proof_back["inventory_compared"]
+        assert proof_back["inventory_sha256"]==proof["inventory_sha256"]
         api("select",library=history)
     subprocess.run([PRIOR/"maintenance/unins000.exe","/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"],
                    timeout=100,check=True)
@@ -319,7 +344,8 @@ def verify_rollback(key):
     return dict(files=file_count,prior_to_current=True,prior_media_detached=True,current_to_prior=True,
                 detached_selection_refused=True,source_reconnected=True,paged_inventory=True,
                 prior_sha256=prior_saved["sha256"],current_sha256=current_saved["sha256"],
-                inventory_sha256=proof["inventory_sha256"],cold_readback=True)
+                inventory_sha256=proof["inventory_sha256"],cold_readback=True,
+                handoff_both_ways=True,digest_only_readback=True,modified_handoffs_rejected=True)
 
 
 def main():

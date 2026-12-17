@@ -30,18 +30,27 @@ import public_ecotox as eco
 from diagnostics import Fault, classify
 from transport import MIB, Web, response_size, version_of
 
-limit=6*1024**3
+# Full streams are opt-in and restricted to the pinned, installed public build.
+full=os.getenv("FISH_ALL_STRUCTURES")=="1"
+if full:
+    wf="Accsy7/fish-toxicology-research/.github/workflows/published.yml@"+os.environ["GITHUB_REF"]
+    if (os.environ.get("GITHUB_WORKFLOW_REF")!=wf or os.getenv("FISH_PUBLISHED_ACCEPTANCE")!="1" or
+            os.environ.get("VERIFIED_EXE")!="c66f346b8929b42ea2307361025a617e446c9c2e588cf6740223b57d7f92b253" or
+            app.parents[1].name!="2.0.0-rc.9"):
+        raise SystemExit("Use the checked public installer in the dedicated workflow")
+limit=(128 if full else 6)*1024**3
+timeout_seconds=19200 if full else 2400
 start=time.monotonic()
 http=Web()
 
 
 def stop():
-    if time.monotonic()-start>=2400:
+    if time.monotonic()-start>=timeout_seconds:
         raise Fault("network_timeout")
 
 
 def compounds():
-    """Pin the full CID catalogue with the installed reader, then read three shards."""
+    """Pin the complete directory, then select a sample or the explicit full set."""
     def progress(fields):
         if fields["completed"]%50==0:
             print("SDF_CATALOGUE",fields["completed"],fields["total"],flush=True)
@@ -55,27 +64,41 @@ def compounds():
     # silently substitute a packaged checksum cache for a network observation.
     if Path(sdf.__file__).with_name("pubchem-sdf-current-checksums.json").exists():
         raise Fault("source_invalid")
-    positions=[1,count//2+1,count]
+    positions=list(range(1,count+1)) if full else [1,count//2+1,count]
     catalogue=dict(available=count,checksums=count,positions=positions,
                    listing_sha256=snapshot["listing_id"],snapshot_sha256=snapshot["snapshot_id"],
                    listed_bytes=sum(sdf._listed_bytes(e["listed_size"]) for e in entries),
                    directory_stable=False)
     report["sdf_catalogue"]=catalogue
+    if full and (not 0<catalogue["listed_bytes"]<=limit or count>512):
+        raise Fault("source_invalid")
     for number in positions:
         entry=entries[number-1]
         url=sdf._download_url(entry)
-        response=http.open(url,{"Range":"bytes=0-0"},stop)
-        try:
-            span=re.fullmatch(r"bytes 0-0/(\d+)",response.headers.get("Content-Range",""))
-            length=int(span[1]) if response.status==206 and span else (
-                response_size(response.headers) if response.status==200 else 0)
-            if not length or not 0<length<=sdf.MAX_SHARD or response.read(1)!=b"\x1f":
-                raise Fault("source_invalid")
-            item=dict(url=url,bytes=length,md5=entry["md5"],validator=version_of(response.headers),
-                      magic=b"\x1f\x8b",available=count,position=number,
-                      split_after=min(8*MIB,length//2) if number==1 and response.status==206 else 0)
-        finally:
-            http.close(response)
+        for attempt in range(4):
+            response=None
+            try:
+                response=http.open(url,{"Range":"bytes=0-0"},stop)
+                span=re.fullmatch(r"bytes 0-0/(\d+)",response.headers.get("Content-Range",""))
+                length=int(span[1]) if response.status==206 and span else (
+                    response_size(response.headers) if response.status==200 else 0)
+                if not length or not 0<length<=sdf.MAX_SHARD or response.read(1)!=b"\x1f":
+                    raise Fault("source_invalid")
+                item=dict(url=url,bytes=length,md5=entry["md5"],validator=version_of(response.headers),
+                          magic=b"\x1f\x8b",available=count,position=number,
+                          split_after=min(8*MIB,length//2) if number==1 and response.status==206 else 0)
+                break
+            except Exception as exc:
+                fault=classify(exc)
+                if not fault.retryable or attempt==3 or (fault.retry_after or 0)>60:
+                    raise
+                time.sleep(max(2**(attempt+1),fault.retry_after or 0))
+            finally:
+                if response is not None:
+                    http.close(response)
+        if full:
+            item["listing"]={k:entry[k] for k in ("modified","listed_size","md5_modified","md5_size")}
+            item["probe_retries"]=attempt
         yield item
     if sdf._identity(sdf._listing(stop))!=catalogue["listing_sha256"]:
         raise Fault("source_changed")
@@ -144,12 +167,15 @@ def stream(row):
                 if md5:
                     md5.update(part)
                 done+=len(part)
+                # One stream at a time, with a 24 MiB/s per-file ceiling in the full audit.
+                if full:
+                    time.sleep(max(0,done/(24*MIB)-(time.monotonic()-began)))
             if response.read(1):
                 raise Fault("source_changed")
         except Exception as exc:
             fault=classify(exc)
-            if (not fault.retryable or (fault.retry_after or 0)>60 or done>=size or retries>=2 or
-                    time.monotonic()-start>=2400):
+            if (not fault.retryable or (fault.retry_after or 0)>60 or done>=size or retries>=(4 if full else 2) or
+                    time.monotonic()-start>=timeout_seconds):
                 raise
             retries+=1
             time.sleep(max(2**retries,fault.retry_after or 0))
@@ -167,7 +193,7 @@ def stream(row):
         if not resumed:
             raise Fault("response_invalid")
         item["continued_at"]=split
-    for key in ("release","available","position"):
+    for key in ("release","available","position","listing","probe_retries"):
         if key in row:
             item[key]=row[key]
     return item
@@ -177,8 +203,13 @@ report=dict(schema=1,commit=os.environ["GITHUB_SHA"],run=os.environ["GITHUB_RUN_
             setup_sha256=os.environ["VERIFIED_EXE"],utc=datetime.datetime.now(datetime.UTC).isoformat(),
             scope="sequential public publisher checksum streams",raw_bytes_retained=False,byte_limit=limit,
             whole_pubchem_downloaded=False,private_library_accepted=False,groups={})
-receipt=Path(os.environ["RUNNER_TEMP"])/"publishers.json"
-for key,count in (("names",1),("pubchem",3),("bioassay",3),("pathways",3),("ecotox",1)):
+if full:
+    report.update(scope="PubChem Compound CURRENT-Full/SDF compressed files only",version="2.0.0-rc.9",
+                  release_commit="050c5c2d2ea6a3cf11e55912e49316f9a56a3207",all_structures_verified=False,
+                  max_streams=1,max_MiB_s=24,timeout_seconds=timeout_seconds)
+receipt=Path(os.environ["RUNNER_TEMP"])/("structures.json" if full else "publishers.json")
+groups=(("pubchem",None),) if full else (("names",1),("pubchem",3),("bioassay",3),("pathways",3),("ecotox",1))
+for key,count in groups:
     result=report["groups"][key]=dict(files=[],ok=False)
     try:
         stop()
@@ -190,7 +221,21 @@ for key,count in (("names",1),("pubchem",3),("bioassay",3),("pathways",3),("ecot
             limit-=row["bytes"]
             item=stream(row)
             result["files"].append(item)
-            print("PUBLISHER_FILE",key,json.dumps(item),flush=True)
+            if full:
+                receipt.write_text(json.dumps(report,indent=2)+"\n","utf8")
+                print("SDF_FILE_OK",item["position"],item["available"],item["name"],item["bytes"],
+                      item["seconds"],item["retries"],flush=True)
+            else:
+                print("PUBLISHER_FILE",key,json.dumps(item),flush=True)
+        if full:
+            cat=report["sdf_catalogue"]
+            count=cat["available"]
+            if (not cat["directory_stable"] or count!=cat["checksums"] or
+                    [f["position"] for f in result["files"]]!=list(range(1,count+1)) or
+                    len({f["name"] for f in result["files"]})!=count or
+                    not all(f["publisher_md5"] for f in result["files"])):
+                raise Fault("source_changed")
+            report["all_structures_verified"]=True
         result["ok"]=len(result["files"])==count
     except Exception as ex:
         # Never include publisher data, parameters or exception bodies in logs.
@@ -198,9 +243,10 @@ for key,count in (("names",1),("pubchem",3),("bioassay",3),("pathways",3),("ecot
         print("PUBLISHER_ISSUE",key,result["code"],result["category"],flush=True)
     receipt.write_text(json.dumps(report,indent=2)+"\n","utf8")
 files=[r for group in report["groups"].values() for r in group["files"]]
-report.update(ok=all(group["ok"] for group in report["groups"].values()),seconds=round(time.monotonic()-start,3),
+report.update(ended_utc=datetime.datetime.now(datetime.UTC).isoformat(),
+              ok=all(group["ok"] for group in report["groups"].values()),seconds=round(time.monotonic()-start,3),
               verified_bytes=sum(r["bytes"] for r in files),publisher_checksums=sum(bool(r["publisher_md5"]) for r in files))
 receipt.write_text(json.dumps(report,indent=2)+"\n","utf8")
 print("PUBLISHER_TOTAL",report["verified_bytes"],"bytes",report["seconds"],"s",report["publisher_checksums"],"official MD5")
 if not report["ok"]:
-    raise SystemExit("One or more publisher streams were not verified. See publishers.json.")
+    raise SystemExit("One or more publisher streams were not verified. See "+receipt.name)
