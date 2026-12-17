@@ -3,7 +3,8 @@
 ## Windows Desktop 2.0.0-rc.10 · in development / 开发中
 
 - 将 rc.9 公开原包固定为下一轮的升级和回退基准。开发构建使用独立版本目录，保留已发布的安装包和原始证明。
-- Development builds use a separate application directory and verify upgrades against the published rc.9 installer.
+- 交接清单在新旧版本间双向核对，保留只提供摘要时的恢复路径。GitHub 用合成资料单独运行旧工具包的安装、回退和查询测试。
+- Development builds use a separate application directory, test handoff in both directions with the published rc.9 installer and exercise the legacy toolkit on synthetic data.
 
 ## [Windows Desktop 2.0.0-rc.9](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.9) · prerelease / 桌面预发布版
 

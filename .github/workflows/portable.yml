@@ -301,7 +301,22 @@ jobs:
           cd "$RUNNER_TEMP/offline"
           sha256sum --check SHA256SUMS.txt
           python -I -B -X utf8 -m unittest discover -s portable/tests -v
-      - run: python -B -X utf8 -m unittest discover -s maintenance -p "test_*.py" -v
+      - name: Check out the original v1.5.0 toolkit sources without data
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Accsy7/fish-toxicology-research
+          ref: 64892bfcd96ffd08fbd37c184ac72ad27b346117
+          path: legacy-source
+          sparse-checkout: toolkit
+          persist-credentials: false
+      - name: Run current toolkit tests and the separate full-workpack suite on a synthetic database
+        run: python -I -B -X utf8 maintenance/hosted_legacy.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: qualification-toolkit
+          path: ${{ runner.temp }}/toolkit.json
+          if-no-files-found: error
+          retention-days: 30
       - run: python -B -X utf8 maintenance/validate_evidence_integration.py
   browser:
     name: Recovery UI and export readback
@@ -759,7 +774,15 @@ jobs:
           names = {'sender','interruption','transfer','restored','restart','verification','performance','endurance'}
           require(all(p.is_file() and p.suffix == '.json' and p.stat().st_size < 65536 for p in records.iterdir()))
           data = {p.stem:json.loads(p.read_bytes()) for p in records.iterdir()}
-          required = names | {'signing','desktop','guide','regression','public-desktop-release'}
+          required = names | {'signing','desktop','guide','regression','public-desktop-release','toolkit'}
+          toolkit = data['toolkit']
+          require(toolkit['commit']==env['GITHUB_SHA'] and toolkit['run']==env['GITHUB_RUN_ID'])
+          legacy = toolkit['legacy']
+          require(legacy['commit']=='64892bfcd96ffd08fbd37c184ac72ad27b346117' and legacy['version']=='1.5.0')
+          require(toolkit['tests']==toolkit['software']+legacy['tests'] and toolkit['software']>=37 and legacy['tests']>=13)
+          require(legacy['verified_files']==227 and legacy['database_unchanged'] and legacy['synthetic'])
+          require(not legacy['private_library_accepted'] and not toolkit['private_library_accepted'])
+          require(legacy['skipped']==toolkit['skipped']==0 and re.fullmatch('[a-f0-9]{64}',legacy['manifest_sha256']))
           prior = data['public-desktop-release']
           require(prior['anonymous'] and prior['run']==env['GITHUB_RUN_ID'] and prior['page_http']==200)
           require(prior['screenshots_bound'] and len(prior['files'])==4 and prior['records_verified']==15)
