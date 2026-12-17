@@ -27,6 +27,7 @@ required={
     "test_validator_only_first_download_rejects_a_changed_block_before_pinning",
     "test_pinned_mirror_survives_retirement_and_resumes_without_repeating_intact_blocks",
     "test_no_range_mirror_cycle_and_no_mixed_unchecked_output",
+    "test_torn_range_header_requires_a_matching_local_checkpoint_or_empty_part",
     "test_restoration_rechecks_early_members_after_last_binding",
     "test_handoff_is_optional_private_and_bound_to_the_selected_backup",
     "test_handoff_preserves_multiplicity_coverage_and_component_boundaries",

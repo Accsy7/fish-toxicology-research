@@ -852,9 +852,10 @@ jobs:
           compatibility = desktop['compatibility']
           require(compatibility['files']>25 and all(compatibility[k] for k in
                   ('prior_to_current','prior_media_detached','current_to_prior','cold_readback',
-                   'detached_selection_refused','source_reconnected')))
+                   'detached_selection_refused','source_reconnected','paged_inventory')))
           require(all(re.fullmatch('[a-f0-9]{64}',compatibility[k]) for k in
                   ('prior_sha256','current_sha256','inventory_sha256')))
+          require(desktop['metrics']['receiptWidths']==[320,390,600,760,1440])
           handoff = desktop['metrics']['handoff']
           require(handoff['saved'] and handoff['invalid_rejected'] and handoff['retained_digest_input'])
           historical = desktop['metrics']['historical']

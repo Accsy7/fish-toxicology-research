@@ -290,7 +290,10 @@ def verify_rollback(key):
             assert api("state")["library"]==restored
     finally:
         detached.rename(root)
-    with launch() as (_,api):
+    with launch() as (host,api):
+        assert api("state")["library"]==restored
+        subprocess.run(["node",str(HERE/"desktop.cjs"),host,str(LIBRARY),str(VENUE),"inventory"],
+                       timeout=90,check=True)
         api("select",library=history)
         assert query_prior(api,history,VERSION)==generation
     wizard("desktop-cancel",REMOVE)
@@ -314,7 +317,7 @@ def verify_rollback(key):
     print("PASS: rc.8 to current and back, historic generation and query, interactive setup, cancel and uninstall")
     print("PASS: installed cross-version ZIP restore in both directions, including cold read after detaching source")
     return dict(files=file_count,prior_to_current=True,prior_media_detached=True,current_to_prior=True,
-                detached_selection_refused=True,source_reconnected=True,
+                detached_selection_refused=True,source_reconnected=True,paged_inventory=True,
                 prior_sha256=prior_saved["sha256"],current_sha256=current_saved["sha256"],
                 inventory_sha256=proof["inventory_sha256"],cold_readback=True)
 

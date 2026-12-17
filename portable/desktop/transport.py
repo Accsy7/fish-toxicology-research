@@ -193,8 +193,9 @@ class RangeBook:
         self.header=b"FTR2"+hashlib.sha256(pack([identity,metadata]).encode()).digest()
         self.cap=(metadata["size"]//metadata["block"]+3)*self.RECORD.size
 
-    def load(self):
+    def load(self,*,allow_torn_header=False):
         self.original=b""
+        self.observed_header=self.header
         if not self.path.exists():
             with self.path.open("xb") as stream:
                 stream.write(self.header)
@@ -204,7 +205,12 @@ class RangeBook:
         if self.path.stat().st_size>len(self.header)+self.cap*4:
             raise Fault("source_invalid","原分块登记超过预期大小，已保留。")
         with self.path.open("rb") as stream:
-            if stream.read(len(self.header))!=self.header:
+            self.observed_header=stream.read(len(self.header))
+            if self.observed_header!=self.header:
+                # Interrupted first registration: only an exact prefix may
+                # be rebuilt. Never infer ownership of an unregistered part.
+                if allow_torn_header and self.header.startswith(self.observed_header):
+                    return []
                 raise Fault("source_changed","断点文件与发布清单不匹配，已保留。")
             data=stream.read(self.cap*4+1)
         if len(data)>self.cap*4:
@@ -218,10 +224,10 @@ class RangeBook:
         # Carry only blocks rehashed from this .part across disks. Rebuild a
         # torn tail as well as pins committed to SQLite just before an exit.
         data=b"".join(self.RECORD.pack(n,length,bytes.fromhex(sha)) for n,length,sha in verified)
-        if data==self.original:
+        if data==self.original and self.observed_header==self.header:
             return
         with safe(self.path,file=True).open("rb") as stream:
-            if stream.read(len(self.header)+len(self.original)+1)!=self.header+self.original:
+            if stream.read(len(self.header)+len(self.original)+1)!=self.observed_header+self.original:
                 raise Fault("source_changed","断点文件已变化，已保留。")
         atomic(self.path,self.header+data)
 
@@ -418,7 +424,8 @@ class Transfer:
         prior=self.store.checkpoint(key,self.library,metadata)
         local={r["start"]:r for r in prior}
         if book:
-            hints={r["start"]:r for r in book.load()}
+            recover=bool(local) or not part.exists() or not part.stat().st_size
+            hints={r["start"]:r for r in book.load(allow_torn_header=recover)}
             prior=list({**hints,**local}.values())
         if part.exists() and part.stat().st_size>total:
             raise Fault("source_changed")
@@ -464,6 +471,8 @@ class Transfer:
             check_room(target.parent,total-verified,self.floor)
             if book:
                 book.reconcile((r["start"],r["length"],r["sha"]) for r in prior if r["start"] in confirmed)
+                if book.observed_header!=book.header:
+                    self.event("checkpoint_rebuilt",{"bytes":verified})
             checked=verified
             def persist(n,data):
                 nonlocal verified,checked

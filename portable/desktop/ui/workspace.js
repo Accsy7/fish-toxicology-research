@@ -586,12 +586,12 @@ async function workspaceAction(a,id,b){
     return
   }
   if(a==="restore-library"){
-    show("恢复整库 ZIP",`<p>选择个人资料库的完整备份。文件选集和示例包不能用于恢复。</p>
+    show("恢复整库 ZIP",`<p>请选择完整备份。文件选集和示例包不支持恢复。</p>
       ${pathField("restore-path","资料库归档","选择完整 ZIP","restore")}
-      <div class="group"><label for="restore-sha">导出时的 SHA-256</label>
+      <div class="restore-proof"><div class="group"><label for="restore-sha">导出时的 SHA-256</label>
         <span id="handoff-control">${btn("ws-handoff-load","使用交接清单","link")}</span></div>
       <input type="file" id="restore-handoff" accept=".json,application/json" hidden aria-label="交接清单">
-      <input id="restore-sha" maxlength="64" placeholder="粘贴 64 位摘要，或从交接清单填入" autocomplete="off">
+      <textarea id="restore-sha" rows="2" maxlength="128" placeholder="粘贴 64 位摘要，或从交接清单填入" autocomplete="off" autocapitalize="off" spellcheck="false"></textarea></div>
       <p class="hint">请使用备份时单独保存的可信清单或摘要。恢复时逐份核对，保留原件和旧版。</p>`,
       btn("close","取消")+btn("ws-restore-plan","查看范围","primary"));
     const picker=$("#restore-handoff"),field=$("#restore-sha"),control=$("#handoff-control");
@@ -626,14 +626,16 @@ async function workspaceAction(a,id,b){
     if(!picker.isConnected||!modal.open||w!==work||picker.handoff!==selected||$("#restore-path").value!==requested||
        $("#restore-sha").value.trim().toLowerCase()!==sha256)return;
     w.restore={path,sha256,token:plan.token,review:plan.review};
-    show("核对恢复范围",`<div data-workspace-confirm><p>${nfmt(plan.files)} 个文件　·　原件 ${bytes(plan.total)}　·　可用 ${bytes(state.space.free)}</p>
-      ${selected?"<p class=\"muted\">交接清单与归档目录一致。开始后再核对整个 ZIP 的摘要。</p>":""}
+    show("核对恢复范围",`<div data-workspace-confirm>
+      <p class="restore-filename" title="${esc(path)}">${esc(path.split(/[\\/]/).pop())}</p>
+      <p>${nfmt(plan.files)} 个文件　·　原件 ${bytes(plan.total)}　·　可用 ${bytes(state.space.free)}</p>
+      ${selected?"<p class=\"muted\">交接清单与归档目录一致。</p>":""}
       ${plan.partial.length?`<p class="notice amber">备份时有缺项或跳过的文件　${esc(plan.partial.map(c=>labels[c.component]||c.component).join("、"))}。仅恢复已收录内容。</p>`:""}
       <ul class="picker restore-versions">${plan.sources.map(c=>`<li><span>${esc(labels[c.component]||c.component)}　·　${nfmt(c.count)} 份
         <small>当前 ${revisionText(c.current)}　归档 ${revisionText(c.incoming)}</small></span>${badge(c.current===c.incoming?"同版另存":c.active?"切换并保留旧版":"新增版本",c.current===c.incoming?"":c.active?"amber":"green")}</li>`).join("")}</ul>
       ${plan.retained.length?`<p>以下资料保持不变　${esc(plan.retained.map(k=>labels[k]||k).join("、"))}</p>`:""}
       ${plan.can_repair?`<p>文件清单与当前版本相符。可只补回缺失或损坏的文件，按需另存索引配套文件，原件保留。</p>`:""}
-      <p class="path">将另存于 ${esc(current().location)}。预览只读清单，恢复时会核对完整摘要。路径变化可能生成新的版本号。</p></div>`,
+      <p class="path">将另存于 ${esc(current().location)}。恢复时核对完整摘要，路径变化可能生成新的版本号。</p></div>`,
       btn("close","取消")+(plan.can_repair?btn("ws-repair-start","仅修复异常文件","primary"):"")+btn("ws-restore-start","核对并恢复",plan.can_repair?"secondary":"primary"));return
   }
   if(a==="repair-start")return task("repair_library",work.restore);

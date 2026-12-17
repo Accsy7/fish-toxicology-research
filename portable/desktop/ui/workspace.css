@@ -475,7 +475,7 @@ dialog.global-search[open]{display:flex;flex-direction:column}
 #modal .d-foot{background:#fff}
 @media(max-width:760px){
   .checks li{grid-template-columns:minmax(0,1fr) auto}
-  .checks li span{grid-row:2;grid-column:1/-1}
+  .task .checks li span{grid-row:2;grid-column:1/-1}
   .checks li>button.link{grid-area:1/2}
   .welcome .data-primary-format{min-height:0}
   .welcome-paths{gap:16px;padding-top:0}
@@ -510,6 +510,14 @@ dialog.global-search[open]{display:flex;flex-direction:column}
 .export-plan .export-name>span input{min-width:0}
 .export-plan .export-hint{margin-top:6px}
 .restore-versions li>span small{display:block;margin-top:5px}
+.restore-filename{font-weight:600;overflow-wrap:anywhere}
+.restore-proof .group{padding:0;gap:8px}
+#restore-sha{display:block;width:100%;resize:vertical;min-height:56px;margin-top:6px;padding:9px 10px;
+  font:13px/1.5 Consolas,ui-monospace,monospace;overflow-wrap:anywhere;word-break:break-all;
+  color:var(--ink);background:white;border:1px solid var(--strong);border-radius:4px}
+#restore-sha[readonly]{background:var(--soft)}
+#restore-sha:focus-visible{outline:none;box-shadow:0 0 0 3px #008bbb20;border-color:var(--focus)}
+@media(max-width:370px){#restore-sha{min-height:82px}}
 @media(max-width:540px){
   .export-plan .range-fields{gap:8px}
   .export-plan .export-name>span{gap:4px}

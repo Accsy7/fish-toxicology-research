@@ -207,6 +207,41 @@ class Downloads(unittest.TestCase):
         self.assertTrue(list(old.glob("*.ranges")))
         self.assertTrue(list(old.glob("*.part")))
 
+    def test_torn_range_header_requires_a_matching_local_checkpoint_or_empty_part(self):
+        self.cutoff=4*BLOCK
+        with self.assertRaises(Fault):
+            self.download(workers=1)
+        book=next(self.root.glob("*.ranges"))
+        part=next(self.root.glob("*.part"))
+        saved=part.read_bytes()
+        valid=book.read_bytes()
+        self.stop=False
+        self.cutoff=0
+        book.write_bytes(b"unrelated")
+        with self.assertRaises(Fault) as bad:
+            self.download(workers=1)
+        self.assertEqual(bad.exception.code,"source_changed")
+        self.assertEqual(book.read_bytes(),b"unrelated")
+        book.write_bytes(valid[:11])
+        old,self.store=self.store,Store(self.root.parent/"empty-manager")
+        original_key,self.lib=self.lib,self.store.connect(self.root,"attached")
+        with self.assertRaises(Fault) as orphan:
+            self.download(workers=1)
+        self.assertEqual(orphan.exception.code,"source_changed")
+        self.assertEqual(part.read_bytes(),saved)
+        self.assertEqual(book.read_bytes(),valid[:11])
+        self.store,self.lib=old,original_key
+        self.net.count.clear()
+        self.assertEqual(self.download(workers=1)[1],EXPECTED)
+        self.assertNotIn(BLOCK,self.net.count)
+        self.assertIn(("checkpoint_rebuilt",dict(bytes=len(saved))),self.events)
+        self.assertFalse(part.exists() or book.exists())
+        # A crash before the first block can also leave a truncated header.
+        (self.root/"a").rename(self.root/"verified-a")
+        book.write_bytes(valid[:6])
+        self.assertEqual(self.download(workers=1)[1],EXPECTED)
+        self.assertIn(("checkpoint_rebuilt",dict(bytes=0)),self.events)
+
     def test_torn_tail_survives_two_moves_and_a_second_interruption(self):
         self.cutoff=5*BLOCK
         with self.assertRaises(Fault) as caught:

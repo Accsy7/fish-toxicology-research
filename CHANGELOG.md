@@ -4,8 +4,9 @@
 
 - 在「备份当前库」任务中可保存不含文件名和正文的交接清单。接收端可导入清单或粘贴旧版摘要。预览与实际恢复前核对同一个备份，离线核验再次比较组件、文件和字节数。
 - 再次恢复时，异常副本单独保留。所有组件核验完毕后才切换版本。安装检查增加 rc.8 与本版双向整库备份恢复、移开原资料和重启查询。
+- 恢复前显示归档文件名，窄窗下完整显示 SHA-256，并分开排列核验状态与回读格式。
 - 大库按文件名或组件翻页只读取当前页的文件状态。总大小按需统计。按大小和状态筛选仍覆盖全部匹配项。
-- 对照同一 SHA-256 提供备用来源时，主文件下架或无法继续分块可接续剩余数据。下载与写盘可并行，已保存进度只计算写入并登记的块。
+- 对照同一 SHA-256 提供备用来源时，主文件下架或无法继续分块可接续剩余数据。下载与写盘可并行，已保存进度只计算写入并登记的块。若断点登记只写入预期文件头的前段，可在有匹配本机记录或尚无有效载荷时复核重建。
 - 托管验收增加公开预发布附件的匿名下载、在线与离线来源核验。公网文件流覆盖 PubChem 结构分片的完整校验目录和首、中、末三份文件。
 - A portable handoff JSON links a complete backup to its offline receipt. Manual digests remain supported. File lists check disk state for visible rows. Hosted checks now cover bidirectional ZIP restoration with rc.8, public provenance and a wider sample of publisher files.
 
