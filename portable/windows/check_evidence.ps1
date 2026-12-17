@@ -37,7 +37,12 @@ if ($env:PROOF_RESULT -ne 'success') {
     # Select a version for historical checks only. The signed workflow, source
     # SHA, ref and run are independently pinned above, then verified below.
     $previous = Get-Content -LiteralPath (Join-Path $target 'candidate.json') -Raw -Encoding UTF8 | ConvertFrom-Json
-    if ($previous.version -isnot [string] -or $previous.version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)? 'verify_evidence.ps1'
+    if ($previous.version -isnot [string] -or $previous.version -cnotmatch '^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?\z') {
+        throw 'Invalid historical version'
+    }
+    $version = $previous.version
+}
+$verifier = Join-Path $PSScriptRoot 'verify_evidence.ps1'
 $inputFiles = @{ Folder = $target; Commit = $commit; RunId = $run; Version = $version; Ref = $ref }
 if ($env:PROOF_RESULT -eq 'success' -and $env:REQUIRE_WINDOWS -eq 'true') {
     if (-not $env:FISH_PUBLISHER) { throw 'Missing publisher' }

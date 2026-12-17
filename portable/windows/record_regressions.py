@@ -36,6 +36,8 @@ required={
     "test_restoration_rechecks_early_members_after_last_binding",
     "test_handoff_is_optional_private_and_bound_to_the_selected_backup",
     "test_handoff_preserves_multiplicity_coverage_and_component_boundaries",
+    "test_incomplete_or_duplicate_readbacks_cannot_confirm_recovery",
+    "test_shared_member_survives_restore_and_export",
     "test_unplugged_backup_before_queue_and_before_first_write",
     "test_historical_file_export_keeps_the_selected_copy_and_does_not_activate_it",
     "test_maximum_compact_selection_fits_without_relaxing_unrelated_input_limits",

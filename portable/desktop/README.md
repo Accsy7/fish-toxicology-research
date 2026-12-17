@@ -1,12 +1,12 @@
 # FishToxicology Desktop 2
 
-**Windows x64 · 2.0.0-rc.10 · 预发布版**　[使用说明](使用说明.txt) · [原版功能核对](原版功能核对.md) · [托管构建](../../.github/workflows/portable.yml) · [旧便携版](../README.md) · [构建与维护](../windows/README.md)
+**Windows x64 · 2.0.0-rc.11 · 内部候选**　[当前源码使用说明](使用说明.txt) · [原版功能核对](原版功能核对.md) · [托管构建](../../.github/workflows/portable.yml) · [旧便携版](../README.md) · [构建与维护](../windows/README.md)
 
 桌面版可以独立安装。程序、管理记录、用户资料分开存放。安装时不下载研究数据库。程序本身不需要海外账户或本机 Python 环境。
 
-## 本次预发布版
+## 公开预发布版
 
-[rc.10 公开下载](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.10)提供安装包、十页指南、验证记录和摘要。请使用[发布原包](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.10/FishToxicology-Setup-2.0.0-rc.10-x64.exe)，核对[构建来源](https://github.com/Accsy7/fish-toxicology-research/attestations/82703815)。该包未附 Windows 可信发布者签名。后续维护提交只用于核对及改进发布流程，原始文件对应[固定源码](https://github.com/Accsy7/fish-toxicology-research/tree/6b268e257efb0a36264d9996c41d57707799ccb0)。
+[rc.10 公开下载](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.10)提供安装包、十页指南、验证记录和摘要。请使用[发布原包](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.10/FishToxicology-Setup-2.0.0-rc.10-x64.exe)，核对[构建来源](https://github.com/Accsy7/fish-toxicology-research/attestations/82703815)。该包未附 Windows 可信发布者签名。预发布版的[使用说明](https://github.com/Accsy7/fish-toxicology-research/blob/v2.0.0-rc.10/portable/desktop/使用说明.txt)和安装包对应[固定源码](https://github.com/Accsy7/fish-toxicology-research/tree/6b268e257efb0a36264d9996c41d57707799ccb0)。
 
 - 发送方在「本地维护 → 资料备份 → 核对回执」选择交接清单和接收方保存的回执。可展开核对版本、核验时间和完整摘要。两份 JSON 仅在当前窗口比对，不会写入资料库。
 - 管理记录的备份和恢复都需要配套的 .sqlite 与 .json。先保存配套说明，再登记可供恢复的文件。另一项任务在备份中途提交的内容留待下次备份。
@@ -80,6 +80,8 @@
 3. 程序逐份读取已启用文件并计算 SHA-256，同时核对组件版本、数量、重启状态和上次恢复范围。新版恢复还会按组件核对总字节数及文件摘要，迁移到新目录不会改变这项比对。按已安装的组件选取本库实际记录，进行适用的查询和导出回读。已启用结构、文献或个人文档时另读原件。只有归档文件时，回执会注明没有查询抽查。未接入的可选组件单独列出。
 4. 在「核验回执」中核对结果和原 ZIP 摘要。启用范围有差异、清单有缺项、未重启或回读未通过时，回执会列出原因。旧版记录没有恢复基准时只能核对当前文件。回执可选保存到接收端，含摘要、数量和检查状态，不含绝对路径和文档正文。
 5. 再核对发送前约定的资料范围、实际文献、关系图和常用导出。未接入的资料、历史版本和未登记的附件需要另行点验。验收前保留发送端原件和备份。
+
+**rc.11 的回执比对。** 在「本地维护 → 资料备份 → 核对回执」打开交接清单和接收回执。共用文件按实际份数核对，各组件分别检查引用。新版恢复会核对原程序版本、ZIP 字节数及版本清单摘要。若旧回执缺少这些字段，会注明可核对的范围。缺少查阅结果时请重新核验接收库。
 
 交接清单只记录软件版本、组件、文件数、容量、缺项和摘要，不记录文件名、路径、个人查询或正文。它可以帮助发现拿错备份，无法证明发送人身份。旧版 ZIP 不必重新打包。上次恢复中断时，程序会先核验已写入的文件。发现损坏的副本时会保留该副本，改在独立目录恢复整套文件。请预留完整空间，少数已启用文件损坏时优先使用「仅修复异常文件」。
 

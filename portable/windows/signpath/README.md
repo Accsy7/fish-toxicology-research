@@ -25,7 +25,7 @@ For each request, check the commit and run, exact file list, product identity an
 1. 按[基金会条件](https://signpath.org/terms)核对开源许可、团队双重验证、外部贡献审核和人工审批人。收到正式批准后，先向基金会确认上述七个文件的签名范围，特别是 Inno 生成的卸载组件和独立旧版工具。若范围不符，暂停接入并修订文件清单与构建方式。
 2. 依照[官方 GitHub 配置](https://docs.signpath.io/trusted-build-systems/github)，在 SignPath 中绑定本仓库、工作流和受保护的 `main`，限定 GitHub 托管主机并拒绝旧运行重试。如需审计访问，仅向此仓库授权[官方 GitHub App](https://github.com/apps/signpath)。部署前审阅权限。
 3. 在 SignPath 建立两份[文件配置](https://docs.signpath.io/artifact-configuration/examples)，分别核对上方 XML、版本参数和文件限制。签名策略要求每次人工批准。用于提交的服务账号只给提交权限。先用服务端允许的验证流程核对配置和 Windows 资源字段，禁止为通过检查而放宽文件、名称或版本限制。
-4. 将审核通过的源码、构建脚本及工作流集成到受保护的 `main`。在 GitHub 配置 `windows-signing` 环境，只允许该分支并要求审核。默认分支只有使用说明时，不能从开发分支发起正式签名。环境审核与两次签名审核各自生效。
+4. 将审核通过的源码、构建脚本及工作流集成到受保护的 `main`。在 GitHub 配置 `windows-signing` 环境，只允许该分支并要求审核。环境审核与两次签名审核各自生效。审批前核实当前提交、产物、文件列表和版本。审批后再次核对受保护分支与标签。分支变化或同名标签已存在时停止。
 
 ## 获批后的设置
 

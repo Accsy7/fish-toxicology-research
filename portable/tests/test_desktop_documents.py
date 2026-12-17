@@ -172,6 +172,59 @@ class Documents(unittest.TestCase):
         self.assertEqual(partial[0]["missing"],1)
         self.assertNotEqual(expected,changed)
 
+    def test_incomplete_or_duplicate_readbacks_cannot_confirm_recovery(self):
+        from receiver_v2 import readback_status
+        names=dict(kind="names",rows=1,ok=True,formats=["csv"])
+        personal=dict(kind="personal",ok=True)
+        self.assertIsNone(readback_status({"archive","legacy-originals"},[]))
+        groups={"personal","names","archive"}
+        self.assertTrue(readback_status(groups,[names,personal]))
+        for bad in [[],[names],[names,names],[names,personal,personal],
+                    [dict(names,rows=0),personal],[dict(names,formats=[]),personal],
+                    [dict(names,ok=False),personal]]:
+            self.assertFalse(readback_status(groups,bad))
+        self.assertTrue(readback_status({"documents"},[dict(kind="original",ok=True)]))
+        self.assertTrue(readback_status({"documents"},[dict(kind="pdf",ok=True)]))
+
+    def test_shared_member_survives_restore_and_export(self):
+        from assets_v2 import signature
+        from restore_v2 import plan
+        from receiver_v2 import handoff
+        note=self.folder/"shared.txt"
+        note.write_bytes(b"synthetic shared source")
+        self.job("personal_import",paths=[str(note)])
+        snap=Snapshot(self.app,self.key)
+        saved=self.job("export_library",format="zip",scope="all",query={},tables=[],token=snap.token)
+        archive=snap.root/".fish-v2"/"exports"/saved["file"]
+        shared=self.folder/"shared.zip"
+        with zipfile.ZipFile(archive) as source,zipfile.ZipFile(shared,"x") as output:
+            doc=json.loads(source.read("library-manifest.json"))
+            for row in doc["files"]:
+                name="library/"+row["path"]
+                output.writestr(name,source.read(name))
+            # A second component legitimately owns one of the same paths.
+            first=doc["files"][0]
+            rec=dict(label="Shared",count=1,files={first["path"]:first["sha256"]})
+            doc["receipts"]["legacy-originals"]=rec
+            doc["versions"]["legacy-originals"]=signature(["legacy-originals",rec])
+            output.writestr("library-manifest.json",json.dumps(doc))
+        sha=hashlib.sha256(shared.read_bytes()).hexdigest()
+        ticket=handoff(doc,shared.stat().st_size,sha)
+        self.assertEqual(sum(c["files"] for c in ticket["components"]),ticket["files"]+1)
+        other=self.folder/"other"
+        other.mkdir()
+        self.key=self.app.connect("new",str(other))["library"]
+        review=plan(self.app,self.key,dict(path=str(shared),handoff=json.dumps(ticket)))
+        self.job("restore_library",path=str(shared),sha256=sha,token=review["token"],review=review["review"])
+        record=self.job("verify_library")["verification"]
+        self.assertTrue(record["inventory_compared"] and record["archive_matches"] and record["readback_ok"])
+        self.assertEqual(record["file_only"],["legacy-originals"])
+        next_ticket=self.job("export_library",format="zip",scope="all",query={},tables=[],
+                             token=Snapshot(self.app,self.key).token)["handoff"]
+        for key in ("files","bytes","inventory_sha256","components"):
+            self.assertEqual(record[key],ticket[key])
+            self.assertEqual(next_ticket[key],ticket[key])
+
     def test_whole_archive_relocation_and_boundaries(self):
         import gzip
         from restore_v2 import plan,data_path

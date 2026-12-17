@@ -141,6 +141,9 @@ async function main(){
       await review({...confirmed,backup_origin:null},"invalid","无法读取核验回执");
       await review({...confirmed,checks:confirmed.checks.slice(0,1)},"pending","回读范围不完整");
       await review({...confirmed,checks:[...confirmed.checks,confirmed.checks[0]]},"pending","回读范围不完整");
+      for(const change of [{formats:[]},{rows:0}])
+        await review({...confirmed,checks:confirmed.checks.map(c=>c.kind==="names"?{...c,...change}:c)},"pending","回读范围不完整");
+      await review({...confirmed,inactive:[...confirmed.inactive,"names"]},"pending","回读范围不完整");
       const older={...confirmed};delete older.backup_origin;
       await review(older,"matched","旧记录未包含");
       // A ZIP may store a file once even if two components reference it.

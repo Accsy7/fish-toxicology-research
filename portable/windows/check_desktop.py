@@ -65,6 +65,15 @@ def inspect_files():
         p=INSTALLED/item["path"]
         assert p.is_relative_to(INSTALLED) and hashof(p)==item["sha256"],p.name
         assert "recipient-materials" not in item["path"]
+    # The installed help must point to the actual removal entry for this
+    # version, even when a previous build remains installed side by side.
+    help_text=(INSTALLED/"使用说明.txt").read_text("utf-8-sig")
+    relative=rf"%LOCALAPPDATA%\Programs\FishToxicology\{VERSION}"
+    assert help_text.startswith(f"FishToxicology {VERSION}　")
+    assert ("候选版" in help_text.splitlines()[0])==("-rc." in VERSION)
+    assert [line.split()[-1] for line in help_text.splitlines() if r"%LOCALAPPDATA%\Programs" in line]==[
+        relative,relative+r"\Uninstall.exe"]
+    assert Path(os.path.expandvars(relative))==INSTALLED and REMOVE.is_file()
     assert not (INSTALLED/"runtime").exists()
     app=INSTALLED/"software/app"
     inventory=(app/"licenses"/FILENAME).read_bytes()
@@ -509,7 +518,7 @@ def main():
     subprocess.run(["node",str(HERE/"check_preview.cjs"),str(previews),str(gallery_screens)],timeout=90,check=True)
     record=dict(schema=1,commit=os.environ["GITHUB_SHA"],run=os.environ["GITHUB_RUN_ID"],
                 version=VERSION,synthetic=True,private_library_accepted=False,setup_sha256=digest,
-                windows_file_version=MANIFEST["windows_file_version"],version_resources=5,
+                windows_file_version=MANIFEST["windows_file_version"],version_resources=5,installed_help_checked=True,
                 inventory_sha256=hashlib.sha256(inventory).hexdigest(),inventory_reconstructed=True,
                 distribution_sha256=hashof(WORK/"product/distribution.json"),installed_files=len(MANIFEST["files"]),
                 prior_version=HISTORY,prior_setup=hashof(PRIOR_SETUP),published_prior=hashof(PRIOR_SETUP)==PRIOR_HASH,

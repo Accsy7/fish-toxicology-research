@@ -14,6 +14,16 @@ function openReceiptComparison(){
   ]);
   function coverage(b){
     const kinds=new Set(b.checks.map(c=>c.kind));
+    const active=new Set(b.components.map(c=>c.component));
+    const inactive=new Set(b.inactive);
+    const missing=[...reads.keys(),"documents"].filter(c=>!active.has(c));
+    if(inactive.size!==b.inactive.length||inactive.size!==missing.length||missing.some(c=>!inactive.has(c)))return false;
+    for(const check of b.checks){
+      if(["personal","sdf","pdf","original"].includes(check.kind))continue;
+      const required=check.kind==="species"?["xlsx","sql"]:["csv"];
+      if(!number(check.rows)||!check.rows||!Array.isArray(check.formats)||check.formats.length!==required.length||
+         !required.every(fmt=>check.formats.includes(fmt)))return false;
+    }
     const declared=new Set(b.file_only);
     if(kinds.size!==b.checks.length||declared.size!==b.file_only.length)return false;
     for(const {component:key} of b.components){
@@ -29,7 +39,7 @@ function openReceiptComparison(){
     if(!r||r.scope!=="active_files"||!version(r.version)||
        !number(r.files)||!number(r.bytes)||
        !digest(r.inventory_sha256)||!Array.isArray(r.components)||r.components.length>128||
-       !r.components.every(c=>group(c?.component)&&number(c.files)&&number(c.missing)&&number(c.skipped))||
+       !r.components.every(c=>group(c?.component)&&number(c.files)&&c.files>0&&number(c.missing)&&number(c.skipped))||
        new Set(r.components.map(c=>c.component)).size!==r.components.length||
        !r.components.length||!r.files||r.components.some(c=>c.files>r.files))return false;
     // Multiple components may use the same file. Count each path once in

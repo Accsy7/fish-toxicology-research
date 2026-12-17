@@ -27,7 +27,7 @@ Windows 作业的 `LOOPBACK_METRICS` 记录固定延迟下的用时和连接峰�
 
 1. 核对 [版本号和管理结构](../desktop/store_v2.py)、[安装器版本资源](setup.iss)、[构建程序](package_desktop.py)、使用说明、运行依赖的散列与许可。不要把开发资料库、历史安装目录或本人换机压缩包作为构建输入。
 2. 让 Windows 作业在临时目录用 C# 编译器编译启动、恢复、卸载和选取入口。构建程序使用 [CPython Windows 嵌入包](https://www.python.org/downloads/release/python-31411/) 和[锁定的预编译依赖](runtime-lock.txt)，逐项核对 SHA-256，提取许可，按文件清单生成 `distribution.json`，最后编译安装程序。记录源提交及本次产物摘要。编译器版本、时间戳等可能使重建的 EXE 摘要不同。
-3. 对安装包本身做安装、打开、重装、恢复和卸载检查。不同版本以独立的 [AppId](https://jrsoftware.org/inno-setup/documentation/topic_setup_appid.htm) 和目录登记，共用 [AppMutex](https://jrsoftware.org/inno-setup/documentation/topic_setup_appmutex.htm)。卸载日志位于 [maintenance 子目录](https://jrsoftware.org/inno-setup/documentation/topic_setup_uninstallfilesdir.htm)。[前一候选版](previous_candidate.py)优先从公开发行版取 rc.9 安装程序并比对固定 SHA-256。日常回归在原包无法获取时才允许按固定提交重建。大规模验收必须取得已发布原包。检查安装后能否升级、切回并查询历史库，分别记录原包与重建情形。旧版和检查工具不随新安装包发布。
+3. 对安装包本身做安装、打开、重装、恢复和卸载检查。不同版本以独立的 [AppId](https://jrsoftware.org/inno-setup/documentation/topic_setup_appid.htm) 和目录登记，共用 [AppMutex](https://jrsoftware.org/inno-setup/documentation/topic_setup_appmutex.htm)。卸载日志位于 [maintenance 子目录](https://jrsoftware.org/inno-setup/documentation/topic_setup_uninstallfilesdir.htm)。[前一候选版](previous_candidate.py)优先从公开发行版取 rc.10 安装程序并比对固定 SHA-256。日常回归在原包无法获取时才允许按固定提交重建。大规模验收必须取得已发布原包。检查安装后能否升级、切回并查询历史库，分别记录原包与重建情形。旧版和检查工具不随新安装包发布。
 4. 检查同一提交的各项作业和可选项，核对旧研究工具的合成回归记录，确认当前与历史两组用例均通过且没有跳过。当前 `desktop-installer` 和 `portable-removal-tool` 只保留 30 天。桌面安装程序的文件摘要应与 `APPROVED_TESTED_BYTES` 一致。旧版卸载工具对照 `Uninstall.exe SHA256`。下载产物 ZIP 的摘要只能核对外层归档。
 5. 独立记录公开来源抽查、授权范围、接收机和真实规模结果。没有完成这些验证时按候选标明限制。签名会改变文件，签名后仍须核对最终分发文件并复查安装和卸载。请勿把合成测试结果写成整库验收。
 
@@ -53,7 +53,7 @@ Windows 作业的 `LOOPBACK_METRICS` 记录固定延迟下的用时和连接峰�
 
 元数据检查使用本次已验证安装程序的嵌入环境，只访问登记的公开目录、版本、校验清单及少量文件头。PubChem SDF 核对目录及一份分片的元数据，BioAssay 核对登记表头。结果见 `qualification-sources` 中的 `public-source-check.json` 和作业摘要。限流、网络或格式错误会单独报告。查看每个组件的 `ok` 字段，不能只看工作流颜色。来源拒绝访问时暂停该来源，保留原件和断点。不要绕过访问限制、降低 TLS 要求或改写摘要。
 
-完整公开文件的检查需另选 `publisher_digests`，或用 `[source-streams]`。按顺序从来源读取并核对，不写入数据库。可用范围、摘要强度和传输上限见[核对方法](验证与签名.md)。
+完整构建同时选 `publisher_digests`，或用 `[desktop-scale] [source-streams]`，才能生成四份候选下载文件。申请可信签名时自动包含该项。按顺序从来源读取并核对，不写入数据库。可用范围、摘要强度和传输上限见[核对方法](验证与签名.md)。
 
 便携版 .16 至 .20 的兼容规则采用原包 SHA-256 二进制值的二次 SHA-256。工具先只读核对整包，再读取归档内唯一的发行清单，核对本地清单后逐文件比较。托管检查仅用单独编译的合成样例检验该机制。实际本人换机包和文献不进入工作流，也不作为公开构建输入。
 

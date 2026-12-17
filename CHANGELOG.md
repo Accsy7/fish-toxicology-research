@@ -1,5 +1,12 @@
 # Release notes / 版本说明
 
+## Windows Desktop 2.0.0-rc.11 · Unreleased / 内部候选
+
+- 修正多个组件共用文件时的数量核对。新恢复的回执可追溯原备份的软件版本、压缩包大小和版本清单摘要。缺少应有的回读记录时会提示补验。旧回执仍可使用。
+- 用公开的 rc.10 原始安装包核对升级、回退和双向恢复。检查安装后的说明是否指向本版本的实际卸载程序。
+- 完整构建可在独立 Windows 主机生成并重新核对安装包、PDF、证明 ZIP 和摘要清单。可信签名流程会复核受保护分支、版本、发布者与时间戳。正式签名默认关闭。
+- The release workflow checks recovery receipts and the actual rc.10 upgrade path. It stages four verified files without publishing them. Signing rehearsals do not confer Windows trust.
+
 ## [Windows Desktop 2.0.0-rc.10](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.10) · prerelease / 桌面预发布版
 
 [安装包 / Windows x64](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.10/FishToxicology-Setup-2.0.0-rc.10-x64.exe) · [使用说明 / Guide](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.10/FishToxicology-Guide-2.0.0-rc.10.pdf) · [构建证明 / Provenance](https://github.com/Accsy7/fish-toxicology-research/attestations/82703815) · [摘要 / SHA-256](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.10/SHA256SUMS-2.0.0-rc.10.txt)

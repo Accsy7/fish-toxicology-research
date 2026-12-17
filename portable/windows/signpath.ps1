@@ -275,7 +275,8 @@ function Get-Receipt {
     if (-not $env:PAYLOAD_REQUEST -or -not $env:INSTALLER_REQUEST -or $env:PAYLOAD_REQUEST -eq $env:INSTALLER_REQUEST) {
         throw 'Expected two independent signing requests'
     }
-    $report['requests'] = @($env:PAYLOAD_REQUEST,$env:INSTALLER_REQUEST)
+    # Keep service identifiers out of the downloadable evidence.
+    $report['distinct_requests'] = 2
     $dest = Join-Path $env:RUNNER_TEMP 'signed'
     foreach ($child in @('product','dist','legacy')) {
         New-Item -ItemType Directory -Path (Join-Path $dest $child) | Out-Null

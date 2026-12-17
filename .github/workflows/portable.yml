@@ -52,7 +52,7 @@ jobs:
       - name: Fail closed on an unconfigured or unqualified signing request
         if: inputs.windows_signing
         env:
-          WITH_TRUST: ${{ github.ref == 'refs/heads/main' && github.ref_protected && inputs.qualification == 'full' && vars.FISH_ENABLE_SIGNING == 'true' && vars.FISH_PUBLISHER != '' && (vars.FISH_SIGNING_PROVIDER == '' || vars.FISH_SIGNING_PROVIDER == 'microsoft' || (vars.FISH_SIGNING_PROVIDER == 'signpath' && vars.FISH_SIGNPATH_SCOPE_VERIFIED == 'true' && github.actor == 'Accsy7' && github.triggering_actor == 'Accsy7' && github.run_attempt == 1)) }}
+          WITH_TRUST: ${{ github.ref == 'refs/heads/main' && github.ref_protected && github.run_attempt == 1 && inputs.qualification == 'full' && vars.FISH_ENABLE_SIGNING == 'true' && vars.FISH_PUBLISHER != '' && (vars.FISH_SIGNING_PROVIDER == '' || vars.FISH_SIGNING_PROVIDER == 'microsoft' || (vars.FISH_SIGNING_PROVIDER == 'signpath' && vars.FISH_SIGNPATH_SCOPE_VERIFIED == 'true' && github.actor == 'Accsy7' && github.triggering_actor == 'Accsy7')) }}
         run: |
           if ($env:WITH_TRUST -ne 'true') { throw 'Signing requires protected main, full qualification and configured publisher' }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,6 +63,9 @@ jobs:
           python-version: '3.12'
       - name: Build only from pinned inputs in a job without identity permissions
         run: python -I -B -X utf8 portable/windows/package_desktop.py "$env:RUNNER_TEMP/sign-build" --stage-signing
+      - name: Rehearse protection against a changed branch and a reused version
+        if: ${{ !inputs.windows_signing }}
+        run: ./portable/windows/check_signing_source.ps1 -Rehearse
       - name: Rehearse rejection of malformed signing settings without cloud access
         if: ${{ !inputs.windows_signing }}
         run: ./portable/windows/check_signing_config.ps1 -Rehearse
@@ -102,7 +105,7 @@ jobs:
       github.repository == 'Accsy7/fish-toxicology-research' &&
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected &&
       inputs.windows_signing && inputs.qualification == 'full' && vars.FISH_ENABLE_SIGNING == 'true' &&
-      (vars.FISH_SIGNING_PROVIDER == '' || vars.FISH_SIGNING_PROVIDER == 'microsoft')
+      github.run_attempt == 1 && (vars.FISH_SIGNING_PROVIDER == '' || vars.FISH_SIGNING_PROVIDER == 'microsoft')
     runs-on: windows-2025
     environment: windows-signing
     permissions:
@@ -117,6 +120,7 @@ jobs:
           sparse-checkout: |
             portable/windows/sign_windows.ps1
             portable/windows/check_signing_config.ps1
+            portable/windows/check_signing_source.ps1
             portable/windows/check_file_versions.ps1
             portable/windows/setup.iss
           sparse-checkout-cone-mode: false
@@ -124,6 +128,10 @@ jobs:
         with:
           name: unsigned-input
           path: ${{ runner.temp }}/unsigned
+      - name: Check the staged version and protected source before Azure login
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./portable/windows/check_signing_source.ps1
       - name: Validate repository identity and settings before Azure login
         env:
           AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
@@ -189,6 +197,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             portable/windows/signpath.ps1
+            portable/windows/check_signing_source.ps1
             portable/windows/signpath/*.xml
             portable/windows/check_file_versions.ps1
             portable/windows/setup.iss
@@ -200,16 +209,10 @@ jobs:
       - name: Recheck the source and allow only the six reviewed Windows files
         id: prepare
         run: ./portable/windows/signpath.ps1 -Stage Prepare
-      - name: Block an existing release tag or an unverified version before requesting signatures
+      - name: Confirm protected main and an unused version before the first signing request
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_VERSION: ${{ steps.prepare.outputs.version }}
-        run: |
-          if ($env:RELEASE_VERSION -cnotmatch '^\d+(\.\d+){2}(-rc\.\d+)?\z') { throw 'Invalid version' }
-          $head = gh api "repos/$env:GITHUB_REPOSITORY/branches/main" --jq .commit.sha
-          if ($LASTEXITCODE -or $head -cne $env:GITHUB_SHA) { throw 'The protected branch has changed' }
-          $tags = gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/v$env:RELEASE_VERSION" --jq '.[].ref'
-          if ($LASTEXITCODE -or "refs/tags/v$env:RELEASE_VERSION" -in @($tags)) { throw 'Tag already exists or tag lookup failed' }
+        run: ./portable/windows/check_signing_source.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: stage_payload
         with:
@@ -241,6 +244,10 @@ jobs:
           path: ${{ runner.temp }}/signpath/installer
           if-no-files-found: error
           retention-days: 1
+      - name: Recheck main and the release tag after payload approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./portable/windows/check_signing_source.ps1
       - name: Request manual approval of the final installer
         id: sign_installer
         uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
@@ -256,6 +263,10 @@ jobs:
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 1800
           output-artifact-directory: ${{ runner.temp }}/signpath/installer-signed
+      - name: Recheck main and the release tag after installer approval
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: ./portable/windows/check_signing_source.ps1
       - name: Verify both returned artifacts before releasing them to independent test jobs
         env:
           PAYLOAD_REQUEST: ${{ steps.sign_payload.outputs.signing-request-id }}
@@ -300,6 +311,14 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
+      - name: Parse all Windows release scripts before building
+        shell: pwsh
+        run: |
+          foreach ($script in Get-ChildItem -LiteralPath portable/windows -Filter '*.ps1' -File -Recurse) {
+            $problems = $null
+            [void][Management.Automation.Language.Parser]::ParseFile($script.FullName, [ref]$null, [ref]$problems)
+            if ($problems.Count) { throw "$($script.Name) $($problems -join ' ')" }
+          }
       - name: Build the Windows launcher from source
         working-directory: portable/launcher
         shell: pwsh
@@ -1202,6 +1221,7 @@ jobs:
           require(prior['screenshots_bound'] and len(prior['files'])==4 and prior['records_verified']==19)
           require(prior['exercise_commit']==env['GITHUB_SHA'] and prior['public_instructions_verified'])
           require(prior['commit']==prior['tag_commit']=='6b268e257efb0a36264d9996c41d57707799ccb0')
+          require(prior['source_run']=='49990660727' and prior['release_id']==486006766)
           require(prior['pinned_setup']=='0367ad2a2bc22f0ee46fff280fd30a7f435e0163de26efb2261b7e6656977f65')
           require(prior['commit']==prior['provenance']['source'] and prior['provenance']['hosted'])
           require(prior['provenance']['online']==prior['provenance']['offline'] and len(prior['provenance']['online'])==4)
@@ -1260,6 +1280,8 @@ jobs:
           suite = data['regression']
           require(suite['commit']==env['GITHUB_SHA'] and suite['run']==env['GITHUB_RUN_ID'] and suite['version']==version)
           require(suite['passed'] and suite['tests']>=len(suite['required'])>=10 and suite['synthetic'] and not suite['private_library_accepted'])
+          require({'test_incomplete_or_duplicate_readbacks_cannot_confirm_recovery',
+                   'test_shared_member_survives_restore_and_export'}<=set(suite['required']))
           block = suite['transfer']
           require(block['block']==4194304 and block['bytes']==50331652 and [r['limit'] for r in block['runs']]==[1,4])
           require(all(r['repeat_requests']==0 and r['requests']==13 and len(r['sample_seconds'])==3 for r in block['runs']))
@@ -1351,11 +1373,14 @@ jobs:
           sign = data['signing']
           require(sign['trusted'] is trust and sign['rehearsal'] is not trust)
           native = version.replace('-rc.','.') if '-rc.' in version else version+'.65534'
+          require(desktop['installed_help_checked'] is True)
           require(desktop['version_resources']==5 and sign['windows_file_version']==native==desktop['windows_file_version'])
           require(sign['commit']==env['GITHUB_SHA'] and sign['version']==version and sign['run']==env['GITHUB_RUN_ID'])
           if trust:
               require(env['BULK']=='yes' and env['PROTECTED']=='true' and env['GITHUB_REF']=='refs/heads/main')
               require(env['PUBLISHER'].strip() and sign['signer'] in ('signpath-foundation','microsoft-artifact-signing'))
+              if sign['signer']=='signpath-foundation':
+                  require(sign['distinct_requests']==2 and 'requests' not in sign)
               require(sign['timestamp_required'] and sign['setup']==env['SETUP'].lower() and sign['legacy']==env['TOOL'].lower())
           else:
               require(sign['tampering_detected'] and sign['untrusted_rejected'] and sign['installed_uninstaller_checked'])

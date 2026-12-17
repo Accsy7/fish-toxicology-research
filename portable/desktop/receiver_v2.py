@@ -7,7 +7,7 @@ import re
 from assets_v2 import member, signature
 from catalogue_v2 import Snapshot
 from diagnostics import Fault, classify
-from queries_v2 import Queries, probe_term
+from queries_v2 import KINDS, READBACK, Queries, probe_term
 from store_v2 import COMPONENTS, VERSION, identity
 
 
@@ -128,6 +128,28 @@ def reading(ctx,snap):
     return checks
 
 
+def readback_status(components,checks):
+    """No probe is expected for an archive-only library. Missing probes fail closed."""
+    expected={kind for kind in READBACK if KINDS[kind] in components}
+    if "pubchem" in components:
+        expected.add("sdf")
+    if "personal" in components:
+        expected.add("personal")
+    found={c["kind"] for c in checks}
+    if "documents" in components:
+        expected.add("pdf" if "pdf" in found else "original")
+    if found!=expected or len(found)!=len(checks):
+        return False
+    for check in checks:
+        kind=check["kind"]
+        if check.get("ok") is not True:
+            return False
+        if kind in READBACK and (type(check.get("rows")) is not int or check["rows"]<1 or
+                                 tuple(check.get("formats",()))!=READBACK[kind][1]):
+            return False
+    return True if checks else None
+
+
 def verify_library(ctx):
     snap=Snapshot(ctx.service,ctx.key,cancel=ctx.cancel)
     if snap.example:
@@ -149,7 +171,7 @@ def verify_library(ctx):
                  and (not compared or (digest==transfer["inventory_sha256"] and size==transfer["bytes"])))
     restarted=bool(transfer and transfer["session"]!=ctx.service.session)
     partial=any(r["missing"] or r["skipped"] for r in groups)
-    readable=all(c["ok"] for c in checks) if checks else None
+    readable=readback_status(current,checks)
     notes=[]
     if transfer and not aligned:
         notes.append("当前库与上次恢复的范围或版本不同，请确认后再交接。")
@@ -158,7 +180,7 @@ def verify_library(ctx):
     if partial:
         notes.append("部分组件有缺项或跳过的文件，请核对范围。")
     if readable is False:
-        notes.append("部分查询或原件回读未通过，请核对相应资料。")
+        notes.append("部分查询或原件回读不完整或未通过，请核对相应资料。")
     snap.ensure()
     # A file-only archive can match all bytes without having a queryable table.
     # Never label a no-op probe or an unanchored check a verified recovery.
