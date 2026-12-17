@@ -26,11 +26,15 @@ SORT_FIELDS={
 }
 
 def validate_sort(kind,field=None,direction='asc'):
- if not field:return None,'asc'
- if field not in SORT_FIELDS.get(kind,()):raise ValueError(f'Unsupported sort field for {kind}: {field}')
+ if field is None or field=='':return None,'asc'
+ # Only constants chosen by this module can become SQL identifiers.
+ if not isinstance(field,str):raise ValueError('Unsupported sort field')
+ column=next((name for name in SORT_FIELDS.get(kind,()) if name==field),None)
+ if column is None:raise ValueError(f'Unsupported sort field for {kind}')
  direction=str(direction or 'asc').lower()
- if direction not in ('asc','desc'):raise ValueError('sort_direction must be asc or desc')
- return field,direction
+ if direction=='asc':return column,'asc'
+ if direction=='desc':return column,'desc'
+ raise ValueError('sort_direction must be asc or desc')
 
 def number(value):
  try:
@@ -58,7 +62,9 @@ def text(expression,dialect='sqlite'):
 def order_by(expressions,direction,stable,dialect='sqlite'):
  """expressions are already typed trusted SQL, never raw request fields."""
  expressions=[expressions] if isinstance(expressions,str) else list(expressions)
- return ', '.join(f'{x} {direction.upper()} NULLS LAST' for x in expressions)+', '+stable+' ASC'
+ keyword={'asc':'ASC','desc':'DESC'}.get(str(direction).lower())
+ if keyword is None:raise ValueError('sort_direction must be asc or desc')
+ return ', '.join(f'{x} {keyword} NULLS LAST' for x in expressions)+', '+stable+' ASC'
 
 def response_sort(field,direction):
  return {'field':field,'direction':direction,'scope':'all_filtered_matches','missing':'last','tie_breaker':'stable source identifier ASC'}

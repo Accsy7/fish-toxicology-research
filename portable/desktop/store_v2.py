@@ -105,12 +105,47 @@ def uid():
     return uuid.uuid4().hex
 
 
-def safe(value, *, file=False):
-    raw = os.fspath(value)
-    p = Path(raw)
-    if (not p.is_absolute() or p.parent==p or ".." in p.parts or raw.startswith(("//","\\\\"))
-            or "\x00" in raw or (os.name=="nt" and (":" in raw[2:] or re.search(r"~[0-9]+([.\\/]|$)",raw)))):
+_DRIVES = {letter+":": letter+":\\" for letter in "ABCDEFGHIJKLMNOPQRSTUVWXYZ"}
+_DEVICE = re.compile(r"(?:con|prn|aux|nul|conin\$|conout\$|com[0-9¹²³]|lpt[0-9¹²³])",re.I)
+_INVALID_WIN_NAME = re.compile(r'[<>:"/\\|?*\x00-\x1f]|~[0-9]+(?:[.]|$)')
+
+
+def local_path(value):
+    """Build an absolute path from a known root and individual file names.
+
+    The user can choose a local folder on any drive. Reject device/UNC roots,
+    alternate streams, DOS aliases and ambiguous names before any file access.
+    This check does not replace the individual library or backup identity check.
+    """
+    try:
+        raw=os.fspath(value)
+    except TypeError as exc:
+        raise Fault("unsafe_path") from exc
+    if not isinstance(raw,str) or "\x00" in raw or raw.startswith(("//","\\\\")):
         raise Fault("unsafe_path")
+    source=Path(raw)
+    if not source.is_absolute() or len(source.parts)<2:
+        raise Fault("unsafe_path")
+    if os.name=="nt":
+        anchor=_DRIVES.get(source.drive.upper())
+        if not anchor or not re.match(r"^[A-Za-z]:[\\/]",raw):
+            raise Fault("unsafe_path")
+    else:
+        anchor="/"
+    names=[]
+    for part in source.parts[1:]:
+        name=os.path.basename(part)
+        if name!=part or name in ("",".",".."):
+            raise Fault("unsafe_path")
+        if os.name=="nt" and (name.endswith((" ",".")) or _INVALID_WIN_NAME.search(name)
+                              or _DEVICE.fullmatch(name.partition(".")[0].rstrip(" "))):
+            raise Fault("unsafe_path")
+        names.append(name)
+    return Path(anchor,*names)
+
+
+def safe(value, *, file=False):
+    p=local_path(value)
     for member in reversed((p,*p.parents)):
         try:
             item=member.lstat()

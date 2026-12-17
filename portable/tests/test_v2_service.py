@@ -40,6 +40,28 @@ class Desktop(unittest.TestCase):
             time.sleep(.05)
         self.fail(str(self.service.failure or row))
 
+    def test_open_backup_requires_a_confirmed_directory(self):
+        from types import SimpleNamespace
+        from portable_boot import api
+        from exports_v2 import backup_id
+        target=self.root/"换机备份"
+        target.mkdir()
+        server=SimpleNamespace(app=self.service)
+        data=dict(kind="completed-backup",job="synthetic",library=self.key)
+        record=dict(status="complete",kind="export_library",library=self.key,
+                    receipt=json.dumps(dict(backup_folder=str(target))))
+        with patch.object(self.service.store,"get",return_value=record),patch("portable_boot.os.startfile",create=True) as reveal:
+            for value in (None,"wrong"):
+                record["source"]=json.dumps(dict(query=dict(backup_id=value)))
+                with self.assertRaises(Fault) as caught:
+                    api(server,"open",data)
+                self.assertEqual(caught.exception.code,"version_conflict")
+            reveal.assert_not_called()
+            if os.name=="nt":
+                record["source"]=json.dumps(dict(query=dict(backup_id=backup_id(target))))
+                api(server,"open",data)
+                reveal.assert_called_once_with(str(target),"explore")
+
     def test_base_probe_distinguishes_empty_and_incompatible_tables(self):
         import sqlite3
         from assets_v2 import check_species_table

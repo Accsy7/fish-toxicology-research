@@ -171,9 +171,11 @@ def api(s,action,data,cancel=lambda:None):
                 raise Fault("version_conflict")
             location=json.loads(job["receipt"]).get("backup_folder")
             expected=json.loads(job["source"]).get("query",{}).get("backup_id")
-            if location and expected:
-                from exports_v2 import check_backup
-                check_backup(safe(location),expected)
+            if not location or not expected:
+                raise Fault("version_conflict","没有可确认的备份目录，请从任务记录核对保存位置。")
+            from exports_v2 import check_backup
+            location=safe(location)
+            check_backup(location,expected)
         elif kind in ("library","exports"):
             if not key or store.selected()!=key:
                 raise Fault("version_conflict")
@@ -183,9 +185,12 @@ def api(s,action,data,cancel=lambda:None):
         else:
             location={"app":APP.parent.parent,"home":app.home,"backup":store.home/"backups",
                       "logs":app.home/"runtime/logs"}.get(kind)
-        if not location or not safe(location).is_dir() or os.name!="nt":
+        if not location or os.name!="nt":
             raise Fault("missing")
-        os.startfile(str(location),"explore")
+        folder=safe(location)
+        if not folder.is_dir():
+            raise Fault("missing")
+        os.startfile(str(folder),"explore")
         return {}
     if not key or store.selected()!=key:
         raise Fault("version_conflict","请重新选择当前资料库。")

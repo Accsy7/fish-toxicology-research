@@ -32,6 +32,22 @@ class DurableState(unittest.TestCase):
         self.assertEqual(self.store.claim()['id'],key)
         return key
 
+    def test_local_path_checks_the_volume_and_every_name_before_io(self):
+        from store_v2 import local_path, safe
+        chosen=self.root/"目录 with spaces"/"α.txt"
+        self.assertEqual(safe(str(chosen)),chosen)
+        self.assertEqual(safe(chosen),chosen)
+        bad=[None,42,b"not text","relative/name",self.root.anchor,str(self.root/".."/"other"),"bad\x00name"]
+        if os.name=="nt":
+            self.assertEqual(local_path("e:/个人资料/常用 名称.txt"),Path("E:/个人资料/常用 名称.txt"))
+            bad.extend([r"\\server\share\dir",r"\\?\C:\example",r"c:relative\name"])
+            bad.extend(str(self.root/name/"test") for name in
+                       ["NUL","aux.txt","COM¹.log","Lpt2","conin$","folder.","name ","short~1","file:stream","odd?"])
+        for value in bad:
+            with self.subTest(value=value),self.assertRaises(Fault) as failed:
+                local_path(value)
+            self.assertEqual(failed.exception.code,"unsafe_path")
+
     def test_management_backup_only_publishes_complete_pairs_and_preserves_other_writers(self):
         import errno
         from unittest.mock import patch
