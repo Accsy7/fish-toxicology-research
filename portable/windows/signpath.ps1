@@ -97,9 +97,15 @@ function Assert-Input {
 function Invoke-Inno([switch]$First) {
     $out = Join-Path $work $(if ($First) { 'first' } else { 'dist' })
     New-Item -ItemType Directory -Path $out | Out-Null
-    & $iscc '/Q' "/DSignPathCache=$cache" "/DBuildVersion=$version" "/DFileVersion=$fileVersion" "/DBuildRoot=$tree" "/DBuildOutput=$out" "/DBuildArt=$source" $recipe
+    $compilerLog = & $iscc '/Q' "/DSignPathCache=$cache" "/DBuildVersion=$version" "/DFileVersion=$fileVersion" "/DBuildRoot=$tree" "/DBuildOutput=$out" "/DBuildArt=$source" $recipe 2>&1
     $code = $LASTEXITCODE
-    if (-not $First -and $code -ne 0) { throw 'Inno failed to embed the signed uninstaller' }
+    if ($First -and $code -ne 0 -and ($compilerLog -join ' ') -match 'Signed uninstaller mode is enabled' -and
+        ($compilerLog -join ' ') -match [regex]::Escape($cache)) {
+        Write-Host 'ISCC emitted the external signing input. The final compile must succeed.'
+    } elseif ($code -ne 0 -or $First) {
+        $compilerLog | ForEach-Object { Write-Host $_ }
+        throw "Unexpected ISCC result $code"
+    }
     if ($First) {
         # ISCC stops on first use of an empty SignedUninstallerDir. Only this
         # unsigned cache entry is used, and a second successful build is mandatory.
@@ -108,7 +114,7 @@ function Invoke-Inno([switch]$First) {
 }
 function Get-NativePath {
     $files = @(Get-ChildItem -LiteralPath $cache -Force)
-    if ($files.Count -ne 1 -or $files[0].Name -cnotmatch '^[a-zA-Z0-9_.-]+\.exe\z') { throw 'Expected one Inno uninstaller' }
+    if ($files.Count -ne 1 -or $files[0].Name -cnotmatch '^uninst-[0-9.]+-[0-9a-fA-F]+\.e(32|64)\z') { throw 'Expected one Inno uninstaller' }
     Assert-Files $cache @($files[0].Name)
     return $files[0].FullName
 }

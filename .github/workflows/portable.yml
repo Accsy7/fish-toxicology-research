@@ -52,7 +52,7 @@ jobs:
       - name: Fail closed on an unconfigured or unqualified signing request
         if: inputs.windows_signing
         env:
-          WITH_TRUST: ${{ github.ref == 'refs/heads/main' && github.ref_protected && inputs.qualification == 'full' && vars.FISH_ENABLE_SIGNING == 'true' && vars.FISH_PUBLISHER != '' }}
+          WITH_TRUST: ${{ github.ref == 'refs/heads/main' && github.ref_protected && inputs.qualification == 'full' && vars.FISH_ENABLE_SIGNING == 'true' && vars.FISH_PUBLISHER != '' && (vars.FISH_SIGNING_PROVIDER == '' || vars.FISH_SIGNING_PROVIDER == 'microsoft' || (vars.FISH_SIGNING_PROVIDER == 'signpath' && vars.FISH_SIGNPATH_SCOPE_VERIFIED == 'true' && github.actor == 'Accsy7' && github.triggering_actor == 'Accsy7')) }}
         run: |
           if ($env:WITH_TRUST -ne 'true') { throw 'Signing requires protected main, full qualification and configured publisher' }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -101,7 +101,8 @@ jobs:
     if: >-
       github.repository == 'Accsy7/fish-toxicology-research' &&
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected &&
-      inputs.windows_signing && inputs.qualification == 'full' && vars.FISH_ENABLE_SIGNING == 'true'
+      inputs.windows_signing && inputs.qualification == 'full' && vars.FISH_ENABLE_SIGNING == 'true' &&
+      (vars.FISH_SIGNING_PROVIDER == '' || vars.FISH_SIGNING_PROVIDER == 'microsoft')
     runs-on: windows-2025
     environment: windows-signing
     permissions:
@@ -159,13 +160,127 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  signpath-signing:
+    name: Submit two reviewed SignPath requests for a protected release
+    needs: [signing-inputs, toolkit, browser]
+    if: >-
+      github.repository == 'Accsy7/fish-toxicology-research' &&
+      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected &&
+      inputs.windows_signing && inputs.qualification == 'full' && vars.FISH_ENABLE_SIGNING == 'true' &&
+      vars.FISH_SIGNING_PROVIDER == 'signpath' && vars.FISH_SIGNPATH_SCOPE_VERIFIED == 'true' &&
+      github.actor == 'Accsy7' && github.triggering_actor == 'Accsy7'
+    runs-on: windows-2025
+    environment: windows-signing
+    permissions:
+      contents: read
+      actions: read
+    timeout-minutes: 90
+    env:
+      FISH_SIGNPATH_ALLOWED: ${{ inputs.windows_signing && inputs.qualification == 'full' && vars.FISH_ENABLE_SIGNING == 'true' && vars.FISH_SIGNING_PROVIDER == 'signpath' && vars.FISH_SIGNPATH_SCOPE_VERIFIED == 'true' }}
+      FISH_PUBLISHER: ${{ vars.FISH_PUBLISHER }}
+      SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+      SIGNPATH_PROJECT: ${{ vars.SIGNPATH_PROJECT }}
+      SIGNPATH_POLICY: ${{ vars.SIGNPATH_POLICY }}
+      SIGNPATH_PAYLOAD: ${{ vars.SIGNPATH_PAYLOAD }}
+      SIGNPATH_INSTALLER: ${{ vars.SIGNPATH_INSTALLER }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            portable/windows/signpath.ps1
+            portable/windows/check_file_versions.ps1
+            portable/windows/setup.iss
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-input
+          path: ${{ runner.temp }}/unsigned
+      - name: Recheck the source and allow only the six reviewed Windows files
+        id: prepare
+        run: ./portable/windows/signpath.ps1 -Stage Prepare
+      - name: Block an existing release tag or an unverified version before requesting signatures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.prepare.outputs.version }}
+        run: |
+          if ($env:RELEASE_VERSION -cnotmatch '^\d+(\.\d+){2}(-rc\.\d+)?\z') { throw 'Invalid version' }
+          $tags = gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/v$env:RELEASE_VERSION" --jq '.[].ref'
+          if ($LASTEXITCODE -or "refs/tags/v$env:RELEASE_VERSION" -in @($tags)) { throw 'Tag already exists or tag lookup failed' }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: stage_payload
+        with:
+          name: signpath-payload-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/signpath/payload
+          if-no-files-found: error
+          retention-days: 1
+      - name: Request manual approval of six reviewed executables
+        id: sign_payload
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_PAYLOAD }}
+          github-artifact-id: ${{ steps.stage_payload.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.prepare.outputs.version }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: ${{ runner.temp }}/signpath/payload-signed
+      - name: Verify the returned payload and embed the signed native uninstaller
+        run: ./portable/windows/signpath.ps1 -Stage Pack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: stage_installer
+        with:
+          name: signpath-installer-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/signpath/installer
+          if-no-files-found: error
+          retention-days: 1
+      - name: Request manual approval of the final installer
+        id: sign_installer
+        uses: signpath/github-action-submit-signing-request@f6fab66967157cd0cb21458b70a4dcf0d0c273eb # v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ vars.SIGNPATH_POLICY }}
+          artifact-configuration-slug: ${{ vars.SIGNPATH_INSTALLER }}
+          github-artifact-id: ${{ steps.stage_installer.outputs.artifact-id }}
+          parameters: |
+            version: "${{ steps.prepare.outputs.version }}"
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 1800
+          output-artifact-directory: ${{ runner.temp }}/signpath/installer-signed
+      - name: Verify both returned artifacts before releasing them to independent test jobs
+        env:
+          PAYLOAD_REQUEST: ${{ steps.sign_payload.outputs.signing-request-id }}
+          INSTALLER_REQUEST: ${{ steps.sign_installer.outputs.signing-request-id }}
+        run: ./portable/windows/signpath.ps1 -Stage Collect
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-for-checks
+          path: ${{ runner.temp }}/signed
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qualification-signing
+          path: ${{ runner.temp }}/signing.json
+          if-no-files-found: error
+          retention-days: 30
+
   windows:
     permissions:
       contents: read
       actions: read
     name: Windows recovery and launcher
-    needs: [trusted-signing]
-    if: ${{ !cancelled() && (!inputs.windows_signing || needs.trusted-signing.result == 'success') }}
+    needs: [trusted-signing, signpath-signing]
+    if: >-
+      !cancelled() && (!inputs.windows_signing ||
+      (needs.trusted-signing.result == 'success' && needs.signpath-signing.result == 'skipped') ||
+      (needs.signpath-signing.result == 'success' && needs.trusted-signing.result == 'skipped'))
     outputs:
       removal: ${{ steps.legacy.outputs.digest }}
     runs-on: windows-2025
@@ -449,8 +564,11 @@ jobs:
           retention-days: 5
   desktop:
     name: Windows desktop installer
-    needs: [trusted-signing]
-    if: ${{ !cancelled() && (!inputs.windows_signing || needs.trusted-signing.result == 'success') }}
+    needs: [trusted-signing, signpath-signing]
+    if: >-
+      !cancelled() && (!inputs.windows_signing ||
+      (needs.trusted-signing.result == 'success' && needs.signpath-signing.result == 'skipped') ||
+      (needs.signpath-signing.result == 'success' && needs.trusted-signing.result == 'skipped'))
     outputs:
       setup: ${{ steps.installed.outputs.setup }}
       distribution: ${{ steps.installed.outputs.distribution }}
