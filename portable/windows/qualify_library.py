@@ -46,7 +46,12 @@ PROOFS=TEMP/"qualification"
 PROOFS.mkdir(exist_ok=True)
 BUILD=json.loads((APP.parents[1]/"distribution.json").read_bytes())
 assert BUILD["version"]==VERSION and not BUILD["private_materials"]
-assert BUILD["commit"]==os.environ["GITHUB_SHA"]
+ORIGIN=os.getenv("PUBLISHED_SOURCE")
+if ORIGIN:
+    assert FULL and VERSION=="2.0.0-rc.10" and ORIGIN=="6b268e257efb0a36264d9996c41d57707799ccb0"
+    assert os.environ["VERIFIED_EXE"]=="0367ad2a2bc22f0ee46fff280fd30a7f435e0163de26efb2261b7e6656977f65"
+    assert os.environ["VERIFIED_MANIFEST"]=="6055f63551f6c13356e4ecc7deeef0fa95dbdc0f2f873c7f1ddceffe266732ea"
+assert BUILD["commit"]==(ORIGIN or os.environ["GITHUB_SHA"])
 
 
 def digest(p):
@@ -58,6 +63,7 @@ def save(label,**fields):
     installed=digest(APP.parents[1]/"distribution.json")
     assert installed==os.environ["VERIFIED_MANIFEST"]
     result=dict(synthetic=True,private_library_accepted=False,version=VERSION,commit=BUILD["commit"],
+                exercise_commit=os.environ["GITHUB_SHA"],published=bool(ORIGIN),
                 windows_build=sys.getwindowsversion().build,setup_sha256=os.environ["VERIFIED_EXE"],
                 distribution_sha256=installed,installed_files=len(BUILD["files"]),
                 tier=os.environ["FISH_SCALE"],run=os.environ["GITHUB_RUN_ID"],**fields)

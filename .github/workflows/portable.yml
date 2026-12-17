@@ -7,11 +7,11 @@ on:
   workflow_dispatch:
     inputs:
       qualification:
-        description: Two-host synthetic transfer and restore
+        description: Two-host transfer (released uses the pinned public installer)
         required: false
         type: choice
         default: none
-        options: [none, pilot, full]
+        options: [none, pilot, full, released]
       windows_signing:
         description: Request Windows publisher signing (requires protected main and full qualification)
         type: boolean
@@ -40,8 +40,9 @@ jobs:
     if: >-
       github.repository == 'Accsy7/fish-toxicology-research' &&
       ((github.event_name == 'push' && (github.ref == 'refs/heads/fix/portable-v2' || github.ref == 'refs/heads/main') &&
-      (contains(github.event.head_commit.message, '[desktop-pilot]') || contains(github.event.head_commit.message, '[desktop-scale]'))) ||
-      (github.event_name == 'workflow_dispatch' && (inputs.windows_signing || inputs.qualification == 'pilot' || inputs.qualification == 'full')))
+      (contains(github.event.head_commit.message, '[desktop-pilot]') || contains(github.event.head_commit.message, '[desktop-scale]') ||
+       contains(github.event.head_commit.message, '[published-handoff]'))) ||
+      (github.event_name == 'workflow_dispatch' && (inputs.windows_signing || inputs.qualification == 'released' || inputs.qualification == 'pilot' || inputs.qualification == 'full')))
     runs-on: windows-2025
     timeout-minutes: 18
     env:
@@ -62,6 +63,9 @@ jobs:
           python-version: '3.12'
       - name: Build only from pinned inputs in a job without identity permissions
         run: python -I -B -X utf8 portable/windows/package_desktop.py "$env:RUNNER_TEMP/sign-build" --stage-signing
+      - name: Rehearse rejection of malformed signing settings without cloud access
+        if: ${{ !inputs.windows_signing }}
+        run: ./portable/windows/check_signing_config.ps1 -Rehearse
       - name: Exercise all seven signature positions in isolation
         if: ${{ !inputs.windows_signing }}
         run: ./portable/windows/sign_windows.ps1 -Mode Rehearse
@@ -101,6 +105,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             portable/windows/sign_windows.ps1
+            portable/windows/check_signing_config.ps1
             portable/windows/check_file_versions.ps1
             portable/windows/setup.iss
           sparse-checkout-cone-mode: false
@@ -108,6 +113,16 @@ jobs:
         with:
           name: unsigned-input
           path: ${{ runner.temp }}/unsigned
+      - name: Validate repository identity and settings before Azure login
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          FISH_ACCOUNT: ${{ vars.FISH_ACCOUNT }}
+          FISH_PROFILE: ${{ vars.FISH_PROFILE }}
+          FISH_ENDPOINT: ${{ vars.FISH_ENDPOINT }}
+          FISH_PUBLISHER: ${{ vars.FISH_PUBLISHER }}
+        run: ./portable/windows/check_signing_config.ps1
       - uses: azure/login@a641126d1b8aa4d1fa005f4f92df94a3a4c4c906 # v3.1.0
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
@@ -254,7 +269,12 @@ jobs:
           if-no-files-found: error
           retention-days: 7
   toolkit:
-    name: Existing research toolkit
+    name: Existing research toolkit and public downloads
+    outputs:
+      published: ${{ steps.rc_check.outputs.public_mode }}
+      setup: ${{ steps.rc_check.outputs.public_sha }}
+      distribution: ${{ steps.rc_check.outputs.public_manifest }}
+      source: ${{ steps.rc_check.outputs.public_commit }}
     runs-on: ubuntu-latest
     timeout-minutes: 12
     steps:
@@ -270,10 +290,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/Accsy7/fish-toxicology-research/releases/tags/v2.0.0-rc.9 > "$RUNNER_TEMP/published.json"
-          ruby -rjson -ryaml - "$RUNNER_TEMP/published.json" <<'RUBY'
+          gh api repos/Accsy7/fish-toxicology-research/releases/tags/v2.0.0-rc.10 > "$RUNNER_TEMP/current-release.json"
+          ruby -rjson -ryaml - "$RUNNER_TEMP/current-release.json" <<'RUBY'
           release = JSON.parse(File.read(ARGV.first))
-          abort "incorrect public version" unless !release['draft'] && release['tag_name'] == 'v2.0.0-rc.9'
+          abort "incorrect public version" unless !release['draft'] && release['tag_name'] == 'v2.0.0-rc.10'
           assets = release.fetch('assets').map { |a| a.fetch('browser_download_url') }
           abort "missing release files" unless assets.length >= 4
           %w[README.md README.zh-CN.md docs/Desktop.en.md docs/Desktop.zh-CN.md].each do |path|
@@ -285,9 +305,9 @@ jobs:
               abort "broken link in #{path}" unless File.file?(File.join(File.dirname(path),rel.split('#').first))
             end
           end
-          %w[network search].each do |name|
+          {'network'=>[1672,816], 'search'=>[1672,816], 'handoff'=>[1440,960]}.each do |name, size|
             signature = File.binread("docs/assets/desktop-#{name}.png",24)
-            abort "invalid screenshot" unless signature.start_with?("\x89PNG".b) && signature[16,8].unpack('NN') == [1672,816]
+            abort "invalid screenshot" unless signature.start_with?("\x89PNG".b) && signature[16,8].unpack('NN') == size
           end
           %w[desktop data feature].each do |kind|
             form = YAML.safe_load(File.read(".github/ISSUE_TEMPLATE/#{kind}.yml"))
@@ -300,7 +320,42 @@ jobs:
           abort "security policy and form disagree" unless File.read("SECURITY.md").include?("(#{private_url})")
           puts 'PUBLIC_ENTRY_PASS releases, guides, screenshots, issue forms and private reporting link'
           RUBY
-      - name: Download the public release and compare the attested installer, guide and previews
+      - name: Verify the public rc.10 downloads, provenance, screenshots and user instructions
+        id: rc_check
+        if: >-
+          github.repository == 'Accsy7/fish-toxicology-research' &&
+          (github.ref == 'refs/heads/fix/portable-v2' || github.ref == 'refs/heads/main') &&
+          (contains(github.event.head_commit.message, '[check-desktop-release]') ||
+           contains(github.event.head_commit.message, '[published-handoff]') ||
+           contains(github.event.head_commit.message, '[desktop-scale]') ||
+           inputs.qualification == 'released' || inputs.qualification == 'full')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASED: ${{ inputs.qualification == 'released' || contains(github.event.head_commit.message, '[published-handoff]') }}
+          CANDIDATE: ${{ inputs.windows_signing || contains(github.event.head_commit.message, '[desktop-scale]') || contains(github.event.head_commit.message, '[desktop-pilot]') }}
+        run: |
+          set -euo pipefail
+          args=(--current)
+          if [[ "$RELEASED" == true ]]; then
+            if [[ "$CANDIDATE" == true ]]; then echo "Use one qualification mode per run"; exit 1; fi
+            args+=(--handoff)
+          fi
+          python -I -B portable/windows/check_public_release.py "${args[@]}"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.rc_check.outcome == 'success'
+        with:
+          name: published-rc-readback
+          path: ${{ runner.temp }}/current-public/public-desktop-release.json
+          if-no-files-found: error
+          retention-days: 90
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: steps.rc_check.outputs.public_mode == 'yes'
+        with:
+          name: published-rc-setup
+          path: ${{ runner.temp }}/current-public-setup/*.exe
+          if-no-files-found: error
+          retention-days: 1
+      - name: Recheck the rc.9 upgrade baseline and its separate SDF reports
         if: >-
           github.repository == 'Accsy7/fish-toxicology-research' &&
           (contains(github.event.head_commit.message, '[check-desktop-release]') ||
@@ -308,7 +363,9 @@ jobs:
         id: public_release_check
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python -I -B portable/windows/check_public_release.py
+        run: |
+          gh api repos/Accsy7/fish-toxicology-research/releases/tags/v2.0.0-rc.9 > "$RUNNER_TEMP/published.json"
+          python -I -B portable/windows/check_public_release.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.public_release_check.outcome == 'success'
         with:
@@ -655,12 +712,14 @@ jobs:
 
   sender:
     name: Generate and read back the synthetic transfer on Windows Server 2025
-    needs: [desktop, signing-inputs]
+    needs: [desktop, signing-inputs, toolkit]
     if: >-
       !cancelled() && needs.desktop.result == 'success' && needs.signing-inputs.result == 'success' &&
+      needs.toolkit.result == 'success' &&
       github.repository == 'Accsy7/fish-toxicology-research' &&
       (github.ref == 'refs/heads/fix/portable-v2' || github.ref == 'refs/heads/main') &&
-      ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[desktop-pilot]') ||
+      (needs.toolkit.outputs.published == 'yes' ||
+      (github.event_name == 'push' && (contains(github.event.head_commit.message, '[desktop-pilot]') ||
       contains(github.event.head_commit.message, '[desktop-scale]'))) ||
       (github.event_name == 'workflow_dispatch' && (inputs.qualification == 'pilot' || inputs.qualification == 'full')))
     runs-on: windows-2025
@@ -668,9 +727,10 @@ jobs:
     env:
       PYTHONUTF8: '1'
       FISH_ISOLATED_LIBRARY_QA: '1'
-      FISH_SCALE: ${{ (inputs.qualification == 'full' || contains(github.event.head_commit.message, '[desktop-scale]')) && 'full' || 'pilot' }}
-      VERIFIED_EXE: ${{ needs.desktop.outputs.setup }}
-      VERIFIED_MANIFEST: ${{ needs.desktop.outputs.distribution }}
+      FISH_SCALE: ${{ (needs.toolkit.outputs.published == 'yes' || inputs.qualification == 'full' || contains(github.event.head_commit.message, '[desktop-scale]')) && 'full' || 'pilot' }}
+      PUBLISHED_SOURCE: ${{ needs.toolkit.outputs.source }}
+      VERIFIED_EXE: ${{ needs.toolkit.outputs.published == 'yes' && needs.toolkit.outputs.setup || needs.desktop.outputs.setup }}
+      VERIFIED_MANIFEST: ${{ needs.toolkit.outputs.published == 'yes' && needs.toolkit.outputs.distribution || needs.desktop.outputs.distribution }}
     outputs:
       media: ${{ steps.artifact.outputs.artifact-id }}
       hash: ${{ steps.artifact.outputs.artifact-digest }}
@@ -687,7 +747,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: desktop-installer
+          name: ${{ needs.toolkit.outputs.published == 'yes' && 'published-rc-setup' || 'desktop-installer' }}
           path: ${{ runner.temp }}/candidate
       - name: Require the tested installer
         run: ./portable/windows/isolated_install.ps1
@@ -712,7 +772,7 @@ jobs:
 
   receiver:
     name: Resume HTTPS transfer and restore on Windows Server 2022
-    needs: [desktop, sender]
+    needs: [desktop, sender, toolkit]
     if: ${{ !cancelled() && needs.desktop.result == 'success' && needs.sender.result == 'success' }}
     runs-on: windows-2022
     timeout-minutes: 60
@@ -723,8 +783,9 @@ jobs:
       PYTHONUTF8: '1'
       FISH_ISOLATED_LIBRARY_QA: '1'
       FISH_SCALE: ${{ needs.sender.outputs.tier }}
-      VERIFIED_EXE: ${{ needs.desktop.outputs.setup }}
-      VERIFIED_MANIFEST: ${{ needs.desktop.outputs.distribution }}
+      PUBLISHED_SOURCE: ${{ needs.toolkit.outputs.source }}
+      VERIFIED_EXE: ${{ needs.toolkit.outputs.published == 'yes' && needs.toolkit.outputs.setup || needs.desktop.outputs.setup }}
+      VERIFIED_MANIFEST: ${{ needs.toolkit.outputs.published == 'yes' && needs.toolkit.outputs.distribution || needs.desktop.outputs.distribution }}
       INVENTORY: ${{ needs.sender.outputs.inventory }}
       HANDOFF: ${{ needs.sender.outputs.handoff }}
       FILE_COUNT: ${{ needs.sender.outputs.count }}
@@ -739,7 +800,7 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: desktop-installer
+          name: ${{ needs.toolkit.outputs.published == 'yes' && 'published-rc-setup' || 'desktop-installer' }}
           path: ${{ runner.temp }}/candidate
       - name: Require the same tested installer on a fresh machine
         run: ./portable/windows/isolated_install.ps1
@@ -763,6 +824,147 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  public-handoff-proof:
+    name: Attest the anonymous downloads and recovery using the published installer
+    needs: [toolkit, sender, receiver]
+    if: >-
+      !cancelled() && github.repository == 'Accsy7/fish-toxicology-research' &&
+      (github.ref == 'refs/heads/fix/portable-v2' || github.ref == 'refs/heads/main') &&
+      needs.toolkit.result == 'success' && needs.toolkit.outputs.published == 'yes' &&
+      needs.sender.result == 'success' && needs.receiver.result == 'success' && needs.sender.outputs.tier == 'full'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      actions: read
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      # Only data from this run. No checkout or downloaded executable in the attestation job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: published-rc-readback
+          path: evidence
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: qualification-sender
+          path: evidence
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: qualification-receiver
+          path: evidence
+      - name: Bind all seven transfer records to this exercise and the released artifact
+        env:
+          LIBRARY: ${{ needs.sender.outputs.library }}
+          SIZE: ${{ needs.sender.outputs.size }}
+          COUNT: ${{ needs.sender.outputs.count }}
+          INVENTORY: ${{ needs.sender.outputs.inventory }}
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import json, os
+          from pathlib import Path
+          def require(condition):
+              if not condition:
+                  raise ValueError("Public handoff did not meet the acceptance criteria")
+          env = os.environ
+          root = Path("evidence")
+          names = {'sender','interruption','transfer','restored','restart','verification','performance'}
+          require({p.name for p in root.iterdir()}=={key+'.json' for key in names|{'public-desktop-release'}})
+          require(all(p.is_file() and not p.is_symlink() and 0<p.stat().st_size<2**20 for p in root.iterdir()))
+          data = {p.stem:json.loads(p.read_bytes()) for p in root.iterdir()}
+          pub = data['public-desktop-release']
+          require(pub['anonymous'] and pub['tag']=='v2.0.0-rc.10' and pub['page_http']==200 and pub['release_id']==486006766)
+          require(pub['source_run']=='49990660727' and pub['run']==env['GITHUB_RUN_ID'])
+          require(pub['commit']==pub['tag_commit']==pub['provenance']['source']=='6b268e257efb0a36264d9996c41d57707799ccb0')
+          require(pub['exercise_commit']==env['GITHUB_SHA'] and pub['records_verified']==19)
+          require(pub['attestation']=='https://github.com/Accsy7/fish-toxicology-research/attestations/82703815' and pub['public_instructions_verified'])
+          require(pub['screenshots_bound'] and pub['previews']==['network','search','handoff'])
+          require(pub['provenance']['hosted'] and pub['provenance']['online']==pub['provenance']['offline'])
+          require(len(pub['provenance']['online'])==len(pub['files'])==4 and all(f['http']==200 for f in pub['files']))
+          files = {f['name']:f['sha256'] for f in pub['files']}
+          require(files=={
+              "FishToxicology-Setup-2.0.0-rc.10-x64.exe": "0367ad2a2bc22f0ee46fff280fd30a7f435e0163de26efb2261b7e6656977f65",
+              "FishToxicology-Guide-2.0.0-rc.10.pdf": "b113675aa3e11e8131ec5271cbb29fa4eb239aaaa8f0161a0c36b74900f7e909",
+              "FishToxicology-Verification-2.0.0-rc.10.zip": "7303208e89a2b7837bc2b2121b9f3fed6c64c3631983bff071d9f6c7c1cdae73",
+              "SHA256SUMS-2.0.0-rc.10.txt": "2e4ad351f50e163e049dc6b2851e6a9144c3a3c3655a7df0431bcf2651dd37e6"
+          })
+          require(files['FishToxicology-Setup-2.0.0-rc.10-x64.exe']==pub['pinned_setup'])
+          require(pub['distribution_sha256']=='6055f63551f6c13356e4ecc7deeef0fa95dbdc0f2f873c7f1ddceffe266732ea')
+          sent, received, transfer = data['sender'], data['restart'], data['transfer']
+          require(sent['windows_build']>=26100 and received['windows_build']==20348)
+          for key in names:
+              r = data[key]
+              require(r['published'] is True and r['synthetic'] is True and r['private_library_accepted'] is False)
+              require(r['commit']==pub['commit'] and r['exercise_commit']==env['GITHUB_SHA'] and r['run']==env['GITHUB_RUN_ID'])
+              require(r['version']=='2.0.0-rc.10' and r['tier']=='full' and r['setup_sha256']==pub['pinned_setup'])
+              require(r['distribution_sha256']==pub['distribution_sha256'] and r['installed_files']==pub['installed_files']==539)
+              require(r['windows_build']==(sent if key=='sender' else received)['windows_build'])
+          require(sent['sha256']==env['LIBRARY'] and sent['bytes']==transfer['library_bytes']==int(env['SIZE'])>2**31)
+          require(sent['files']==received['verified_files']==int(env['COUNT'])>=14760)
+          require(sent['inventory']==received['inventory']==env['INVENTORY'])
+          require(received['media_detached'] and data['restored']['wrong_digest_rejected'])
+          report = data['verification']['report']
+          require(report['verified_recovery'] and report['archive_sha256']==sent['sha256'])
+          require(report['handoff_checked'] and report['inventory_compared'] and data['restored']['wrong_handoff_rejected'])
+          require(all(sent['handoff'][k]==report[k] for k in ('files','bytes','inventory_sha256','components')))
+          require(sent['handoff']['archive_sha256']==sent['sha256'] and sent['handoff']['archive_bytes']==sent['bytes'])
+          require(report['files']==sent['files'] and report['bytes']==received['verified_bytes'])
+          require(transfer['damaged_block_refetched'] and transfer['verified_reuse_bytes']>0)
+          require(data['interruption']['abrupt_process_exit'] and data['interruption']['manager_integrity'])
+          bench = data['performance']
+          require(bench['passed'] and bench['rows']>=1000000 and bench['offset']>999000)
+          require(bench['count_reused'] and bench['changed_device_blocked'] and bench['removal_blocked'] and bench['reconnected'])
+          require(0<bench['receiver_process_peak_bytes']<2*1024**3)
+          listing = bench['inventory_page']
+          require(listing['files']==sent['files'] and listing['matched'] and listing['paths_per_page']==25)
+          require(listing['offset']==sent['files']-25 and listing['full_scan_ms']>0)
+          for key, limit in [('indexed',5000),('deep_page',8000),('warm',2000),('inventory_page',3000)]:
+              sample = bench[key]
+              require(sample['samples']>=25 and 0<sample['p50_ms']<=sample['p95_ms']<limit)
+          require(transfer['https'] and transfer['completed_reopen_http_requests']==0)
+          require(all(report[k] for k in ('readback_ok','coverage_complete','restarted','archive_matches','file_integrity')))
+          require(not any(report[k] for k in ('changed','additional','inactive')))
+          require(all(c['ok'] for c in report['checks']) and len(report['checks'])>=10)
+          require(len(report['components'])==received['components']==sent['components']==22)
+          require(report['tables']==received['tables']==sent['tables']==34)
+          require(set(received['exports'])=={'csv','sql','xlsx','zip'} and len(received['repacked'])==64)
+          print('PUBLIC_HANDOFF_VERIFIED', pub['tag'], sent['files'], report['bytes'], 'synthetic bytes')
+          PY
+          (cd evidence && sha256sum *.json > SHA256SUMS.txt)
+      - id: attest
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6
+        with:
+          subject-path: 'evidence/*'
+          create-storage-record: false
+      - name: Verify online and using the offline bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          ATTESTATION: ${{ steps.attest.outputs.attestation-url }}
+        run: |
+          set -euo pipefail
+          cp "$BUNDLE" evidence/provenance.jsonl
+          gh attestation trusted-root > evidence/trusted-root.jsonl
+          printf '%s\n' "$ATTESTATION" > evidence/attestation-url.txt
+          flags=(--repo "$GITHUB_REPOSITORY" --source-digest "$GITHUB_SHA" --source-ref "$GITHUB_REF"
+                 --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/portable.yml" --deny-self-hosted-runners)
+          for f in evidence/*.json evidence/SHA256SUMS.txt; do
+            gh attestation verify "$f" "${flags[@]}" --bundle evidence/provenance.jsonl --custom-trusted-root evidence/trusted-root.jsonl
+            for delay in 0 5 10 20 40 60; do
+              sleep "$delay"
+              if gh attestation verify "$f" "${flags[@]}"; then break; fi
+              if [[ $delay == 60 ]]; then exit 1; fi
+            done
+            echo "Verified $f"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: released-handoff-acceptance
+          path: evidence/
+          if-no-files-found: error
+          retention-days: 90
+
   provenance:
     name: Attest and verify the exact Windows candidate
     needs: [windows, toolkit, browser, desktop, sender, receiver, publishers, guide, endurance]
@@ -770,7 +972,7 @@ jobs:
       !cancelled() && needs.desktop.result == 'success' && needs.windows.result == 'success' &&
       needs.toolkit.result == 'success' && needs.browser.result == 'success' &&
       needs.sender.result == 'success' && needs.receiver.result == 'success' && needs.guide.result == 'success' &&
-      needs.endurance.result == 'success' &&
+      needs.endurance.result == 'success' && needs.toolkit.outputs.published != 'yes' &&
       (needs.publishers.result == 'skipped' || needs.publishers.result == 'success') &&
       needs.sender.outputs.tier == 'full' &&
       github.repository == 'Accsy7/fish-toxicology-research' &&

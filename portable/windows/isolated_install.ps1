@@ -15,6 +15,19 @@ if ($env:VERIFIED_EXE -notmatch '^[a-fA-F0-9]{64}$' -or
     throw 'Missing or incorrect tested installer digest'
 }
 $expectedCommit = $env:GITHUB_SHA
+if ($env:PUBLISHED_SOURCE) {
+    if ($env:GITHUB_REPOSITORY -cne 'Accsy7/fish-toxicology-research' -or
+        $env:GITHUB_WORKFLOW_REF -cne "Accsy7/fish-toxicology-research/.github/workflows/portable.yml@$env:GITHUB_REF" -or
+        $env:GITHUB_REF -notin @('refs/heads/main', 'refs/heads/fix/portable-v2') -or
+        $env:GITHUB_EVENT_NAME -notin @('push', 'workflow_dispatch') -or $env:FISH_PUBLISHED_ACCEPTANCE -or
+        $env:FISH_SCALE -cne 'full' -or $version -cne '2.0.0-rc.10' -or
+        $env:PUBLISHED_SOURCE -cne '6b268e257efb0a36264d9996c41d57707799ccb0' -or
+        $env:VERIFIED_EXE -cne '0367ad2a2bc22f0ee46fff280fd30a7f435e0163de26efb2261b7e6656977f65' -or
+        $env:VERIFIED_MANIFEST -cne '6055f63551f6c13356e4ecc7deeef0fa95dbdc0f2f873c7f1ddceffe266732ea') {
+        throw 'Unrecognised released installer or source for the two-host handoff'
+    }
+    $expectedCommit = $env:PUBLISHED_SOURCE
+}
 if ($env:FISH_PUBLISHED_ACCEPTANCE -eq '1') {
     if ($env:GITHUB_REPOSITORY -ne 'Accsy7/fish-toxicology-research' -or
         $env:GITHUB_WORKFLOW_REF -ne "Accsy7/fish-toxicology-research/.github/workflows/published.yml@$env:GITHUB_REF" -or
