@@ -78,7 +78,11 @@ def main():
             and doc["private_library_accepted"] is False and doc["public_release"] is False
             and doc["qualification"] == "hosted-synthetic", "unexpected qualification")
     require(doc["windows_authenticode"] is True or "-rc." in version, "unsigned stable version")
-    require(set(doc["records"]) == {name + ".json" for name in REPORTS}, "incomplete qualification")
+    reports = set(REPORTS)
+    # The archived rc.10 build predates the four source-review summaries.
+    if doc["source"] != "6b268e257efb0a36264d9996c41d57707799ccb0":
+        reports.update({"code-actions", "code-csharp", "code-javascript-typescript", "code-python"})
+    require(set(doc["records"]) == {name + ".json" for name in reports}, "incomplete qualification")
     setup, guide = f"FishToxicology-Setup-{version}-x64.exe", f"FishToxicology-Guide-{version}.pdf"
     bundle, checksum = f"FishToxicology-Verification-{version}.zip", f"SHA256SUMS-{version}.txt"
     originals = {name: doc["sha256"][name] for name in (setup, guide)}

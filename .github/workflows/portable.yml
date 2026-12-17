@@ -35,6 +35,51 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  source-review:
+    name: Review ${{ matrix.language }} with CodeQL
+    if: >-
+      github.repository == 'Accsy7/fish-toxicology-research' &&
+      (github.ref == 'refs/heads/fix/portable-v2' || github.ref == 'refs/heads/main') &&
+      ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[desktop-scale]') ||
+      contains(github.event.head_commit.message, '[review-source]'))) ||
+      (github.event_name == 'workflow_dispatch' && inputs.qualification == 'full'))
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [actions, csharp, javascript-typescript, python]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        id: init
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: none
+      - uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        id: analyze
+        with:
+          upload: never
+          upload-database: false
+          wait-for-processing: false
+      - name: Check results without publishing SARIF, snippets or paths
+        env:
+          REVIEW_RESULTS: ${{ steps.analyze.outputs.sarif-output }}
+          REVIEW_LANGUAGE: ${{ matrix.language }}
+          REVIEW_VERSION: ${{ steps.init.outputs.codeql-version }}
+        run: python3 -I -B portable/windows/record_source_review.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: qualification-code-${{ matrix.language }}
+          path: ${{ runner.temp }}/code-${{ matrix.language }}.json
+          if-no-files-found: error
+          retention-days: 30
+
   signing-inputs:
     name: Stage Windows inputs and rehearse signing without trust
     if: >-
@@ -100,7 +145,7 @@ jobs:
 
   trusted-signing:
     name: Sign a protected main build via Microsoft Artifact Signing
-    needs: [signing-inputs, toolkit, browser]
+    needs: [signing-inputs, toolkit, browser, source-review]
     if: >-
       github.repository == 'Accsy7/fish-toxicology-research' &&
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected &&
@@ -170,7 +215,7 @@ jobs:
 
   signpath-signing:
     name: Submit two reviewed SignPath requests for a protected release
-    needs: [signing-inputs, toolkit, browser]
+    needs: [signing-inputs, toolkit, browser, source-review]
     if: >-
       github.repository == 'Accsy7/fish-toxicology-research' &&
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected &&
@@ -1129,12 +1174,12 @@ jobs:
 
   provenance:
     name: Attest and verify the exact Windows candidate
-    needs: [windows, toolkit, browser, desktop, sender, receiver, publishers, guide, endurance]
+    needs: [windows, toolkit, browser, desktop, sender, receiver, publishers, guide, endurance, source-review]
     if: >-
       !cancelled() && needs.desktop.result == 'success' && needs.windows.result == 'success' &&
       needs.toolkit.result == 'success' && needs.browser.result == 'success' &&
       needs.sender.result == 'success' && needs.receiver.result == 'success' && needs.guide.result == 'success' &&
-      needs.endurance.result == 'success' && needs.toolkit.outputs.published != 'yes' &&
+      needs.endurance.result == 'success' && needs.source-review.result == 'success' && needs.toolkit.outputs.published != 'yes' &&
       (needs.publishers.result == 'skipped' || needs.publishers.result == 'success') &&
       needs.sender.outputs.tier == 'full' &&
       github.repository == 'Accsy7/fish-toxicology-research' &&
@@ -1201,6 +1246,13 @@ jobs:
           require(all(p.is_file() and p.suffix == '.json' and p.stat().st_size < 65536 for p in records.iterdir()))
           data = {p.stem:json.loads(p.read_bytes()) for p in records.iterdir()}
           required = names | {'signing','desktop','guide','regression','public-desktop-release','toolkit','original-toolkit','desktop.cdx','advisories'}
+          for language in ('actions','csharp','javascript-typescript','python'):
+              key = 'code-'+language
+              required.add(key)
+              scan = data[key]
+              require(scan['engine']=='CodeQL' and scan['version'] and scan['language']==language)
+              require(scan['rules']>0 and scan['blocking']==0 and scan['findings']>=0 and scan['suite']=='default')
+              require(scan['commit']==env['GITHUB_SHA'] and scan['run']==env['GITHUB_RUN_ID'])
           toolkit = data['toolkit']
           require(toolkit['commit']==env['GITHUB_SHA'] and toolkit['run']==env['GITHUB_RUN_ID'])
           legacy = toolkit['legacy']
@@ -1484,6 +1536,7 @@ jobs:
           FISH_PUBLISHER: ${{ vars.FISH_PUBLISHER }}
         run: ./portable/windows/check_evidence.ps1
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: staged
         if: steps.consumer.outputs.ready == 'yes'
         with:
           name: windows-distribution
@@ -1491,6 +1544,49 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 90
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.consumer.outputs.ready == 'yes'
+        with:
+          name: windows-distribution
+          path: ${{ runner.temp }}/downloaded-set
+      - name: Verify the four uploaded files against the staged bytes
+        if: steps.consumer.outputs.ready == 'yes'
+        env:
+          DOWNLOAD_URL: ${{ steps.staged.outputs.artifact-url }}
+          OUTER_DIGEST: ${{ steps.staged.outputs.artifact-digest }}
+        run: |
+          $path = Join-Path $env:RUNNER_TEMP 'delivery-review.json'
+          $review = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json -AsHashtable
+          $entries = @(Get-ChildItem -LiteralPath (Join-Path $env:RUNNER_TEMP 'downloaded-set') -Force)
+          if ($review.source -cne $env:GITHUB_SHA -or $review.run -cne $env:GITHUB_RUN_ID -or
+              $review.ref -cne $env:GITHUB_REF -or $review.sha256.Count -ne 4 -or $entries.Count -ne 4) {
+              throw 'Unexpected staging run or number of files'
+          }
+          foreach ($item in $entries) {
+              if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                  $item.Name -cnotin $review.sha256.Keys -or
+                  (Get-FileHash -LiteralPath $item.FullName -Algorithm SHA256).Hash -ne $review.sha256[$item.Name]) {
+                  throw 'Download did not match the independently verified files'
+              }
+          }
+          $review.artifact_url = $env:DOWNLOAD_URL
+          $review.artifact_sha256 = $env:OUTER_DIGEST
+          $review.download_verified = $true
+          $review | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath $path -Encoding utf8NoBOM
+          @(
+              "## Windows $($review.version) candidate"
+              ""
+              "[Four verified files]($env:DOWNLOAD_URL) · [GitHub provenance]($($review.attestation))"
+              ""
+              "| Check | Result |"
+              "| --- | --- |"
+              "| Windows publisher verified | $($review.windows_authenticode) |"
+              "| Qualification records | $($review.records) |"
+              ""
+              "- Independently downloaded and checked all four staged files. No release was published."
+              "- Private library acceptance is separate. Keep user data and receipts off GitHub."
+          ) | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY -Encoding utf8NoBOM
+          Write-Host "STAGED_DOWNLOAD_VERIFIED $($review.version) $($review.records) records and 4 files"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.consumer.outputs.ready == 'yes'
         with:
