@@ -66,6 +66,37 @@ function Confirm-ServiceSettings {
 }
 if (-not $rehearsal) { Confirm-ServiceSettings }
 
+function Assert-Template([string]$group, [string[]]$allowed) {
+    # Check the exact local templates before staging. SignPath enforces the
+    # corresponding approved configuration on the service as well.
+    $path = Join-Path $PSScriptRoot "signpath/$group.xml"
+    $xml = [System.Xml.Linq.XDocument]::Load($path)
+    $ns = '{http://signpath.io/artifact-configuration/v1}'
+    $root = $xml.Root
+    $parts = @($root.Elements())
+    if ($root.Name.ToString() -cne ($ns+'artifact-configuration') -or $parts.Count -ne 2 -or
+        $parts[0].Name.ToString() -cne ($ns+'parameters') -or $parts[1].Name.ToString() -cne ($ns+'zip-file') -or
+        $parts[0].HasAttributes -or $parts[1].HasAttributes) { throw 'Unexpected signing template root' }
+    $parameters = @($parts[0].Elements())
+    if ($parameters.Count -ne 1 -or $parameters[0].Name.ToString() -cne ($ns+'parameter') -or
+        @($parameters[0].Attributes()).Count -ne 2 -or $parameters[0].Attribute('name').Value -cne 'version' -or
+        $parameters[0].Attribute('required').Value -cne 'true') { throw 'Version parameter must be mandatory' }
+    $members = @($parts[1].Elements())
+    if ($members.Count -ne $allowed.Count) { throw 'Wrong signing template size' }
+    for ($i=0; $i -lt $members.Count; $i++) {
+        $m = $members[$i]
+        $ops = @($m.Elements())
+        if ($m.Name.ToString() -cne ($ns+'pe-file') -or @($m.Attributes()).Count -ne 3 -or
+            $m.Attribute('path').Value -cne $allowed[$i] -or $m.Attribute('product-name').Value -cne 'FishToxicology Desktop' -or
+            $m.Attribute('product-version').Value -cne '${version}' -or $ops.Count -ne 1 -or
+            $ops[0].Name.ToString() -cne ($ns+'authenticode-sign') -or $ops[0].HasAttributes -or $ops[0].HasElements) {
+            throw 'Signing template must require exact names, product identity and Authenticode'
+        }
+    }
+}
+Assert-Template 'payload' $names
+Assert-Template 'installer' @('Setup.exe')
+
 function Assert-Files([string]$root, [string[]]$allowed) {
     $contents = @(Get-ChildItem -LiteralPath $root -Force)
     if ((Get-Item -LiteralPath $root -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Linked root' }
@@ -272,6 +303,7 @@ function Assert-Rejected([scriptblock]$action,[string]$why) {
 }
 function Invoke-Rehearsal {
     Assert-Rejected { Confirm-ServiceSettings } 'Requires a new version*'
+    Assert-Rejected { Assert-Template 'payload' (@($programs.Keys) + @('*.exe','NativeUninstaller.exe')) } 'Signing template must require*'
     New-Payload
     New-TestResponse $payload $returned
     Assert-Rejected { Assert-Files $payload ($names + @('runtime.dll')) } 'Unexpected artifact count'

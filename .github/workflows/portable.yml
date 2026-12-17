@@ -52,7 +52,7 @@ jobs:
       - name: Fail closed on an unconfigured or unqualified signing request
         if: inputs.windows_signing
         env:
-          WITH_TRUST: ${{ github.ref == 'refs/heads/main' && github.ref_protected && inputs.qualification == 'full' && vars.FISH_ENABLE_SIGNING == 'true' && vars.FISH_PUBLISHER != '' && (vars.FISH_SIGNING_PROVIDER == '' || vars.FISH_SIGNING_PROVIDER == 'microsoft' || (vars.FISH_SIGNING_PROVIDER == 'signpath' && vars.FISH_SIGNPATH_SCOPE_VERIFIED == 'true' && github.actor == 'Accsy7' && github.triggering_actor == 'Accsy7')) }}
+          WITH_TRUST: ${{ github.ref == 'refs/heads/main' && github.ref_protected && inputs.qualification == 'full' && vars.FISH_ENABLE_SIGNING == 'true' && vars.FISH_PUBLISHER != '' && (vars.FISH_SIGNING_PROVIDER == '' || vars.FISH_SIGNING_PROVIDER == 'microsoft' || (vars.FISH_SIGNING_PROVIDER == 'signpath' && vars.FISH_SIGNPATH_SCOPE_VERIFIED == 'true' && github.actor == 'Accsy7' && github.triggering_actor == 'Accsy7' && github.run_attempt == 1)) }}
         run: |
           if ($env:WITH_TRUST -ne 'true') { throw 'Signing requires protected main, full qualification and configured publisher' }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -168,7 +168,7 @@ jobs:
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.ref_protected &&
       inputs.windows_signing && inputs.qualification == 'full' && vars.FISH_ENABLE_SIGNING == 'true' &&
       vars.FISH_SIGNING_PROVIDER == 'signpath' && vars.FISH_SIGNPATH_SCOPE_VERIFIED == 'true' &&
-      github.actor == 'Accsy7' && github.triggering_actor == 'Accsy7'
+      github.actor == 'Accsy7' && github.triggering_actor == 'Accsy7' && github.run_attempt == 1
     runs-on: windows-2025
     environment: windows-signing
     permissions:
@@ -189,6 +189,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             portable/windows/signpath.ps1
+            portable/windows/signpath/*.xml
             portable/windows/check_file_versions.ps1
             portable/windows/setup.iss
           sparse-checkout-cone-mode: false
@@ -205,6 +206,8 @@ jobs:
           RELEASE_VERSION: ${{ steps.prepare.outputs.version }}
         run: |
           if ($env:RELEASE_VERSION -cnotmatch '^\d+(\.\d+){2}(-rc\.\d+)?\z') { throw 'Invalid version' }
+          $head = gh api "repos/$env:GITHUB_REPOSITORY/branches/main" --jq .commit.sha
+          if ($LASTEXITCODE -or $head -cne $env:GITHUB_SHA) { throw 'The protected branch has changed' }
           $tags = gh api "repos/$env:GITHUB_REPOSITORY/git/matching-refs/tags/v$env:RELEASE_VERSION" --jq '.[].ref'
           if ($LASTEXITCODE -or "refs/tags/v$env:RELEASE_VERSION" -in @($tags)) { throw 'Tag already exists or tag lookup failed' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -427,6 +430,11 @@ jobs:
             abort "missing release policy link" unless release.fetch('body').include?("/blob/main/#{page})")
           end
           abort "missing release policy" unless release.fetch('body').include?('Code signing policy')
+          %w[CODE_SIGNING.md PRIVACY.md portable/windows/signpath/README.md].each do |doc|
+            File.read(doc).scan(/\]\(([^)]+)\)/).flatten.reject { |t| t.start_with?('https://','#') }.each do |target|
+              abort "missing reference in #{doc}" unless File.file?(File.join(File.dirname(doc),target.split('#').first))
+            end
+          end
           %w[README.md README.zh-CN.md docs/Desktop.en.md docs/Desktop.zh-CN.md].each do |path|
             guide = File.read(path)
             abort "missing policy link in #{path}" unless %w[CODE_SIGNING.md PRIVACY.md].all? { |page| guide.include?("#{page})") } && guide.include?('Code signing policy')
