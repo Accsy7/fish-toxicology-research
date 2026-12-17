@@ -1,11 +1,24 @@
 # Third-party notices / 第三方许可与署名
 
+## Windows Desktop 2 / Windows 桌面版
+
+The desktop application is built from a separate list of inputs in [runtime-lock.txt](portable/windows/runtime-lock.txt) and [the packager](portable/windows/package_desktop.py). It includes CPython 3.14.11 for Windows, DuckDB 1.5.6, indexed-gzip 1.10.3, urllib3 2.8.0, openpyxl 3.1.5, et-xmlfile 2.0.0 and pypdf 7.4.0. The installed program includes upstream license files and the distribution digests under `software/app/licenses`. It uses [Inno Setup](https://jrsoftware.org/isinfo.php) for installation and original fish artwork. The software installer contains no research data. The broader research-package inventories below describe separately supplied material.
+
+Windows 桌面版仅附程序、依赖及说明。各依赖许可和文件摘要见安装目录下的 `software/app/licenses`。下文包含其他研究组件的来源说明。桌面程序联网取得、用户导入或已有的第三方资料仍按各自来源核对使用与分发条件。导出一页记录不会改变第三方原有权利。
+
+From 2.0.0-rc.10, the installed `software/app/licenses/desktop.cdx.json` lists direct Python and browser input archives and their digests. Entries identify the installed license texts. esbuild is listed separately as a build tool. The file-level inventory is in `distribution.json`.
+
+从 2.0.0-rc.10 起，安装目录内的 `software/app/licenses/desktop.cdx.json` 记录 Python、浏览器和运行环境的直接引入包、上游包摘要与许可文件，单独列出构建工具 esbuild。安装文件的逐项摘要见 `distribution.json`。上游包内含的间接依赖请查相应许可及原始发布材料。
+
 ## Software and icons / 软件与图标
 
 | Component / 组件 | Terms and attribution / 条款与署名 |
 | --- | --- |
 | openpyxl 3.1.5 | MIT; copyright openpyxl contributors. The workpack retains `toolkit/vendor/licenses/openpyxl/LICENCE.rst`. / 保留上游版权及完整许可。 |
 | et_xmlfile 2.0.0 | MIT and the Python license for included Python-derived code; see `toolkit/vendor/licenses/et_xmlfile/LICENCE.rst`, `LICENCE.python` and `AUTHORS.txt`. / 同时保留 MIT、所含 Python 衍生代码的许可和作者名单。 |
+| [RDKit.js 2026.9.3](https://rdkitjs.com/) | BSD-3-Clause. The Windows installer includes the [upstream copyright and license](https://github.com/rdkit/rdkit/blob/Release_2026_09_3/license.txt) in `software/app/licenses/RDKit-2026.9.3.txt`. / 用于离线显示原始结构，安装包保留完整版权及许可。 |
+| Desktop catalog and network tools / 桌面版目录与关系图 | [Pinned packages](portable/windows/catalog-lock.json) include React and React DOM 19.2.8, Scheduler 0.27.0, and vis-network 10.1.2 under MIT. The Windows installation contains the upstream texts in `software/app/licenses`. esbuild 0.27.4 is a build tool. / 桌面安装包保留运行依赖的上游许可，构建工具不随程序分发。 |
+| Feather icons | MIT. Copyright © 2013–2023 Cole Bemis. See the [license](portable/desktop/catalog/assets/LICENSE-feather.txt) and the packaged `software/app/licenses/Feather.txt`. / 保留原始版权与许可。 |
 | 3Dmol.js 2.5.5 | BSD-3-Clause; University of Pittsburgh and contributors. Included GLmol, Three.js and jQuery notices remain in `database-browser/licenses/3dmol/`. GLmol's MIT option is used. / 保留其内含组件署名。 |
 | vis-network 10.1.2 | MIT or Apache-2.0; Almende B.V. and visjs contributors. Both upstream texts remain in `database-browser/licenses/vis-network/`. / 保留上游双许可文本。 |
 | Browser runtime dependencies / 网页运行依赖 | Package names, versions, upstream archives, checksums and license-file paths are listed in `LICENSES/third-party/browser-runtime/inventory.json`. The browser uses React 19.2.8, React DOM 19.2.8, Scheduler 0.27.0 and html-to-image 1.11.13 (MIT). esbuild 0.27.4 (MIT) is the build tool. / 网页运行依赖及构建工具 esbuild 均附完整 MIT 许可。 |

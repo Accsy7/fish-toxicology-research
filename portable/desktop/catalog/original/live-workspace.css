@@ -1,0 +1,35 @@
+.workspace .live-pagination{display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:18px 0;flex-wrap:wrap;color:var(--muted-foreground);font-size:12px}
+.live-pagination>span{margin-right:auto}
+.live-pagination select,.ws-extra-filters select,.sn-drawer-content select{border:1px solid var(--border);background:var(--surface,#fff);padding:7px;border-radius:5px;color:inherit}
+.live-support{display:inline-block;padding:3px 7px;border-radius:4px;background:#f0f4f5;white-space:nowrap;font-size:12px;color:#50666e}
+.live-support.experimental{background:#edf6ef;color:#326147}
+.live-support.inferred_annotation{background:#edf2f7;color:#42617c}
+.live-support.pending_verification{background:#fbf6eb;color:#816a38}
+.live-facts{display:block}
+.live-facts>div{display:grid;grid-template-columns:180px 1fr;gap:20px;padding:8px 0;border-bottom:1px solid var(--border)}
+.live-facts dd{overflow-wrap:anywhere}
+.live-json{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-width:100%;max-height:500px;overflow:auto;background:var(--muted,#f7f9fa);padding:16px}
+.live-related{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:13px 0;border-bottom:1px solid var(--border)}
+.live-related>span:first-child{flex:1}
+.live-wrap{overflow-wrap:anywhere;font-size:13px}
+.ws-export-options a{display:block;padding:12px 14px;color:inherit;text-decoration:none}
+.ws-export-options a:hover{background:var(--muted,#eef4f5)}
+.live-filter-note{font-size:12px;color:var(--muted-foreground);margin:8px 0}
+.live-node-link{display:block;text-align:left;margin:8px 0;overflow-wrap:anywhere}
+.live-edge-record{border-top:1px solid var(--border);padding-top:16px;margin-top:16px}
+.workspace .profile-identity-evidence,.workspace .profile-evidence-column{min-width:0}
+.workspace .profile-identity .ws-structure-figure img{width:100%;height:280px;object-fit:contain}
+.workspace .sn-figure>.data-component{height:100%}
+.workspace .ws-subtabs{flex-wrap:wrap}
+.workspace .ws-scope-drawer .ws-filter-grid{grid-template-columns:1fr}
+.workspace .sn-canvas-summary{font-size:12px}@media(max-width:760px){.live-facts>div{grid-template-columns:120px 1fr}
+.live-pagination{gap:7px}
+.live-related{display:block}}
+/* Retain the approved dossier grid; long fields wrap inside their own cell. */
+.workspace .chemical-profile .profile-facts.live-facts>div{display:block;padding:0 0 14px;border:0;min-width:0}
+.workspace .chemical-profile .profile-identity .live-facts>div:last-child{grid-column:1/-1}
+.workspace .live-facts dt,.workspace .live-facts dd{max-width:100%;overflow-wrap:anywhere}
+.workspace .ws-filter-grid>label>input:disabled{width:100%;border:1px solid var(--border);border-radius:4px;background:#f7f9fa;padding:11px 12px;color:#7a858b;margin-top:7px;box-sizing:border-box}
+.workspace .sn-drawer-content label>input:not([type=checkbox]){width:100%;box-sizing:border-box;border:1px solid var(--border);padding:9px;margin:8px 0}
+.workspace button.ws-name{border:0;background:none;padding:0;text-align:left;font:inherit;cursor:pointer}
+.workspace button.ws-name:hover{text-decoration:underline}

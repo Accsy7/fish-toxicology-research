@@ -431,6 +431,7 @@ class Catalog:
   sql='SELECT * FROM ('+sql+') members ORDER BY '+ordering
   return page(self.fish,sql,[term,*types],limit,offset)
  def mechanisms(self,term,support,limit,offset,sort_field=None,sort_direction='asc'):
+  sort_field,sort_direction=validate_sort('mechanisms',sort_field,sort_direction)
   types=self.types('mechanisms',support);rules=json.dumps(self.policy.get('mechanism_predicates',{}))
   sql='''SELECT m.*,coalesce(json_extract(rule.value,'$.support_type'),
    CASE evidence_kind WHEN 'observed' THEN 'experimental' ELSE 'pending_verification' END) AS support_type,

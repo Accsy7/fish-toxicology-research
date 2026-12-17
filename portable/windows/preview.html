@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' file: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>界面预览 · FishToxicology __VERSION__</title>
+<style>
+:root{font:14px/1.6 "Segoe UI","Microsoft YaHei UI","Microsoft YaHei",sans-serif;color:#233d4b;background:#f7f9fb;--ink:#173849;--sub:#516d7b;--edge:#d4e0e6;--accent:#036e89}
+*{box-sizing:border-box}
+body,figure,h1,h2,p{margin:0}
+button,a,select{font:inherit;color:inherit}
+button,select{border:1px solid var(--edge);background:white;padding:6px 11px;border-radius:5px;cursor:pointer}
+button:disabled{cursor:default;color:#86959f}
+a{color:var(--accent);text-underline-offset:4px}
+a:hover,button:enabled:hover{color:#005771}
+button:enabled:hover,select:hover{border-color:#6a9db1}
+:focus-visible{outline:3px solid #3495b7;outline-offset:3px}
+header{background:#25333d;color:#fff;border-bottom:3px solid #1193b3}
+header div,main{max-width:1760px;margin:auto;padding-inline:clamp(18px,2.6vw,48px)}
+header div,.toolbar,.actions,footer{display:flex;align-items:center;gap:12px}
+header div{min-height:57px}
+header img{width:78px}
+header strong{font-weight:550;font-size:16px}
+header span{margin-left:auto;color:#cee0e6;font-size:13px}
+main{display:grid;grid-template-columns:194px minmax(0,1fr);gap:clamp(22px,3vw,55px);padding-block:26px}
+nav{border-right:1px solid var(--edge);padding-right:20px}
+nav a{display:flex;align-items:baseline;gap:13px;min-height:35px;padding:6px 10px;border-radius:4px;color:#315164;text-decoration:none}
+nav a:hover{color:#035971;background:#edf3f6}
+nav a[aria-current]{color:#026681;background:#dfedf2;font-weight:600}
+nav span,output{font-variant-numeric:tabular-nums;font-size:12px;color:var(--sub)}
+h2{font-size:12px;color:var(--sub);font-weight:500;margin:20px 0 5px 10px}
+h2:first-child{margin-top:6px}
+section{min-width:0}
+.toolbar,footer{justify-content:space-between;flex-wrap:wrap}
+.toolbar{margin-bottom:16px}
+.actions{gap:8px}
+output{margin-right:6px}
+h1{font-size:22px;font-weight:600;color:var(--ink);line-height:1.4}
+#scope{display:none}
+#original{display:flex;align-items:flex-start;justify-content:center;outline-offset:4px;cursor:zoom-in}
+#preview{display:block;max-width:100%;height:auto;max-height:max(320px,calc(100dvh - 242px));border-radius:6px;box-shadow:0 0 0 1px var(--edge),0 9px 28px #24445609}
+figcaption{display:flex;justify-content:space-between;align-items:baseline;gap:15px;margin:17px 0 0}
+figcaption p{max-width:66em}
+#raw{flex:none}
+footer{font-size:12px;color:var(--sub);border-top:1px solid var(--edge);padding-top:12px;margin-top:17px}
+@media(max-width:980px){
+ main{display:block;padding-block:16px}
+ nav{display:none}
+ #scope{display:block;width:100%;margin-bottom:14px}
+ #preview{max-height:max(280px,calc(100dvh - 310px))}
+ h1{font-size:18px}
+}
+@media(max-width:570px){
+ header div,main{padding-inline:14px}
+ header img{width:52px}
+ header strong{font-size:14px}
+ header span{font-size:12px}
+ .toolbar,figcaption{align-items:flex-start;flex-direction:column;gap:9px}
+ .actions{width:100%}
+ output{margin-right:auto}
+ #preview{max-height:63dvh}
+ #shortcut{display:none}
+}
+@media print{header,nav,.actions,#scope,#raw,footer{display:none}main{display:block;padding:0}#preview{box-shadow:none}}
+</style>
+</head>
+<body>
+<header><div><img src="data:image/png;base64,__MEDAKA__" alt=""><strong>FishToxicology</strong><span>__VERSION__</span></div></header>
+<main>
+ <nav aria-label="界面目录"></nav>
+ <section aria-label="安装版界面预览">
+  <select id="scope" aria-label="切换画面"></select>
+  <div class="toolbar">
+   <h1 aria-live="polite"></h1>
+   <div class="actions">
+    <output aria-label="当前页"></output>
+    <button type="button" id="prev" aria-keyshortcuts="ArrowLeft">上一张</button>
+    <button type="button" id="next" aria-keyshortcuts="ArrowRight">下一张</button>
+   </div>
+  </div>
+  <figure>
+   <a id="original" target="_blank" rel="noopener" aria-label="在新窗口查看原图"><img id="preview" alt=""></a>
+   <figcaption><p></p><a id="raw" target="_blank" rel="noopener">查看原图</a></figcaption>
+  </figure>
+  <footer><span>Windows x64 · GitHub 托管安装实图与导出图件 · 合成资料</span><span id="shortcut">← → 切换画面　Home / End 首尾</span></footer>
+ </section>
+</main>
+<script>
+"use strict";
+const shots=[
+ ["home","首次使用","有资料库时可以直接接入或从整库备份恢复。第一次打开可先用示例库熟悉查询。","开始使用"],
+ ["estimate-partial","下载和重试","示例模拟了单个来源拒绝访问。可以只重试失败项，也可以确认后先处理其余来源。图中容量为模拟值。"],
+ ["catalog-search","检索目录","切换目录可查看不同资料。拖动表头分隔线可调整列宽，双击可还原。","检索与比较"],
+ ["catalog-comparison","物质比较","记录按物质交替列出。对照物种、暴露条件和报告单位，行序不表示实验配对。"],
+ ["catalog-comparison-source","原始证据","点物质名称回看记录。保留零值、来源编号和复核状态，返回时保留比较位置。"],
+ ["catalog-mobile","窄窗口检索","较窄的窗口优先显示名称和常用操作。详细字段可在记录中查看。"],
+ ["network","全库关系图","概览按来源取样。已加载和已绘制的关系分别计数，位置和连线不能说明效应大小或因果关系。","Network"],
+ ["network-common","共同关联","加入多种物质，画布会把匹配的关系移入视口。可再按物种、实验指标或证据类型缩小范围。"],
+ ["network-source","关系来源","相邻记录可直接预览。核对原始字段和来源后，再判断共同对象是否具有可比性。"],
+ ["network-figure","高清图件","由安装版直接导出的 PNG，包含图例、筛选范围、关系数量和版本。点开原图可查看细节。"],
+ ["migration-preview","跨盘迁移","先预览文件数、可携带断点和目标空间。复制并核对后手动切换，原库仍保留。","资料与维护"],
+ ["reception","核验回执","这张回执来自刚恢复且还未重启的示例。完全退出软件，移开备份介质并重新打开后，需再核验一次。"],
+ ["handoff-check","核对接收回执","用原交接清单核对另一台电脑返回的回执。核对启用范围、文件摘要、重启和回读结果。"],
+ ["handoff-check-narrow","窄窗口核对","两个小文件只在当前页面读取。请另外确认回执来源，并试读常用资料。"],
+ ["removal-info","卸载和保留项","桌面版使用安装目录内的 Uninstall.exe。管理记录、用户资料、下载断点和导出文件都会保留。"]
+];
+const $=selector=>document.querySelector(selector),scope=$("#scope"),num=n=>String(n).padStart(2,"0");
+let at=0;
+const tabs=shots.map(([key,title,note,group],index)=>{
+ if(group){const h=document.createElement("h2");h.textContent=group;$("nav").append(h)}
+ const tab=document.createElement("a"),mark=document.createElement("span");
+ tab.href="#"+key;mark.textContent=num(index+1);tab.append(mark,title);$("nav").append(tab);
+ scope.add(new Option(mark.textContent+"　"+title,key));
+ return tab;
+});
+function draw(){
+ at=Math.max(0,shots.findIndex(([key])=>location.hash==="#"+key));
+ const [key,title,note]=shots[at],file=key+".png";
+ tabs.forEach((tab,i)=>i===at?tab.setAttribute("aria-current","page"):tab.removeAttribute("aria-current"));
+ $("#prev").disabled=at===0;$("#next").disabled=at===shots.length-1;
+ $("h1").textContent=title;scope.value=key;
+ $("output").textContent=num(at+1)+" / "+num(shots.length);
+ $("#preview").alt=title+" · "+note;
+ $("#original").href=$("#raw").href=$("#preview").src=file;
+ $("figcaption p").textContent=note;
+}
+function move(n){if(shots[n])location.hash=shots[n][0]}
+scope.onchange=()=>move(scope.selectedIndex);
+$("#prev").onclick=()=>move(at-1);$("#next").onclick=()=>move(at+1);
+addEventListener("keydown",event=>{
+ if(event.target===scope||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return;
+ const i=({ArrowLeft:at-1,ArrowRight:at+1,Home:0,End:shots.length-1})[event.key];
+ if(Number.isInteger(i)){event.preventDefault();move(i)}
+});
+addEventListener("hashchange",draw);
+draw();
+</script>
+</body>
+</html>

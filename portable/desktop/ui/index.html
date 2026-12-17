@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="fish-session" content="__SESSION__">
+<meta name="theme-color" content="#26313b">
+<link rel="icon" href="/medaka-filled.png" type="image/png">
+<link rel="stylesheet" href="/desktop.css">
+<link rel="stylesheet" href="/workspace.css">
+<link rel="stylesheet" href="/catalog.css">
+<title>FishToxicology · 资料库</title>
+<script src="/workspace.js" defer></script>
+<script src="/search.js" defer></script>
+<script src="/profiles.js" defer></script>
+<script src="/catalog.js" defer></script>
+<script src="/research.js" defer></script>
+<script src="/network.js" defer></script>
+<script src="/atlas-render.js" defer></script>
+<script src="/atlas.js" defer></script>
+<script src="/papers.js" defer></script>
+<script src="/handoff.js" defer></script>
+<script src="/desktop.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">跳到正文</a>
+<header class="masthead">
+  <div class="masthead-inner">
+    <div class="brand">
+      <img src="/medaka-filled.png" width="108" height="27" alt="">
+      <span>Fish Toxicity Research Database <span class="separator">·</span> <span lang="zh-CN">鱼类毒性研究数据库</span></span>
+    </div>
+    <nav aria-label="工作区" id="nav"></nav>
+    <div class="utilities">
+      <button type="button" data-act="goto" data-id="tasks" id="tasks">任务记录</button>
+      <button type="button" id="switch" data-act="switch">选择资料库</button>
+      <button type="button" data-act="exit" id="exit">退出软件</button>
+    </div>
+  </div>
+</header>
+<div class="workspace">
+  <div class="data-page-heading">
+    <div><h1 id="heading" lang="en">Data &amp; versions</h1><span id="subtitle">数据与版本</span></div>
+    <button type="button" class="link" data-act="help" id="help" aria-label="User guide 使用说明">使用说明</button>
+  </div>
+  <nav class="data-page-nav" aria-label="数据栏目" id="subnav" hidden></nav>
+  <main tabindex="-1" id="main" aria-busy="true">
+    <p class="muted">正在读取本机管理记录…</p>
+  </main>
+  <footer><span id="connection">正在连接本机</span><span id="version"></span></footer>
+</div>
+<dialog id="modal" aria-labelledby="modal-title"></dialog>
+<div role="status" aria-live="polite" id="toast" hidden></div>
+<div role="alert" id="offline" hidden></div>
+<noscript>请在本机浏览器中启用 JavaScript 后重新打开。</noscript>
+</body>
+</html>

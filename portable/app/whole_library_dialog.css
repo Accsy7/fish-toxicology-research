@@ -1,0 +1,74 @@
+dialog.wl-dialog{width:min(540px,calc(100vw - 32px));max-width:none;max-height:calc(100dvh - 40px);box-sizing:border-box;padding:0;border:1px solid #d1d1d1;border-radius:8px;background:white;color:#242424;text-align:left;box-shadow:0 14px 32px #0003,0 1px 6px #0002}
+dialog.wl-dialog::backdrop{background:rgba(0,0,0,.36)}
+dialog.wl-dialog>.cm{display:flex;flex-direction:column;box-sizing:border-box;max-height:calc(100dvh - 42px);padding:0;gap:0;color:inherit;font:14px/1.45 'Segoe UI','Microsoft YaHei UI',sans-serif}
+.wl-dialog .wl-head{padding:24px 24px 12px}.wl-dialog .wl-head h2{margin:0;font:600 20px/28px 'Segoe UI','Microsoft YaHei UI',sans-serif;color:#242424}
+.wl-dialog .wl-body{overflow:auto;padding:2px 24px}.wl-dialog .wl-caption{margin:0 0 6px;font-size:14px;color:#424242}
+.wl-dialog .wl-location{display:flex;align-items:center;gap:10px;background:#f5f5f5;border:1px solid #e0e0e0;border-radius:4px;padding:11px 12px;color:#242424;overflow-wrap:anywhere}.wl-location svg{width:18px;height:18px;flex:none}
+.wl-dialog .wl-options{margin:14px 0 4px}.wl-dialog .wl-options summary{color:#242424;font-weight:600;cursor:pointer;padding:6px 0}
+.wl-dialog fieldset{display:grid;gap:12px;padding:12px 0 4px;margin:0;border:0;min-width:0}
+.wl-dialog .lt-input-label{margin:0}.wl-dialog .lt-folder-field input{width:100%;min-width:0;color:#242424}.wl-dialog .lt-folder-choose{min-width:34px;background:white;border:0;color:#424242}.wl-dialog .lt-folder-choose svg{width:17px;height:17px}
+.wl-dialog .cm .wl-online{display:flex;flex-flow:row nowrap;align-items:center;gap:8px}.wl-dialog .cm .wl-online input[type=checkbox]{width:16px;height:16px;min-height:0;flex:none;margin:0;accent-color:#007a92}
+.wl-dialog .wl-foot{padding:20px 24px 24px;display:flex;justify-content:flex-end;gap:8px}.wl-dialog .wl-foot button{min-height:32px;min-width:76px;padding:4px 16px;border:1px solid #d1d1d1;border-radius:4px;background:#fff;color:#242424;font:600 14px/20px 'Segoe UI','Microsoft YaHei UI',sans-serif;cursor:pointer}.wl-dialog .wl-foot button.is-primary{color:#fff;background:#007c99;border-color:#007c99}
+.wl-dialog button:disabled{opacity:.55;cursor:default}.wl-dialog .wl-location{overflow-wrap:anywhere}.wl-dialog .wl-body{overflow-wrap:anywhere}.wl-dialog .wl-groups,.wl-dialog .wl-results ul{padding-inline-start:20px}
+
+.wl-progress{display:grid;gap:8px;margin:4px 0 18px}.wl-progress progress{width:100%;height:8px;accent-color:#007c99}.wl-progress strong{font-size:16px}.wl-progress div{color:#484848}
+
+dialog.wl-running{width:min(620px,calc(100vw - 24px))}
+.wl-dialog .wl-head,.wl-dialog .wl-foot{flex:none}
+.wl-running .wl-body{display:flex;flex-direction:column;min-height:0;overflow:auto}
+.wl-stage{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.wl-stage span,.wl-count,.wl-log time{font-variant-numeric:tabular-nums}
+.wl-count,.wl-object{font-size:13px}
+.wl-object{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.wl-log-section{min-height:0;display:flex;flex-direction:column}
+.wl-dialog .wl-log-section h3{font-size:14px;margin:0 0 6px}
+.wl-log{box-sizing:border-box;height:clamp(80px,30dvh,250px);overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;border:1px solid #d6dcdf;border-radius:4px;background:#f8fafb;padding:8px 10px;font-size:13px}
+.wl-log-entry{display:grid;grid-template-columns:max-content max-content minmax(0,1fr);gap:8px;line-height:1.6;padding:3px 0}
+.wl-log time{color:#52616a}.wl-log-entry [data-status=verified]{color:#24634a}
+.wl-log-entry :is([data-status=blocked],[data-status=retry]){color:#805600}.wl-log-entry [data-status=failed]{color:#a33328}
+.wl-log p{margin:0}.wl-running .wl-foot{padding-top:14px}
+@media(max-height:400px){.wl-running .wl-head,.wl-running .wl-foot{padding-block:6px}.wl-running .wl-progress{margin-bottom:6px;gap:3px}}
+.wl-install-actions {display:inline-flex; flex-wrap:wrap; align-items:center; gap:10px}
+.wl-install-actions .wl-action {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px;
+  min-height:42px; padding:8px 15px; box-sizing:border-box; margin:0;
+  font:600 14px/1.4 'Segoe UI','Microsoft YaHei UI',sans-serif;
+  border:1px solid; border-radius:6px; text-decoration:none; cursor:pointer;
+}
+.wl-install-actions .wl-action .profile-icon {width:17px; height:17px; flex:none}
+.wl-install-actions .wl-action-primary .profile-icon {filter:brightness(0) invert(1)}
+.wl-install-actions .wl-action-primary {background:#006c81; color:white; border-color:#006c81}
+.wl-install-actions .wl-action-primary:hover {background:#005367; border-color:#005367}
+.wl-install-actions .wl-action-secondary {background:white; color:#164b5b; border-color:#8daeb8}
+.wl-install-actions .wl-action-secondary:hover {background:#edf6f7; border-color:#427887}
+.wl-install-actions .wl-action:focus-visible,.wl-readers a:focus-visible,.wl-last-result:focus-visible {
+  outline:3px solid #087a95; outline-offset:3px;
+}
+.wl-last-result,.wl-readers a {font:inherit; font-size:14px; color:#146273; text-underline-offset:3px}
+.wl-last-result {align-self:start; border:0; padding:0; background:transparent; cursor:pointer; text-decoration:underline}
+.wl-readers {display:flex; flex-wrap:wrap; gap:8px 16px}
+.wl-dialog .wl-body .wl-doc-note {margin:10px 0; padding:10px 12px; background:#eef6f7; color:#245865; border-radius:5px}
+.wl-dialog .wl-field-hint {margin:-7px 0 0; color:#526671; font-size:13px; line-height:1.5}
+.wl-doc-target .wl-location span {flex:1; min-width:0}
+.wl-doc-target .wl-location button {flex:none; white-space:nowrap}
+@media (max-width:480px) {
+  .wl-install-actions {gap:6px}
+  .wl-install-actions .wl-action {min-height:44px; padding-inline:8px; gap:5px}
+}
+
+.wl-repair-actions {display:flex;flex-wrap:wrap;gap:8px 16px;margin:12px 0}
+.wl-dialog .wl-body button.data-text-action {max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}
+.wl-dialog .wl-body [role=status] {overflow-wrap:anywhere}
+
+.wl-checks{border-top:1px solid #e0e5e6;margin-top:14px;padding-top:12px}
+.wl-checks p{margin:0}
+.wl-checks small{font-size:12px;line-height:1.6;color:#526671}
+.wl-checks .wl-repair-actions{gap:8px;margin:10px 0}
+.wl-checks button{min-height:34px;border:1px solid #cad6d9;border-radius:5px;background:#fff;padding:5px 12px;font:inherit;font-weight:600;cursor:pointer}
+.wl-checks button:first-child{background:#00758a;color:#fff;border-color:#00758a}
+.wl-checks button:hover:not(:disabled){box-shadow:inset 0 0 0 30px #132d3810}
+.wl-checks dl{display:grid;gap:5px;margin:10px 0}
+.wl-checks dl div{display:flex;align-items:baseline;justify-content:space-between;gap:10px}
+.wl-checks dd{margin:0;color:#9a4705;font-weight:600}
+.wl-checks [data-result=pass] dd{color:#17685a}
+.wl-checks [data-result=skipped] dd{color:#526671}

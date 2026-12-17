@@ -9,7 +9,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = '1.5.1-rc.1'
 NAME = 'fish-toxicology-research'
-SKIP = {'.git', '__pycache__', 'audit', 'vendor', '.venv', '.fish-toxicology'}
+SKIP = {'.git', '.github', 'portable', '__pycache__', 'audit', 'vendor', '.venv', '.fish-toxicology'}
 FORBIDDEN = {'.sqlite', '.sqlite3', '.duckdb', '.parquet', '.pyd', '.dll'}
 
 

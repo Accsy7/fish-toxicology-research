@@ -1,0 +1,11 @@
+import icon0 from '../assets/chevron-right.svg';
+import icon1 from '../assets/download.svg';
+import icon2 from '../assets/maximize.svg';
+import icon3 from '../assets/minimize.svg';
+import icon4 from '../assets/minus.svg';
+import icon5 from '../assets/pause.svg';
+import icon6 from '../assets/play.svg';
+import icon7 from '../assets/plus.svg';
+import icon8 from '../assets/target.svg';
+import icon9 from '../assets/type.svg';
+export const icons = {"chevron-right":icon0,"download":icon1,"maximize":icon2,"minimize":icon3,"minus":icon4,"pause":icon5,"play":icon6,"plus":icon7,"target":icon8,"type":icon9};

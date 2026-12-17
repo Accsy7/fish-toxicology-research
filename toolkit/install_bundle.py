@@ -112,7 +112,10 @@ def install(project,client='portable',database=None,update=False,replace_managed
                     p=(HOME/data[k]).resolve()
                     if not p.is_file(): raise ValueError('完整包缺少资料文件：'+str(p))
                     data[k]=relative(p,project)
-            if digest(project/data['file'])!=data['sha256']: raise ValueError('数据库与登记快照不一致。')
+            # A first install may target a project that does not exist yet.
+            # Resolve the relative binding before opening it on POSIX, without
+            # creating the project or writing any files before verification.
+            if digest((project/data['file']).resolve())!=data['sha256']: raise ValueError('数据库与登记快照不一致。')
     config.update(schema_version='1.2',package_version=manifest['version'],skill_version=manifest['components']['skill'],
         skill='.fish-toxicology/skill/SKILL.md',database=data,analysis_catalog=config.get('analysis_catalog','research/catalog.json'),
         projects_dir=config.get('projects_dir','research'),query_tool='.fish-toxicology/tools/research.py',

@@ -22,6 +22,39 @@ def dump(path, value):
     path.write_text(json.dumps(value), 'utf-8')
 
 
+class CatalogOrderingTests(unittest.TestCase):
+    def test_only_known_columns_and_directions_are_used(self):
+        from global_sort import SORT_FIELDS, validate_sort, order_by
+        for kind, columns in SORT_FIELDS.items():
+            for name in columns:
+                for direction in ("asc", "DESC"):
+                    self.assertEqual(validate_sort(kind, name, direction), (name, direction.lower()))
+        for field in ("not_a_column", "subject ", ["subject"]):
+            with self.assertRaises(ValueError):
+                validate_sort("mechanisms", field)
+        with self.assertRaises(ValueError):
+            order_by("subject", "unknown", "mechanism_id")
+
+    def test_mechanism_ordering_is_stable_before_paging(self):
+        from catalog_queries import Catalog
+        from global_sort import prepare_sqlite
+        catalog = Catalog.__new__(Catalog)
+        catalog.policy = {}
+        catalog.types = lambda *_: ["experimental"]
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.row_factory = sqlite3.Row
+            prepare_sqlite(db)
+            catalog.fish = db
+            db.execute("CREATE TABLE mechanism_evidence(mechanism_id INTEGER,subject,predicate,object,evidence_kind)")
+            db.executemany("INSERT INTO mechanism_evidence VALUES(?,?,'relates','item','observed')",
+                           [(3, "equal"), (2, "equal"), (1, "first")])
+            result = catalog.mechanisms("", "default", 2, 0, "subject", "DESC")
+            self.assertEqual([row["mechanism_id"] for row in result["matches"]], [1, 2])
+            self.assertTrue(result["has_more"])
+            with self.assertRaises(ValueError):
+                catalog.mechanisms("", "default", 1, 0, "gene_id", "desc")
+
+
 class PortableInstallTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
