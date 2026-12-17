@@ -253,10 +253,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/Accsy7/fish-toxicology-research/releases/tags/v2.0.0-rc.7 > "$RUNNER_TEMP/published.json"
+          gh api repos/Accsy7/fish-toxicology-research/releases/tags/v2.0.0-rc.8 > "$RUNNER_TEMP/published.json"
           ruby -rjson -ryaml - "$RUNNER_TEMP/published.json" <<'RUBY'
           release = JSON.parse(File.read(ARGV.first))
-          abort "incorrect public version" unless !release['draft'] && release['tag_name'] == 'v2.0.0-rc.7'
+          abort "incorrect public version" unless !release['draft'] && release['tag_name'] == 'v2.0.0-rc.8'
           assets = release.fetch('assets').map { |a| a.fetch('browser_download_url') }
           abort "missing release files" unless assets.length >= 4
           %w[README.md README.zh-CN.md docs/Desktop.en.md docs/Desktop.zh-CN.md].each do |path|
@@ -285,6 +285,8 @@ jobs:
           (contains(github.event.head_commit.message, '[check-desktop-release]') ||
            contains(github.event.head_commit.message, '[desktop-scale]') || inputs.qualification == 'full')
         id: public_release_check
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: python -I -B portable/windows/check_public_release.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.public_release_check.outcome == 'success'
@@ -359,7 +361,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Retrieve the hash-pinned public rc.7 installer for upgrade QA
+      - name: Retrieve the hash-pinned public rc.8 installer for upgrade QA
         id: archive
         run: |
           python -I -B -X utf8 portable/windows/previous_candidate.py
@@ -368,14 +370,14 @@ jobs:
         if: steps.archive.outputs.rebuild == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 60f0a0560d2caa91b3b8ea3e0093213d392b3a3a
-          path: history/rc7
+          ref: 6f51bbb0f43a34464f60073f692ea0699c76376e
+          path: history/rc8
           persist-credentials: false
       - name: Rebuild the actual prior candidate for upgrade QA
         if: steps.archive.outputs.rebuild == 'true'
         run: |
-          $env:GITHUB_SHA = "60f0a0560d2caa91b3b8ea3e0093213d392b3a3a"
-          python -I -B -X utf8 history/rc7/portable/windows/package_desktop.py "$env:RUNNER_TEMP\previous"
+          $env:GITHUB_SHA = "6f51bbb0f43a34464f60073f692ea0699c76376e"
+          python -I -B -X utf8 history/rc8/portable/windows/package_desktop.py "$env:RUNNER_TEMP\previous"
       - name: Check the bundled interface syntax
         run: |
           Get-ChildItem portable/desktop/ui/*.js | ForEach-Object {
@@ -813,8 +815,8 @@ jobs:
           components = desktop['components']
           require(components['tests']>=11 and components['names']['rows']==250000)
           require(components['shards']==dict(initial=2,changed=1,requests=3,physical_files=3,versions=2))
-          require(desktop['published_prior'] and desktop['prior_version']=='2.0.0-rc.7')
-          require(desktop['prior_setup']=='c4ef14cc9a92ad7636cda342937ba342b3dc8a32c61a85785cbb4e9598c0ba1d')
+          require(desktop['published_prior'] and desktop['prior_version']=='2.0.0-rc.8')
+          require(desktop['prior_setup']=='ca2c8a06cac386f579fe8a2a8d86c15ab559a4b79f16593d37c64af2e48fe3c6')
           require(all(desktop[k] is True for k in ('prior_reopened','prior_query_preserved','in_place_reinstall',
                   'cross_volume','management_recovery','selector_loss_blocked','uninstall_retained_data')))
           require(len(desktop['screenshots'])==13 and all(re.fullmatch('[a-f0-9]{64}',s) for s in desktop['screenshots'].values()))

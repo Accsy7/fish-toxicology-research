@@ -11,7 +11,7 @@ body:
     id: version
     attributes:
       label: 软件与数据版本 · Application and data versions
-      placeholder: Desktop 2.0.0-rc.7 · example library
+      placeholder: Desktop 2.0.0-rc.8 · example library
     validations:
       required: true
   - type: input

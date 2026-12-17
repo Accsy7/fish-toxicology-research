@@ -1,6 +1,11 @@
 # Release notes / 版本说明
 
-## Windows Desktop 2.0.0-rc.8 · candidate / 桌面候选版
+## Windows Desktop 2.0.0-rc.9 · candidate / 桌面候选版
+
+- 使用公开的 rc.8 安装包检查升级与回退，按原始构建提交核验下载的安装包、指南和证明。
+- Upgrade checks use the original rc.8 installer. Public download checks verify build provenance against the pinned source revision.
+
+## Windows Desktop [2.0.0-rc.8](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.8) · prerelease / 预发布
 
 - 资料库检查将可选来源收起，单列已登记文件缺失、损坏和部分接入。空库不再提示需要修复。
 - 下载核对响应长度和版本。来源忽略分块请求时沿用首个完整响应。仅有版本标识时，分块回读逐块比对接收摘要。PubChem 空间估算计入同时建索引的临时空间。

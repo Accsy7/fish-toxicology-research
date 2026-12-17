@@ -1,12 +1,12 @@
 # FishToxicology Desktop 2
 
-**Windows x64 · 2.0.0-rc.8 · 候选版**　[使用说明](使用说明.txt) · [原版功能核对](原版功能核对.md) · [托管构建](../../.github/workflows/portable.yml) · [旧便携版](../README.md) · [构建与维护](../windows/README.md)
+**Windows x64 · 2.0.0-rc.9 · 候选版**　[使用说明](使用说明.txt) · [原版功能核对](原版功能核对.md) · [托管构建](../../.github/workflows/portable.yml) · [旧便携版](../README.md) · [构建与维护](../windows/README.md)
 
 桌面版可以独立安装。程序、管理记录、用户资料分开存放。安装时不下载研究数据库。程序本身不需要海外账户或本机 Python 环境。
 
 ## 本次候选版
 
-rc.8 保留 rc.7 的版式和操作入口，重点检查资料安全、下载和长时间使用。[公开下载和安装指南](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.7)目前对应 rc.7。此页说明候选版源码。
+rc.9 保留 rc.8 的版式和操作入口，重点检查资料安全、下载和长时间使用。[公开下载和安装指南](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.8)目前对应 rc.8。此页说明候选版源码。
 
 - 首次使用可直接打开示例，或新建空库后按需获取资料。检查已有资料时，尚未接入的来源归入「可按需接入」。已登记的文件缺失或只能部分读取时会单独提示。空库检查不代表整库核验通过。
 - 部分来源无法估算时，单独重试或确认仅处理可用项。分块传输按实际写入的新数据估算速度和剩余时间，另列断点复用量。来源只支持整份下载时会提示重启成本。
@@ -25,7 +25,7 @@ rc.8 保留 rc.7 的版式和操作入口，重点检查资料安全、下载和
 
 | 存放内容 | 位置 |
 | --- | --- |
-| 程序及卸载、恢复入口 | `%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.8` |
+| 程序及卸载、恢复入口 | `%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.9` |
 | 管理记录、设置、日志和示例 | `%LOCALAPPDATA%\FishToxicology\Desktop2` |
 | 个人资料库 | 用户指定文件夹下的 `FishToxicology-Library` |
 | 新下载、索引、跨盘提示和断点 | 资料库内的 `.fish-v2`，移动时务必保留 |

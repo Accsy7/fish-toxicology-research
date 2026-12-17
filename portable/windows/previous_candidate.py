@@ -1,4 +1,4 @@
-"""Obtain the exact rc.7 installer previously checked on hosted Windows, never a floating latest build."""
+"""Obtain the exact rc.8 installer previously checked on hosted Windows, never a floating latest build."""
 import hashlib
 from http.client import HTTPException
 import os
@@ -11,15 +11,15 @@ if (os.name!="nt" or os.environ.get("GITHUB_ACTIONS")!="true"
     raise SystemExit("Only for a hosted Windows runner")
 
 REPO="Accsy7/fish-toxicology-research"
-FILE_SHA="c4ef14cc9a92ad7636cda342937ba342b3dc8a32c61a85785cbb4e9598c0ba1d"
-FILE_SIZE=27830386
-NAME="FishToxicology-Setup-2.0.0-rc.7-x64.exe"
+FILE_SHA="ca2c8a06cac386f579fe8a2a8d86c15ab559a4b79f16593d37c64af2e48fe3c6"
+FILE_SIZE=27840068
+NAME="FishToxicology-Setup-2.0.0-rc.8-x64.exe"
 
 
 def obtain():
     if os.environ["GITHUB_REPOSITORY"].casefold()!=REPO.casefold():
         return False
-    url=f"https://github.com/{REPO}/releases/download/v2.0.0-rc.7/{NAME}"
+    url=f"https://github.com/{REPO}/releases/download/v2.0.0-rc.8/{NAME}"
     for attempt in range(3):
         try:
             with urllib.request.urlopen(url,timeout=75) as response:
@@ -42,7 +42,7 @@ def obtain():
 if __name__=="__main__" and not obtain():
     # Ordinary checks can use a pinned rebuild when the release is unavailable.
     if os.environ.get("PRIOR_RELEASE_REQUIRED")=="1":
-        raise SystemExit("The published rc.7 installer is required for full qualification")
-    print("Original candidate unavailable, using pinned rc.7 source instead.")
+        raise SystemExit("The published rc.8 installer is required for full qualification")
+    print("Original candidate unavailable, using pinned rc.8 source instead.")
     with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf8") as output:
         print("rebuild=true",file=output)
