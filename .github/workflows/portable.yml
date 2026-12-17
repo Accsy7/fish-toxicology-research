@@ -294,7 +294,11 @@ jobs:
             ids = form.fetch('body').reject { |row| row['type'] == 'markdown' }.map { |row| row.fetch('id') }
             abort "invalid issue form" unless ids.uniq == ids && !ids.empty? && !form.fetch('name').empty?
           end
-          puts 'PUBLIC_ENTRY_PASS desktop releases, guides, screenshots and issue forms'
+          reporting = YAML.safe_load(File.read(".github/ISSUE_TEMPLATE/config.yml"))
+          private_url = "https://github.com/Accsy7/fish-toxicology-research/security/advisories/new"
+          abort "missing private security route" unless reporting.fetch("contact_links").any? { |link| link["url"] == private_url }
+          abort "security policy and form disagree" unless File.read("SECURITY.md").include?("(#{private_url})")
+          puts 'PUBLIC_ENTRY_PASS releases, guides, screenshots, issue forms and private reporting link'
           RUBY
       - name: Download the public release and compare the attested installer, guide and previews
         if: >-
@@ -375,6 +379,7 @@ jobs:
     if: ${{ !cancelled() && (!inputs.windows_signing || needs.trusted-signing.result == 'success') }}
     outputs:
       setup: ${{ steps.installed.outputs.setup }}
+      distribution: ${{ steps.installed.outputs.distribution }}
     permissions:
       contents: read
       actions: read
@@ -574,6 +579,7 @@ jobs:
       FISH_ISOLATED_LIBRARY_QA: '1'
       FISH_CHECK_PUBLIC_METADATA: '1'
       VERIFIED_EXE: ${{ needs.desktop.outputs.setup }}
+      VERIFIED_MANIFEST: ${{ needs.desktop.outputs.distribution }}
       BULK: ${{ (inputs.publisher_digests || contains(github.event.head_commit.message, '[source-streams]')) && 'yes' || 'no' }}
     outputs:
       bulk: ${{ env.BULK }}
@@ -623,6 +629,7 @@ jobs:
       FISH_ISOLATED_LIBRARY_QA: '1'
       FISH_SCALE: ${{ (inputs.qualification == 'full' || contains(github.event.head_commit.message, '[desktop-scale]')) && 'full' || 'pilot' }}
       VERIFIED_EXE: ${{ needs.desktop.outputs.setup }}
+      VERIFIED_MANIFEST: ${{ needs.desktop.outputs.distribution }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -643,7 +650,7 @@ jobs:
           retention-days: 30
 
   sender:
-    name: Generate and read back the full synthetic transfer
+    name: Generate and read back the synthetic transfer on Windows Server 2025
     needs: [desktop, signing-inputs]
     if: >-
       !cancelled() && needs.desktop.result == 'success' && needs.signing-inputs.result == 'success' &&
@@ -659,6 +666,7 @@ jobs:
       FISH_ISOLATED_LIBRARY_QA: '1'
       FISH_SCALE: ${{ (inputs.qualification == 'full' || contains(github.event.head_commit.message, '[desktop-scale]')) && 'full' || 'pilot' }}
       VERIFIED_EXE: ${{ needs.desktop.outputs.setup }}
+      VERIFIED_MANIFEST: ${{ needs.desktop.outputs.distribution }}
     outputs:
       media: ${{ steps.artifact.outputs.artifact-id }}
       hash: ${{ steps.artifact.outputs.artifact-digest }}
@@ -699,10 +707,10 @@ jobs:
           retention-days: 30
 
   receiver:
-    name: Interrupt HTTPS transfer and restore on another Windows host
+    name: Resume HTTPS transfer and restore on Windows Server 2022
     needs: [desktop, sender]
     if: ${{ !cancelled() && needs.desktop.result == 'success' && needs.sender.result == 'success' }}
-    runs-on: windows-2025
+    runs-on: windows-2022
     timeout-minutes: 60
     permissions:
       contents: read
@@ -712,6 +720,7 @@ jobs:
       FISH_ISOLATED_LIBRARY_QA: '1'
       FISH_SCALE: ${{ needs.sender.outputs.tier }}
       VERIFIED_EXE: ${{ needs.desktop.outputs.setup }}
+      VERIFIED_MANIFEST: ${{ needs.desktop.outputs.distribution }}
       INVENTORY: ${{ needs.sender.outputs.inventory }}
       HANDOFF: ${{ needs.sender.outputs.handoff }}
       FILE_COUNT: ${{ needs.sender.outputs.count }}
@@ -799,6 +808,7 @@ jobs:
           BULK: ${{ needs.publishers.outputs.bulk }}
           TRUST: ${{ inputs.windows_signing && 'true' || 'false' }}
           SETUP: ${{ needs.desktop.outputs.setup }}
+          DISTRIBUTION: ${{ needs.desktop.outputs.distribution }}
           TOOL: ${{ needs.windows.outputs.removal }}
           LIBRARY: ${{ needs.sender.outputs.library }}
           SIZE: ${{ needs.sender.outputs.size }}
@@ -913,6 +923,13 @@ jobs:
           desktop = data['desktop']
           require(desktop['run']==env['GITHUB_RUN_ID'] and desktop['commit']==env['GITHUB_SHA'])
           require(desktop['version']==version and desktop['setup_sha256']==env['SETUP'])
+          require(desktop['distribution_sha256']==env['DISTRIBUTION'] and desktop['installed_files']>100)
+          require(sent['windows_build']>=26100 and received['windows_build']==20348)
+          for key in names:
+              record=data[key]
+              require(record['setup_sha256']==env['SETUP'] and record['distribution_sha256']==env['DISTRIBUTION'])
+              require(record['installed_files']==desktop['installed_files'])
+              require(record['windows_build']==(sent if key in ('sender','endurance') else received)['windows_build'])
           require(desktop['synthetic'] is True and desktop['private_library_accepted'] is False)
           bom = data['desktop.cdx']
           require(desktop['inventory_reconstructed'] and digest(records/'desktop.cdx.json')==desktop['inventory_sha256'])

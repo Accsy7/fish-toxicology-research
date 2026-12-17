@@ -508,6 +508,7 @@ def main():
                 version=VERSION,synthetic=True,private_library_accepted=False,setup_sha256=digest,
                 windows_file_version=MANIFEST["windows_file_version"],version_resources=5,
                 inventory_sha256=hashlib.sha256(inventory).hexdigest(),inventory_reconstructed=True,
+                distribution_sha256=hashof(WORK/"product/distribution.json"),installed_files=len(MANIFEST["files"]),
                 prior_version=HISTORY,prior_setup=hashof(PRIOR_SETUP),published_prior=hashof(PRIOR_SETUP)==PRIOR_HASH,
                 prior_reopened=True,prior_query_preserved=True,in_place_reinstall=True,compatibility=compatibility,
                 cross_volume=True,management_recovery=True,selector_loss_blocked=True,uninstall_retained_data=True,
@@ -516,6 +517,7 @@ def main():
     print("APPROVED_TESTED_BYTES",SETUP.name,digest)
     with open(os.environ["GITHUB_OUTPUT"],"a",encoding="ascii") as outputs:
         print("setup="+digest,file=outputs)
+        print("distribution="+record["distribution_sha256"],file=outputs)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf8") as report:
             print("### Windows 桌面候选版",VERSION,file=report)

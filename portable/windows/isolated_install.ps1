@@ -28,10 +28,35 @@ $root = Join-Path $env:LOCALAPPDATA "Programs/FishToxicology/$version"
 if (Test-Path -LiteralPath $root) { throw 'The host already contains this build' }
 $process = Start-Process -FilePath $path -WindowStyle Hidden -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/SP-','/NORESTART') -Wait -PassThru
 if ($process.ExitCode -ne 0) { throw "Installation failed ($($process.ExitCode))" }
-$manifest = Get-Content -LiteralPath (Join-Path $root 'distribution.json') -Raw -Encoding UTF8 | ConvertFrom-Json
+$list = Join-Path $root 'distribution.json'
+$distribution = (Get-FileHash -LiteralPath $list -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($env:FISH_PUBLISHED_ACCEPTANCE -ne '1' -and
+    ($env:VERIFIED_MANIFEST -notmatch '^[a-fA-F0-9]{64}$' -or $distribution -ne $env:VERIFIED_MANIFEST)) {
+    throw 'Installed distribution manifest differs from the originally tested installation'
+}
+$manifest = Get-Content -LiteralPath $list -Raw -Encoding UTF8 | ConvertFrom-Json
 if ($manifest.commit -ne $expectedCommit -or $manifest.version -ne $version -or $manifest.private_materials -ne $false) {
     throw 'Installed product does not match this run'
 }
+$seen = @{}
+foreach ($entry in $manifest.files) {
+    $name = $entry.path
+    if (-not $name -or $name -match '(^|/)\.\.?(/|$)|[:\\]|^/' -or $seen.ContainsKey($name)) {
+        throw 'Invalid or duplicate installed file entry'
+    }
+    $program = Get-Item -LiteralPath (Join-Path $root $name) -Force
+    if ($program.PSIsContainer -or ($program.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        $program.Length -ne $entry.bytes -or
+        (Get-FileHash -LiteralPath $program.FullName -Algorithm SHA256).Hash -ne $entry.sha256) {
+        throw 'Installed payload differs from its release inventory'
+    }
+    $seen[$name] = $true
+}
+foreach ($required in @('FishToxicology.exe','Restore.exe','Uninstall.exe','software/app/Picker.exe',
+                         'software/app/software/runtime/python/python.exe')) {
+    if (-not $seen.ContainsKey($required)) { throw 'Incomplete installed application' }
+}
+Write-Host "INSTALLED_PAYLOAD $($seen.Count) files $distribution"
 $reader = Join-Path $root 'software/app/software/runtime/python/python.exe'
 if (-not (Test-Path -LiteralPath $reader -PathType Leaf)) { throw 'Missing embedded reader' }
 "READER=$reader" | Out-File -LiteralPath $env:GITHUB_ENV -Append -Encoding utf8

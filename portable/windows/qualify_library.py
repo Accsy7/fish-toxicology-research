@@ -55,7 +55,11 @@ def digest(p):
 
 
 def save(label,**fields):
+    installed=digest(APP.parents[1]/"distribution.json")
+    assert installed==os.environ["VERIFIED_MANIFEST"]
     result=dict(synthetic=True,private_library_accepted=False,version=VERSION,commit=BUILD["commit"],
+                windows_build=sys.getwindowsversion().build,setup_sha256=os.environ["VERIFIED_EXE"],
+                distribution_sha256=installed,installed_files=len(BUILD["files"]),
                 tier=os.environ["FISH_SCALE"],run=os.environ["GITHUB_RUN_ID"],**fields)
     (PROOFS/(label+".json")).write_text(json.dumps(result,indent=2)+"\n","utf8")
     print(label.upper(),pack(result),flush=True)

@@ -218,7 +218,7 @@ def main():
     finally:
         again.close()
     assert not again.worker.is_alive()
-    save("endurance",passed=True,reopened=True,setup_sha256=os.environ["VERIFIED_EXE"],**metrics)
+    save("endurance",passed=True,reopened=True,**metrics)
 
 
 if __name__=="__main__":
