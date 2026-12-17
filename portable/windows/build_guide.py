@@ -91,7 +91,7 @@ PAGES=[
      "reception","恢复后尚未重启时的回执。请完全退出并重新打开，再核验接收范围。",
      [("备份","选“备份当前库”，再到任务记录点“保存交接清单”。ZIP 包含启用的登记文件和索引。请另存管理记录、断点、历史版本和研究成果。"),
       ("换机","在空库点“恢复整库 ZIP”，选“使用交接清单”或粘贴原摘要。查看缺项、组件与版本。恢复后完全退出，移开备份介质再打开。"),
-      ("离线核验","点“核验当前库”。查看逐文件结果、已启用组件、查询与导出回读。仅有归档时只核对文件。另查常用文献、关系图和导出，确认需要的资料都已带走。"),
+      ("离线核验","点“核验当前库”，另查文献、关系图和导出。保存回执交给发送方，在“本地维护”点“核对回执”比对原清单。仅有归档时只核对文件。"),
       ("只修复异常","有匹配的完整备份和可信摘要时，在恢复窗口选“仅修复异常文件”。程序复用健康原件，另存异常文件的修复副本和必要配套索引，再切换版本。")]),
     ("SUPPORT","升级、卸载与反馈","请先在“本地维护”备份管理记录，并单独备份资料库。安装目录与资料库相互独立。",
      "removal-info","卸载入口属于所选程序版本。示例中的 Windows 用户目录会因账号而异。",
@@ -104,7 +104,7 @@ PAGES=[
         "This candidate has no trusted Windows publisher signature.")+" Open FishToxicology from Start. Choose 打开示例库 to try the example."),
       ("Research","Select two substances in Search and click Compare. Check units, species, duration and reading status. Network connections alone cannot establish causality. Use 画布设置 to save an exploration or export PNG and SVG."),
       ("Your library","Use Data & versions to create or attach a library. Research data is separate. Check permissions, disk space and selected sources before downloading. Resume interrupted work from 任务记录."),
-      ("Recovery","Keep a full ZIP and its handoff JSON or SHA-256 separately. Restore to an empty library, exit via 退出软件, detach the backup and reopen. Run 核验当前库 before retiring originals. Uninstall.exe keeps your data.")])
+      ("Recovery","Keep the ZIP and handoff JSON separately. Restore to an empty library, exit, detach the ZIP and reopen. Run 核验当前库. Use 本地维护 → 核对回执 to compare the returned receipt. Uninstall.exe keeps your data.")])
 ]
 
 INK="#213846"

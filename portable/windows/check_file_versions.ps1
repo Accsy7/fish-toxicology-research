@@ -25,7 +25,10 @@ foreach ($name in @('FishToxicology.exe','Restore.exe','Uninstall.exe','software
 foreach ($path in $paths) {
     $info = [Diagnostics.FileVersionInfo]::GetVersionInfo($path)
     $native = @($info.FileMajorPart, $info.FileMinorPart, $info.FileBuildPart, $info.FilePrivatePart) -join '.'
-    if ($native -cne $expected -or $info.ProductVersion -cne $manifest.version) {
+    # Inno pads the setup loader's text resource with trailing spaces.
+    # Keep the full numeric comparison and compare all other strings exactly.
+    $product = if ($path -ceq $Setup) { $info.ProductVersion.TrimEnd([char]32) } else { $info.ProductVersion }
+    if ($native -cne $expected -or $product -cne $manifest.version) {
         throw "Version mismatch on $($info.FileName) ($native, $($info.ProductVersion))"
     }
 }

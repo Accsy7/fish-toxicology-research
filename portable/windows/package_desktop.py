@@ -255,7 +255,7 @@ def package(work,platform_only=False,*,stage_signing=False):
                  "assets_v2.py","sources_v2.py","recovery_v2.py","queries_v2.py","catalogue_v2.py","research_v2.py","network_v2.py","catalog_graph_v2.py","demo_v2.py","exports_v2.py",
                  "restore_v2.py","receiver_v2.py","migration_v2.py","legacy_v2.py","media_v2.py","documents_v2.py","semantic_v2.py","ui/papers.js","profiles_v2.py","reader_links_v2.py","ui/search.js","ui/profiles.js","ui/research.js","ui/depict.js",
                  "ui/index.html","ui/medaka-filled.png","ui/workspace.js","ui/network.js","ui/atlas.js","ui/atlas-render.js","ui/workspace.css",
-                 "ui/desktop.js","ui/desktop.css"):
+                 "ui/desktop.js","ui/desktop.css","ui/handoff.js"):
         dst=app/name
         dst.parent.mkdir(parents=True,exist_ok=True)
         shutil.copy2(SOURCE/"desktop"/name,dst)

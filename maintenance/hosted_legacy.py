@@ -156,6 +156,10 @@ def main():
     original = sys.argv[1:] == ["--legacy-windows"]
     if original or sys.argv[1:] == ["--legacy"]:
         require(os.environ["RUNNER_OS"] == ("Windows" if original else "Linux"), "Incorrect legacy host")
+        # Use the canonical hosted work area for the original tests too.
+        # On Windows, %TEMP% may be a DOS 8.3 alias while the installer
+        # records the resolved path. Both tests compare the literal strings.
+        tempfile.tempdir = str(temp)
         with tempfile.TemporaryDirectory(dir=temp) as d:
             work = Path(d)
             home, db, db_hash, evidence = build_fixture(work, original)

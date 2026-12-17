@@ -516,7 +516,7 @@ function settings(){
       ${row("校验缓存",`已登记 ${nfmt(state.cache)} 项文件摘要。清空后，下次使用会重新核对。`,[btn("cache","清空缓存","secondary")])}
       ${current()?row(sample()?"示例资料":"当前资料库",current().location,[btn("open","打开目录","link","library"),!sample()?btn("migrate","迁移资料库","link"):"",!sample()&&state.versions.some(v=>v.active)?btn("verify-library","核验当前库","secondary"):""]):""}
       ${row("管理记录",state.home+"　保存设置与任务历史，备份记录不含资料原件。",[btn("open","打开目录","link","home"),btn("backup","备份记录","secondary","","db")])}
-      ${current()&&!sample()?row("资料备份","完整 ZIP 可在新库恢复当前启用的原件与索引。建议选择独立磁盘。",[btn("ws-restore-library","从备份恢复","link"),state.versions.some(v=>v.active)?btn("ws-download","备份当前库","secondary","zip"):""]):""}
+      ${current()&&!sample()?row("资料备份","完整 ZIP 可在新库恢复当前启用的原件与索引。建议选择独立磁盘。",[btn("review-handoff","核对回执","link"),btn("ws-restore-library","从备份恢复","link"),state.versions.some(v=>v.active)?btn("ws-download","备份当前库","secondary","zip"):""]):""}
     </ul></section>
     ${copyRows()}
     <section class="panel"><div class="group"><h2>诊断与维护</h2></div><ul class="list">
@@ -919,6 +919,10 @@ async function action(b){
     const {kind,term,limit,offset,generation,version,example}=queryResult;
     const raw=await api(a,{args:{kind,term,limit,offset,generation},format:id},true);
     file(raw,(example?"示例-":"")+kind+"-"+version+"-"+(offset+1)+"."+(id||"sdf"));return;
+  }
+  if(a==="review-handoff")return openReceiptComparison();
+  if(a==="receipt-input"&&["sent-ticket","returned-proof"].includes(id)){
+    $("#"+id,modal)?.click();return
   }
   if(a==="verify-library"){
     show("核验当前库",`<p>逐份读取启用文件，核对 SHA-256，再检查查询和导出。全程离线，可在任务页停止。</p><p>换机后请先完全退出程序再重新打开。核验会与上次恢复的备份范围比对。</p>`,

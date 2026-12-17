@@ -900,7 +900,8 @@ jobs:
           require(compatibility['files']>25 and all(compatibility[k] for k in
                   ('prior_to_current','prior_media_detached','current_to_prior','cold_readback',
                    'detached_selection_refused','source_reconnected','paged_inventory','handoff_both_ways',
-                   'digest_only_readback','modified_handoffs_rejected')))
+                   'digest_only_readback','modified_handoffs_rejected','returned_receipt',
+                   'receipt_mismatch_blocked','receipt_manual_distinguished')))
           require(all(re.fullmatch('[a-f0-9]{64}',compatibility[k]) for k in
                   ('prior_sha256','current_sha256','inventory_sha256')))
           require(desktop['metrics']['receiptWidths']==[320,390,600,760,1440])

@@ -319,8 +319,14 @@ def verify_rollback(key):
         detached.rename(root)
     with launch() as (host,api):
         assert api("state")["library"]==restored
-        subprocess.run(["node",str(HERE/"desktop.cjs"),host,str(LIBRARY),str(VENUE),"inventory"],
-                       timeout=90,check=True)
+        pair=TEMP/"handoff-ui.json"
+        pair.write_text(json.dumps(dict(ticket=prior_saved["handoff"],confirmed=proof,manual=legacy_proof,
+                                        initial=first),ensure_ascii=False),"utf8")
+        try:
+            subprocess.run(["node",str(HERE/"desktop.cjs"),host,str(LIBRARY),str(VENUE),"inventory",str(pair)],
+                           timeout=120,check=True)
+        finally:
+            pair.unlink(missing_ok=True)
         api("select",library=history)
         assert query_prior(api,history,VERSION)==generation
     wizard("desktop-cancel",REMOVE)
@@ -347,6 +353,7 @@ def verify_rollback(key):
     print("PASS: installed cross-version ZIP restore in both directions, including cold read after detaching source")
     return dict(files=file_count,prior_to_current=True,prior_media_detached=True,current_to_prior=True,
                 detached_selection_refused=True,source_reconnected=True,paged_inventory=True,
+                returned_receipt=True,receipt_mismatch_blocked=True,receipt_manual_distinguished=True,
                 prior_sha256=prior_saved["sha256"],current_sha256=current_saved["sha256"],
                 inventory_sha256=proof["inventory_sha256"],cold_readback=True,
                 handoff_both_ways=True,digest_only_readback=True,modified_handoffs_rejected=True)
