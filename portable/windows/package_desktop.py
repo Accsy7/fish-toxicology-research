@@ -15,10 +15,10 @@ SOURCE=HERE.parent
 sys.path.insert(0,str(SOURCE/'desktop'))
 from store_v2 import VERSION
 
-# The launcher, helpers and Windows installer must all follow the same release number.
-FILE_VERSION=VERSION.replace("-rc.",".") if "-rc." in VERSION else VERSION+".0"
-if len(FILE_VERSION.split("."))!=4 or not all(p.isdecimal() and int(p)<=65535 for p in FILE_VERSION.split(".")):
-    raise ValueError("A four-part Windows file version is required")
+sys.path.insert(0,str(HERE))
+from release_version import windows_file_version
+
+FILE_VERSION=windows_file_version(VERSION)
 
 COMPILER=Path(os.environ.get("SystemRoot","."))/"Microsoft.NET/Framework64/v4.0.30319/csc.exe"
 PYTHON_URL="https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip"
@@ -264,7 +264,7 @@ def package(work,platform_only=False,*,stage_signing=False):
     shutil.copy2(SOURCE/"desktop/使用说明.txt",dest/"使用说明.txt")
     files=[{"path":p.relative_to(dest).as_posix(),"bytes":p.stat().st_size,"sha256":sha(p)}
            for p in sorted(dest.rglob("*")) if p.is_file()]
-    (dest/"distribution.json").write_text(json.dumps(dict(version=VERSION,private_materials=False,
+    (dest/"distribution.json").write_text(json.dumps(dict(version=VERSION,windows_file_version=FILE_VERSION,private_materials=False,
         commit=os.environ.get("GITHUB_SHA"),files=files),ensure_ascii=False,indent=1),"utf8")
     if stage_signing:
         return

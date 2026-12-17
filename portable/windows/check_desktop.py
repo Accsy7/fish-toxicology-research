@@ -22,6 +22,7 @@ if (os.name!="nt" or os.environ.get("GITHUB_ACTIONS")!="true"
 HERE=Path(__file__).resolve().parent
 sys.path.insert(0,str(HERE))
 from dialog_qa import wizard
+from release_version import windows_file_version
 TEMP=Path(os.environ["RUNNER_TEMP"])
 WORK=TEMP/"desktop"
 SETUP=next((WORK/"dist").glob("*.exe"))
@@ -55,6 +56,9 @@ def inspect_files():
         subprocess.run(["pwsh","-NoProfile","-File",str(HERE/"sign_windows.ps1"),"-Mode","Installed"],check=True)
     assert hashof(INSTALLED/"distribution.json")==hashof(WORK/"product/distribution.json")
     assert not MANIFEST["private_materials"]
+    assert MANIFEST["windows_file_version"]==windows_file_version(VERSION)
+    subprocess.run(["pwsh","-NoProfile","-NonInteractive","-File",HERE/"check_file_versions.ps1",
+                    "-Root",INSTALLED,"-Setup",SETUP],check=True,timeout=30)
     for item in MANIFEST["files"]:
         p=INSTALLED/item["path"]
         assert p.is_relative_to(INSTALLED) and hashof(p)==item["sha256"],p.name
@@ -488,6 +492,7 @@ def main():
     subprocess.run(["node",str(HERE/"check_preview.cjs"),str(previews),str(gallery_screens)],timeout=90,check=True)
     record=dict(schema=1,commit=os.environ["GITHUB_SHA"],run=os.environ["GITHUB_RUN_ID"],
                 version=VERSION,synthetic=True,private_library_accepted=False,setup_sha256=digest,
+                windows_file_version=MANIFEST["windows_file_version"],version_resources=5,
                 prior_version=HISTORY,prior_setup=hashof(PRIOR_SETUP),published_prior=hashof(PRIOR_SETUP)==PRIOR_HASH,
                 prior_reopened=True,prior_query_preserved=True,in_place_reinstall=True,compatibility=compatibility,
                 cross_volume=True,management_recovery=True,selector_loss_blocked=True,uninstall_retained_data=True,

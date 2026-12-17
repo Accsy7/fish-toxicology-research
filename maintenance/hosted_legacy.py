@@ -102,7 +102,7 @@ def wheel_contents(work):
     return content
 
 
-def build_fixture(work):
+def build_fixture(work, original_installer):
     require(git("rev-parse", "HEAD").decode().strip() == REVISION, "Unexpected legacy commit")
     home = work / "bundle" / "toolkit"
     home.mkdir(parents=True)
@@ -110,7 +110,13 @@ def build_fixture(work):
     manifest = json.loads(original)
     require(manifest["version"] == "1.5.0" and len(manifest["files"]) == 227, "Wrong legacy manifest")
     (home / "bundle.json").write_bytes(original)
-    (home / "install_bundle.py").write_bytes(git("show", "HEAD:toolkit/install_bundle.py"))
+    # install_bundle.py is outside the original 227-member payload. Exercise
+    # the authentic Windows installer and the current POSIX-compatible one
+    # in separate jobs, with the same unmodified payload and tests.
+    require("install_bundle.py" not in manifest["files"], "Installer is a registered member")
+    installer = (git("show", "HEAD:toolkit/install_bundle.py") if original_installer else
+                 (ROOT / "toolkit/install_bundle.py").read_bytes())
+    (home / "install_bundle.py").write_bytes(installer)
     vendor = wheel_contents(work)
     normalized = 0
     for rel, expected in manifest["files"].items():
@@ -138,24 +144,32 @@ def build_fixture(work):
     (home / "workspace.json").write_text(json.dumps(config), "utf8")
     return home, db, expected_db, {"commit": REVISION, "version": manifest["version"],
                                     "manifest_sha256": digest(original), "verified_files": len(manifest["files"]),
-                                    "line_endings_restored": normalized}
+                                    "line_endings_restored": normalized, "installer_sha256": digest(installer),
+                                    "installer_commit": REVISION if original_installer else os.environ["GITHUB_SHA"],
+                                    "platform": os.environ["RUNNER_OS"]}
 
 
 def main():
     require(os.getenv("GITHUB_ACTIONS") == "true" and os.getenv("RUNNER_ENVIRONMENT") == "github-hosted",
             "Disposable GitHub-hosted runner required")
     temp = Path(os.environ["RUNNER_TEMP"]).resolve()
-    if sys.argv[1:] == ["--legacy"]:
+    original = sys.argv[1:] == ["--legacy-windows"]
+    if original or sys.argv[1:] == ["--legacy"]:
+        require(os.environ["RUNNER_OS"] == ("Windows" if original else "Linux"), "Incorrect legacy host")
         with tempfile.TemporaryDirectory(dir=temp) as d:
             work = Path(d)
-            home, db, db_hash, evidence = build_fixture(work)
+            home, db, db_hash, evidence = build_fixture(work, original)
             os.environ["FISH_TEST_BUNDLE"] = str(home.parent)
             sys.path.insert(0, str(home / "vendor/python"))
             count = run_cases([SUITES / LEGACY], 13)
             require(digest(db.read_bytes()) == db_hash, "Legacy tests changed the fixture bytes")
             evidence.update(tests=count, skipped=0, synthetic=True, database_unchanged=True,
                             private_library_accepted=False)
-            (temp / "legacy-evidence.json").write_text(json.dumps(evidence), "utf8")
+            if original:
+                evidence.update(source=os.environ["GITHUB_SHA"], run=os.environ["GITHUB_RUN_ID"])
+                print("ORIGINAL_WINDOWS_RESULT", json.dumps(evidence, sort_keys=True), flush=True)
+            name = "original-toolkit.json" if original else "legacy-evidence.json"
+            (temp / name).write_text(json.dumps(evidence, sort_keys=True, indent=2) + "\n", "utf8")
         return
     require(len(sys.argv) == 1 and not os.getenv("FISH_TEST_BUNDLE"), "Unexpected external bundle")
     active = sorted(f for f in SUITES.glob("test_*.py") if f.name != LEGACY)

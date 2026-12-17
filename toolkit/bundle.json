@@ -79,7 +79,7 @@
     "tools/serve_workspace.py": "97b7a8e2f524a5a28872743fe1266f54fc39119ca391f277f1400ba8ebaf3447",
     "tools/workspace_api.py": "e0693beb420af57dc55cf115d980b70397f7849e070d8811c606831c1f277368",
     "install.py": "c0a5fc69fde8a3df47b7dc93cf45b1c8c1e160fd7adb1003af654497c5449b57",
-    "install_bundle.py": "b39950b6825eb1b284b3891aff11ae7c77ef41a600df4acb7bd145d3b2c668ed",
+    "install_bundle.py": "f049f4fbf7091d5888e9834888178405917b2c0eecf06a3ff7991221f788c2ad",
     "INSTALL.md": "185fea30196a1efef25f933b66e7239b64ec24372281c00124dcb70245d14e88",
     "data-components.json": "f8a907222f4f84f3d23990c617c33ac66db52e7551a84ae2c87b3affcd33a7bb",
     "requirements-catalog.txt": "f02102b8ce0ced7bee243e17fcec32cd9aab5214395523c717d4244a40920d6b",

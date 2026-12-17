@@ -4,6 +4,7 @@
 
 - 将 rc.9 公开原包固定为下一轮的升级和回退基准。开发构建使用独立版本目录，保留已发布的安装包和原始证明。
 - 交接清单在新旧版本间双向核对，保留只提供摘要时的恢复路径。GitHub 用合成资料单独运行旧工具包的安装、回退和查询测试。
+- 修复 Linux 上旧工具首次绑定尚未创建的课题目录时找不到资料的问题。Windows 安装包和程序统一核对版本号，保留正式版高于同一补丁版本下所有候选版的顺序。
 - Development builds use a separate application directory, test handoff in both directions with the published rc.9 installer and exercise the legacy toolkit on synthetic data.
 
 ## [Windows Desktop 2.0.0-rc.9](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.9) · prerelease / 桌面预发布版

@@ -31,7 +31,8 @@ $fixture = $null
 function Read-ReleaseManifest([string]$path) {
     $doc = Get-Content -LiteralPath $path -Raw -Encoding UTF8 | ConvertFrom-Json
     if ($doc.commit -cne $env:GITHUB_SHA -or $doc.private_materials -ne $false -or
-        $doc.version -cnotmatch '^\d+\.\d+\.\d+(-rc\.\d+)?$') { throw 'Unexpected staging manifest' }
+        $doc.version -cnotmatch '^[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}(-rc\.[0-9]{1,5})?\z' -or
+        $doc.windows_file_version -cnotmatch '^[0-9]{1,5}(\.[0-9]{1,5}){3}\z') { throw 'Unexpected staging manifest' }
     return $doc
 }
 
@@ -159,17 +160,19 @@ try {
     $iscc = Join-Path ([Environment]::GetFolderPath('ProgramFilesX86')) 'Inno Setup 6\ISCC.exe'
     $recipe = Join-Path $work 'setup.iss'
     Get-Content -LiteralPath (Join-Path $PSScriptRoot 'setup.iss') -Raw -Encoding UTF8 | Set-Content -LiteralPath $recipe -Encoding utf8BOM
-    $fileVersion = if ($version.Contains('-rc.')) { $version.Replace('-rc.','.') } else { "$version.0" }
+    $fileVersion = $manifest.windows_file_version
     $out = New-Item -ItemType Directory -Path (Join-Path $work 'sealed-output')
     & $iscc '/Q' '/DSignWindows=1' $command "/DBuildVersion=$version" "/DFileVersion=$fileVersion" "/DBuildRoot=$tree" "/DBuildOutput=$($out.FullName)" "/DBuildArt=$source" $recipe
     if ($LASTEXITCODE -ne 0) { throw 'Signed Inno compilation failed' }
     $setup = Join-Path $out.FullName "FishToxicology-Setup-$version-x64.exe"
     Confirm-FileSignature $setup
+    & (Join-Path $PSScriptRoot 'check_file_versions.ps1') -Root $tree -Setup $setup
     $record = [ordered]@{
         schema=1
         commit=$env:GITHUB_SHA
         run=$env:GITHUB_RUN_ID
         version=$version
+        windows_file_version=$fileVersion
         rehearsal=$test
         trusted=(-not $test)
         timestamp_required=(-not $test)
