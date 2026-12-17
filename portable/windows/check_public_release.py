@@ -15,15 +15,15 @@ from pathlib import Path
 if os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("RUNNER_ENVIRONMENT") != "github-hosted":
     raise SystemExit("Requires GitHub-hosted Actions")
 
-TAG = "v2.0.0-rc.8"
-COMMIT = "6f51bbb0f43a34464f60073f692ea0699c76376e"
-RUN = "49843507442"
+TAG = "v2.0.0-rc.9"
+COMMIT = "050c5c2d2ea6a3cf11e55912e49316f9a56a3207"
+RUN = "49943797772"
 ROOT = "https://github.com/Accsy7/fish-toxicology-research/releases/"
 FILES = {
-    "FishToxicology-Guide-2.0.0-rc.8.pdf": "a00f759bc7e7218af97bcfe158d4a99fdabfdc64682025c0193b3ed5e9ae87fb",
-    "FishToxicology-Setup-2.0.0-rc.8-x64.exe": "ca2c8a06cac386f579fe8a2a8d86c15ab559a4b79f16593d37c64af2e48fe3c6",
-    "FishToxicology-Verification-2.0.0-rc.8.zip": "b54adf1f179667d33faa887e8bb8419107bac81f78a80b1ac6f9f283661cf990",
-    "SHA256SUMS-2.0.0-rc.8.txt": "242e8c1e91eacc5e97b41dd6bc81129f01c1fe8a84758e7b0792a363dfd5b00d"
+    "FishToxicology-Guide-2.0.0-rc.9.pdf": "ccb4c136ae59e72e6a196f97a9c61c6cebfbb564e067f0ee4499f7c00365bc0f",
+    "FishToxicology-Setup-2.0.0-rc.9-x64.exe": "c66f346b8929b42ea2307361025a617e446c9c2e588cf6740223b57d7f92b253",
+    "FishToxicology-Verification-2.0.0-rc.9.zip": "5ecccd6a676533a1e80e8d54b27ebafecd1b1b699421bd4c9b401220b45146b4",
+    "SHA256SUMS-2.0.0-rc.9.txt": "65f56c0e19efe85ac4dbb88461fb5a987fe66eff02f75e9663cc8cdbec2b47cf"
 }
 TEMP = Path(os.environ["RUNNER_TEMP"])
 
@@ -75,6 +75,11 @@ def main():
     release = json.loads((TEMP / "published.json").read_bytes())
     assert release["tag_name"] == TAG and not release["draft"] and release["prerelease"]
     assert release["target_commitish"] == COMMIT
+    assert release["id"] == 485868279 and release["published_at"]
+    assert len(release["assets"]) == len(FILES)
+    tag_ref = subprocess.check_output(["gh", "api", "repos/Accsy7/fish-toxicology-research/commits/" + TAG, "--jq", ".sha"],
+                                      timeout=90, text=True).strip()
+    assert tag_ref == COMMIT
     assets = {a["name"]: a for a in release["assets"]}
     assert assets.keys() == FILES.keys()
     page = ROOT + "tag/" + TAG
@@ -93,26 +98,38 @@ def main():
             assert expected in release["body"]
         records.append(dict(name=name, size=a["size"], sha256=expected, url=url, http=200))
         print("PUBLIC_DOWNLOAD_OK", name, a["size"], expected, flush=True)
-    sums = details["SHA256SUMS-2.0.0-rc.8.txt"].decode("utf-8").splitlines()
+    sums = details["SHA256SUMS-2.0.0-rc.9.txt"].decode("utf-8").splitlines()
     assert sorted(sums) == sorted(h + "  " + n for n, h in FILES.items() if not n.endswith(".txt"))
-    with zipfile.ZipFile(io.BytesIO(details["FishToxicology-Verification-2.0.0-rc.8.zip"])) as z:
+    with zipfile.ZipFile(io.BytesIO(details["FishToxicology-Verification-2.0.0-rc.9.zip"])) as z:
         provenance = verify_provenance(details, z)
         manifest = json.loads(z.read("candidate.json"))
         assert manifest["source"] == COMMIT and manifest["run"] == RUN
         assert manifest["version"] == TAG[1:] and manifest["publisher_streams_checked"]
         attestation = z.read("attestation-url.txt").decode().strip()
-        assert attestation == "https://github.com/Accsy7/fish-toxicology-research/attestations/82373967" and attestation in release["body"]
+        assert attestation == "https://github.com/Accsy7/fish-toxicology-research/attestations/82597407" and attestation in release["body"]
+        assert manifest["repository"] == "Accsy7/fish-toxicology-research"
+        assert manifest["ref"] == "refs/heads/fix/portable-v2" and not manifest["private_library_accepted"]
+        assert not manifest["windows_authenticode"] and not manifest["public_release"]
+        expected_records = {"desktop", "endurance", "guide", "interruption", "performance", "public-desktop-release",
+                            "public-source-check", "publishers", "regression", "restart", "restored", "sender",
+                            "signing", "transfer", "verification"}
+        assert set(manifest["records"]) == {key + ".json" for key in expected_records}
+        assert set(z.namelist()) - {"records/"} == {"records/" + name for name in manifest["records"]} | {
+            "attestation-url.txt", "candidate.json", "provenance.jsonl", "SHA256SUMS.txt", "trusted-root.jsonl"}
+        assert len(z.infolist()) == len(set(z.namelist()))
         for name, value in manifest["records"].items():
             assert hashlib.sha256(z.read("records/" + name)).hexdigest() == value
         for name in FILES:
             if name.endswith((".pdf", ".exe")):
                 assert FILES[name] == manifest["sha256"][name]
         desktop = json.loads(z.read("records/desktop.json"))
+        assert desktop["setup_sha256"] == FILES["FishToxicology-Setup-2.0.0-rc.9-x64.exe"]
+        assert desktop["commit"] == COMMIT and desktop["run"] == RUN
         for local, source in [("network", "network"), ("search", "catalog-search")]:
             image = Path("docs/assets/desktop-" + local + ".png").read_bytes()
             assert hashlib.sha256(image).hexdigest() == desktop["screenshots"][source + ".png"]
     receipt = dict(tag=TAG, commit=COMMIT, source_run=RUN, page=page, anonymous=True,
-                   page_http=200, attestation=attestation, files=records, screenshots_bound=True,
+                   page_http=200, tag_commit=tag_ref, attestation=attestation, files=records, screenshots_bound=True,
                    provenance=provenance, records_verified=len(manifest["records"]),
                    run=os.environ["GITHUB_RUN_ID"], utc=datetime.now(timezone.utc).isoformat())
     print("PUBLIC_DESKTOP_RELEASE", json.dumps(receipt), flush=True)

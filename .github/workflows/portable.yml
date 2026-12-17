@@ -253,10 +253,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh api repos/Accsy7/fish-toxicology-research/releases/tags/v2.0.0-rc.8 > "$RUNNER_TEMP/published.json"
+          gh api repos/Accsy7/fish-toxicology-research/releases/tags/v2.0.0-rc.9 > "$RUNNER_TEMP/published.json"
           ruby -rjson -ryaml - "$RUNNER_TEMP/published.json" <<'RUBY'
           release = JSON.parse(File.read(ARGV.first))
-          abort "incorrect public version" unless !release['draft'] && release['tag_name'] == 'v2.0.0-rc.8'
+          abort "incorrect public version" unless !release['draft'] && release['tag_name'] == 'v2.0.0-rc.9'
           assets = release.fetch('assets').map { |a| a.fetch('browser_download_url') }
           abort "missing release files" unless assets.length >= 4
           %w[README.md README.zh-CN.md docs/Desktop.en.md docs/Desktop.zh-CN.md].each do |path|
@@ -361,7 +361,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.12'
-      - name: Retrieve the hash-pinned public rc.8 installer for upgrade QA
+      - name: Retrieve the hash-pinned public rc.9 installer for upgrade QA
         id: archive
         run: |
           python -I -B -X utf8 portable/windows/previous_candidate.py
@@ -370,14 +370,14 @@ jobs:
         if: steps.archive.outputs.rebuild == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: 6f51bbb0f43a34464f60073f692ea0699c76376e
-          path: history/rc8
+          ref: 050c5c2d2ea6a3cf11e55912e49316f9a56a3207
+          path: history/rc9
           persist-credentials: false
       - name: Rebuild the actual prior candidate for upgrade QA
         if: steps.archive.outputs.rebuild == 'true'
         run: |
-          $env:GITHUB_SHA = "6f51bbb0f43a34464f60073f692ea0699c76376e"
-          python -I -B -X utf8 history/rc8/portable/windows/package_desktop.py "$env:RUNNER_TEMP\previous"
+          $env:GITHUB_SHA = "050c5c2d2ea6a3cf11e55912e49316f9a56a3207"
+          python -I -B -X utf8 history/rc9/portable/windows/package_desktop.py "$env:RUNNER_TEMP\previous"
       - name: Check the bundled interface syntax
         run: |
           Get-ChildItem portable/desktop/ui/*.js | ForEach-Object {
@@ -762,7 +762,7 @@ jobs:
           required = names | {'signing','desktop','guide','regression','public-desktop-release'}
           prior = data['public-desktop-release']
           require(prior['anonymous'] and prior['run']==env['GITHUB_RUN_ID'] and prior['page_http']==200)
-          require(prior['screenshots_bound'] and len(prior['files'])==4 and prior['records_verified']>=14)
+          require(prior['screenshots_bound'] and len(prior['files'])==4 and prior['records_verified']==15)
           require(prior['commit']==prior['provenance']['source'] and prior['provenance']['hosted'])
           require(prior['provenance']['online']==prior['provenance']['offline'] and len(prior['provenance']['online'])==4)
           require(all(f['http']==200 and f['size']>0 and re.fullmatch('[a-f0-9]{64}',f['sha256']) for f in prior['files']))
@@ -841,10 +841,10 @@ jobs:
           components = desktop['components']
           require(components['tests']>=11 and components['names']['rows']==250000)
           require(components['shards']==dict(initial=2,changed=1,requests=3,physical_files=3,versions=2))
-          require(desktop['published_prior'] and desktop['prior_version']=='2.0.0-rc.8')
+          require(desktop['published_prior'] and desktop['prior_version']=='2.0.0-rc.9')
           require(prior['tag']=='v'+desktop['prior_version'])
           require([f['sha256'] for f in prior['files'] if f['name'].endswith('.exe')]==[desktop['prior_setup']])
-          require(desktop['prior_setup']=='ca2c8a06cac386f579fe8a2a8d86c15ab559a4b79f16593d37c64af2e48fe3c6')
+          require(desktop['prior_setup']=='c66f346b8929b42ea2307361025a617e446c9c2e588cf6740223b57d7f92b253')
           require(all(desktop[k] is True for k in ('prior_reopened','prior_query_preserved','in_place_reinstall',
                   'cross_volume','management_recovery','selector_loss_blocked','uninstall_retained_data')))
           require(len(desktop['screenshots'])==13 and all(re.fullmatch('[a-f0-9]{64}',s) for s in desktop['screenshots'].values()))

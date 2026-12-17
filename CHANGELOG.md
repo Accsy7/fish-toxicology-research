@@ -1,6 +1,11 @@
 # Release notes / 版本说明
 
-## Windows Desktop 2.0.0-rc.9 · candidate / 桌面候选版
+## Windows Desktop 2.0.0-rc.10 · in development / 开发中
+
+- 将 rc.9 公开原包固定为下一轮的升级和回退基准。开发构建使用独立版本目录，保留已发布的安装包和原始证明。
+- Development builds use a separate application directory and verify upgrades against the published rc.9 installer.
+
+## [Windows Desktop 2.0.0-rc.9](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.9) · prerelease / 桌面预发布版
 
 - 在「备份当前库」任务中可保存不含文件名和正文的交接清单。接收端可导入清单或粘贴旧版摘要。预览与实际恢复前核对同一个备份，离线核验再次比较组件、文件和字节数。
 - 再次恢复时，异常副本单独保留。所有组件核验完毕后才切换版本。安装检查增加 rc.8 与本版双向整库备份恢复、移开原资料和重启查询。

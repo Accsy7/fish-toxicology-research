@@ -1,4 +1,4 @@
-FishToxicology 2.0.0-rc.9　Windows x64 候选版
+FishToxicology 2.0.0-rc.10　Windows x64 候选版
 
 从开始菜单打开 FishToxicology。浏览器连接本机服务。安装和启动均不会自动下载研究资料。
 关闭标签页后后台任务仍可运行。完全关闭时，请选择右上角或 Windows 通知区域的「退出软件」。
@@ -93,8 +93,8 @@ FishToxicology 2.0.0-rc.9　Windows x64 候选版
   若清理文件后无法识别恢复的副本，程序会停止写入。请保留整个管理目录，按上面的方法恢复。
 
 路径和卸载
-  程序　　　　%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.9
-  卸载　　　　%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.9\Uninstall.exe
+  程序　　　　%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.10
+  卸载　　　　%LOCALAPPDATA%\Programs\FishToxicology\2.0.0-rc.10\Uninstall.exe
   管理记录　　%LOCALAPPDATA%\FishToxicology\Desktop2
   新建资料库　所选目录下的 FishToxicology-Library。保留 .fish-v2，任务式导出默认在 .fish-v2\exports。
   升级前备份管理记录及资料库，再完全退出。不同版本独立安装，共用管理记录，一次只打开一个。
