@@ -572,6 +572,10 @@ jobs:
       ((github.event_name == 'push' && (contains(github.event.head_commit.message, '[check-sources]') ||
       contains(github.event.head_commit.message, '[source-streams]'))) ||
       (github.event_name == 'workflow_dispatch' && (inputs.public_metadata || inputs.publisher_digests)))
+    # Share the public-network slot with the opt-in full SDF audit.
+    concurrency:
+      group: published-sdf-serial
+      cancel-in-progress: false
     runs-on: windows-2025
     timeout-minutes: 54
     env:
@@ -962,7 +966,8 @@ jobs:
           require(desktop['prior_setup']=='c66f346b8929b42ea2307361025a617e446c9c2e588cf6740223b57d7f92b253')
           require(all(desktop[k] is True for k in ('prior_reopened','prior_query_preserved','in_place_reinstall',
                   'cross_volume','management_recovery','selector_loss_blocked','uninstall_retained_data')))
-          require(len(desktop['screenshots'])==13 and all(re.fullmatch('[a-f0-9]{64}',s) for s in desktop['screenshots'].values()))
+          require(len(desktop['screenshots'])==15 and all(re.fullmatch('[a-f0-9]{64}',s) for s in desktop['screenshots'].values()))
+          require({'handoff-check.png','handoff-check-narrow.png'}<=desktop['screenshots'].keys())
           require(re.fullmatch('[a-f0-9]{64}',desktop['gallery_sha256']))
           compatibility = desktop['compatibility']
           require(compatibility['files']>25 and all(compatibility[k] for k in

@@ -491,7 +491,8 @@ def main():
     previews.mkdir()
     files={}
     for name in ("home","catalog-search","catalog-comparison","catalog-comparison-source","network","removal-info",
-                 "network-common","network-figure","network-source","estimate-partial","migration-preview","reception","catalog-mobile"):
+                 "network-common","network-figure","network-source","estimate-partial","migration-preview","reception","catalog-mobile",
+                 "handoff-check","handoff-check-narrow"):
         image=VENUE/(name+".png")
         data=image.read_bytes()
         assert data.startswith(b"\x89PNG\r\n\x1a\n")

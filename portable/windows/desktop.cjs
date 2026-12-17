@@ -105,12 +105,22 @@ async function main(){
         await status(result,message);
       };
       await review(confirmed,"matched","恢复前已比对清单");
+      await page.evaluate(()=>window.scrollTo({top:0,behavior:"instant"}));
       await screenshot("handoff-check");
       for(const width of [320,390,760,1440]){
         await page.setViewportSize({width,height:840});
         assert(await page.locator("dialog[open]").evaluate(el=>[el,...el.querySelectorAll(".item,.copy,#comparison")]
           .every(n=>n.scrollWidth<=n.clientWidth+1)));
+        assert(await page.locator("#handoff-pair .item").evaluateAll(rows=>rows.length===2&&rows.every(row=>{
+          const button=row.querySelector("button").getBoundingClientRect(),text=row.querySelector(".copy").getBoundingClientRect();
+          return button.left>=text.right+4&&button.top<text.bottom&&button.bottom>text.top;
+        })));
         if(width===390)await screenshot("handoff-check-narrow");
+        await page.locator(".receipt-origin summary").click();
+        const info=await page.locator(".receipt-origin").innerText();
+        assert([ticket.version,confirmed.version,ticket.archive_sha256,ticket.inventory_sha256,"回执核验时间"].every(v=>info.includes(v)));
+        assert(await page.locator("dialog[open]").evaluate(el=>el.scrollWidth<=el.clientWidth+1));
+        await page.locator(".receipt-origin summary").click();
       }
       await page.setViewportSize({width:1440,height:960});
       await review(manual,"matched","恢复时仅使用摘要");
@@ -127,6 +137,8 @@ async function main(){
       await review(confirmed,"matched","清单与回执一致");
       await page.setInputFiles("#sent-ticket",payload(confirmed));
       await status("invalid","无法读取交接清单");
+      assert(await page.locator(".receipt-origin").isHidden());
+      assert(!(await page.locator(".receipt-origin").textContent()).includes(ticket.archive_sha256));
       await click("close");
       await click("review-handoff");
       assert.equal(await page.locator("#comparison").innerText(),"");

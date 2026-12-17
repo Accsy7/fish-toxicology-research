@@ -9,7 +9,7 @@ const executablePath=[process.env.PROGRAMFILES,process.env["ProgramFiles(x86)"]]
   .map(d=>path.join(d,"Google","Chrome","Application","chrome.exe")).find(f=>fs.existsSync(f));
 async function run(){
   const images=fs.readdirSync(folder).filter(name=>name.endsWith(".png")).sort();
-  assert.equal(images.length,13);
+  assert.equal(images.length,15);
   const browser=await chromium.launch({executablePath,headless:true});
   try{
     const page=await browser.newPage({viewport:{width:1440,height:900},locale:"zh-CN",offline:true});
@@ -44,8 +44,10 @@ async function run(){
     await page.selectOption("#scope","catalog-mobile");await check("catalog-mobile");
     await page.screenshot({path:path.join(output,"narrow.png"),fullPage:true});
     await page.locator("#next").click();await check("network");
+    await page.selectOption("#scope","handoff-check-narrow");await check("handoff-check-narrow");
+    await page.locator("#prev").click();await check("handoff-check");
     assert.deepEqual(errors,[]);
-    console.log("PASS: offline gallery, all 13 pictures, keyboard, narrow window, no network");
+    console.log("PASS: offline gallery, all 15 pictures, keyboard, narrow window, no network");
   }finally{await browser.close()}
 }
 run().catch(e=>{console.error(e);process.exitCode=1});

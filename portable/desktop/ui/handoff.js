@@ -7,7 +7,7 @@ function openReceiptComparison(){
   const number=value=>Number.isSafeInteger(value)&&value>=0;
   const group=value=>typeof value==="string"&&/^[a-z][a-z0-9-]{0,63}$/.test(value);
   function valid(r,ticket){
-    if(!r||r.scope!=="active_files"||typeof r.version!=="string"||!/^\d+\.\d+\.\d+(?:-rc\.\d+)?$/.test(r.version)||
+    if(!r||r.scope!=="active_files"||typeof r.version!=="string"||!/^\d{1,5}\.\d{1,5}\.\d{1,5}(?:-rc\.\d{1,5})?$/.test(r.version)||
        !number(r.files)||!number(r.bytes)||
        !digest(r.inventory_sha256)||!Array.isArray(r.components)||r.components.length>128||
        !r.components.every(c=>group(c?.component)&&number(c.files)&&number(c.missing)&&number(c.skipped))||
@@ -49,15 +49,33 @@ function openReceiptComparison(){
     btn("receipt-input",label,"secondary",id)+'</li>';
   show("核对接收回执",
     '<p>选择备份时保存的交接清单和接收方返回的核验回执。无需打开整库 ZIP。</p>'+
-    '<ul class="list">'+row("sent-ticket","交接清单","选择清单")+row("returned-proof","核验回执","选择回执")+'</ul>'+
+    '<ul class="list" id="handoff-pair">'+row("sent-ticket","交接清单","选择清单")+row("returned-proof","核验回执","选择回执")+'</ul>'+
     '<div id="comparison" role="status" aria-live="polite" aria-atomic="true"></div>'+
-    '<p class="muted">只在本机比对两份 JSON。结果仅覆盖启用文件，无法确认发送者身份。请保留原件。</p>',
+    '<details hidden class="receipt-origin"><summary>版本、核验时间和摘要</summary><div></div></details>'+
+    '<p class="muted">只在本机比对两份记录，无法验证对方身份。请保留原件。</p>',
     btn("close","关闭","secondary"));
   const result=$("#comparison"),ticket=$("#sent-ticket"),proof=$("#returned-proof");
-  const data=new Map(),requests=new Map();
+  const data=new Map(),requests=new Map(),origin=$(".receipt-origin",modal),facts=$("div",origin);
+  function describe(a,b){
+    const add=(text,cls="")=>{
+      const p=document.createElement("p");
+      p.textContent=text;p.className=cls;facts.append(p);
+    };
+    add("备份版本 "+a.version+"　·　接收版本 "+b.version);
+    add("回执核验时间（本机时区） "+new Date(b.utc).toLocaleString());
+    for(const [label,key] of [["归档","archive_sha256"],["组件与文件","inventory_sha256"]]){
+      if(a[key]===b[key])add(label+" SHA-256　"+a[key],"path");
+      else{
+        add("交接清单 · "+label+" SHA-256　"+a[key],"path");
+        add("核验回执 · "+label+" SHA-256　"+(b[key]||"无记录"),"path");
+      }
+    }
+    origin.hidden=false;
+  }
   function render(kind="",title="",detail=""){
     result.dataset.outcome=kind;
     result.replaceChildren();
+    origin.hidden=true;origin.open=false;facts.replaceChildren();
     if(!title)return;
     const h=document.createElement("h3"),p=document.createElement("p");
     h.textContent=title;p.textContent=detail;result.append(h,p);
@@ -83,9 +101,13 @@ function openReceiptComparison(){
       if(requests.get(input)!==key||!modal.open||!input.isConnected)return;
       if(!valid(record,input===ticket))throw new Error();
       data.set(input,record);
-      state.textContent=(record.archive_sha256?record.archive_sha256.slice(0,12)+"…":"无备份摘要")+
-        "　·　"+nfmt(record.files)+" 份文件";
-      if(data.size===2)render(...compare(data.get(ticket),data.get(proof)));
+      const hash=document.createElement("span"),count=document.createElement("span");
+      hash.textContent=record.archive_sha256?record.archive_sha256.slice(0,12)+"…":"无备份摘要";
+      count.textContent=nfmt(record.files)+" 份文件";state.replaceChildren(hash,count);
+      if(data.size===2){
+        const a=data.get(ticket),b=data.get(proof);
+        render(...compare(a,b));describe(a,b);
+      }
     }catch{
       if(requests.get(input)!==key||!modal.open||!input.isConnected)return;
       data.delete(input);
