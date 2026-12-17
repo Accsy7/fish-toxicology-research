@@ -38,8 +38,17 @@ foreach ($path in $paths) {
         $product = $product.TrimEnd([char]32)
         $name = $name.TrimEnd([char]32)
     }
-    if ($native -cne $expected -or $product -cne $manifest.version -or $name -cne 'FishToxicology Desktop') {
-        throw "Product mismatch on $($info.FileName) ($native, $product, $name)"
+    # Inno reserves its uninstaller file version for internal compatibility.
+    # Its product resources still identify this particular desktop release.
+    $binaryProduct = @($info.ProductMajorPart, $info.ProductMinorPart, $info.ProductBuildPart, $info.ProductPrivatePart) -join '.'
+    $numericOK = if ($path -ceq $NativeUninstaller) {
+        Write-Host "INNO_UNINSTALLER file=$native product=$binaryProduct display=$product"
+        $info.FileMajorPart -gt 0 -and $binaryProduct -ceq $expected
+    } else {
+        $native -ceq $expected
+    }
+    if (-not $numericOK -or $product -cne $manifest.version -or $name -cne 'FishToxicology Desktop') {
+        throw "Product mismatch on $($info.FileName) ($native, $binaryProduct, $product, $name)"
     }
 }
 Write-Host "VERSION_READBACK $($manifest.version) / $expected across $($paths.Count) Windows executables"
