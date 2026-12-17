@@ -1,0 +1,60 @@
+{
+  "tag": "v2.0.0-rc.9",
+  "commit": "050c5c2d2ea6a3cf11e55912e49316f9a56a3207",
+  "source_run": "49943797772",
+  "page": "https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.9",
+  "anonymous": true,
+  "page_http": 200,
+  "tag_commit": "050c5c2d2ea6a3cf11e55912e49316f9a56a3207",
+  "attestation": "https://github.com/Accsy7/fish-toxicology-research/attestations/82597407",
+  "files": [
+    {
+      "name": "FishToxicology-Guide-2.0.0-rc.9.pdf",
+      "size": 3621808,
+      "sha256": "ccb4c136ae59e72e6a196f97a9c61c6cebfbb564e067f0ee4499f7c00365bc0f",
+      "url": "https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.9/FishToxicology-Guide-2.0.0-rc.9.pdf",
+      "http": 200
+    },
+    {
+      "name": "FishToxicology-Setup-2.0.0-rc.9-x64.exe",
+      "size": 27844325,
+      "sha256": "c66f346b8929b42ea2307361025a617e446c9c2e588cf6740223b57d7f92b253",
+      "url": "https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.9/FishToxicology-Setup-2.0.0-rc.9-x64.exe",
+      "http": 200
+    },
+    {
+      "name": "FishToxicology-Verification-2.0.0-rc.9.zip",
+      "size": 30452,
+      "sha256": "5ecccd6a676533a1e80e8d54b27ebafecd1b1b699421bd4c9b401220b45146b4",
+      "url": "https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.9/FishToxicology-Verification-2.0.0-rc.9.zip",
+      "http": 200
+    },
+    {
+      "name": "SHA256SUMS-2.0.0-rc.9.txt",
+      "size": 317,
+      "sha256": "65f56c0e19efe85ac4dbb88461fb5a987fe66eff02f75e9663cc8cdbec2b47cf",
+      "url": "https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.9/SHA256SUMS-2.0.0-rc.9.txt",
+      "http": 200
+    }
+  ],
+  "screenshots_bound": true,
+  "provenance": {
+    "online": [
+      "FishToxicology-Guide-2.0.0-rc.9.pdf",
+      "FishToxicology-Setup-2.0.0-rc.9-x64.exe",
+      "candidate.json",
+      "SHA256SUMS.txt"
+    ],
+    "offline": [
+      "FishToxicology-Guide-2.0.0-rc.9.pdf",
+      "FishToxicology-Setup-2.0.0-rc.9-x64.exe",
+      "candidate.json",
+      "SHA256SUMS.txt"
+    ],
+    "source": "050c5c2d2ea6a3cf11e55912e49316f9a56a3207",
+    "hosted": true
+  },
+  "records_verified": 15,
+  "run": "49983369370",
+  "utc": "2026-12-17T05:24:36.030311+00:00"
+}
