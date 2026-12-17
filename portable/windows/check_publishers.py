@@ -24,7 +24,10 @@ import current_synonyms as synonyms
 import current_pathways as paths
 import public_ecotox as eco
 from diagnostics import Fault, classify
-from transport import Web, version_of
+from transport import Web
+
+sys.path.append(str(Path(__file__).resolve().parent))
+from metadata_header import check_header
 
 
 def stop():
@@ -36,22 +39,7 @@ def header(url,size=None,validator=None,magic=None):
     """One byte only. A source ignoring Range is closed immediately."""
     stop()
     time.sleep(.4)
-    reply=web.open(url,{"Range":"bytes=0-0"},stop)
-    try:
-        if reply.status==206:
-            match=re.fullmatch(r"bytes 0-0/([0-9]+)",reply.headers.get("Content-Range",""))
-            count=int(match[1]) if match else 0
-        else:
-            count=int(reply.headers.get("Content-Length","0"))
-        if (count<=0 or (size and count!=size) or
-                (validator and version_of(reply.headers,validator)!=validator)):
-            raise Fault("source_changed")
-        data=reply.read(1)
-        if not data or (magic and data!=magic):
-            raise Fault("source_invalid")
-        return reply.status
-    finally:
-        web.close(reply)
+    return check_header(web,url,stop,deadline,retries,size,validator,magic)
 
 
 def names():
@@ -95,6 +83,7 @@ for name,probe in (("names",names),("pubchem",compounds),("bioassay",activities)
                    ("pathways",pathways),("ecotox",ecotox)):
     start=time.monotonic()
     deadline=start+70
+    retries=[]
     try:
         item=dict(ok=True,**probe())
     except Exception as ex:
@@ -109,6 +98,7 @@ for name,probe in (("names",names),("pubchem",compounds),("bioassay",activities)
             while tb.tb_next:
                 tb=tb.tb_next
             item["location"]=Path(tb.tb_frame.f_code.co_filename).name+":"+str(tb.tb_lineno)
+    item["header_retries"]=retries
     item["milliseconds"]=round((time.monotonic()-start)*1000)
     report["checks"][name]=item
     print("PUBLIC_METADATA",name,json.dumps(item),flush=True)
@@ -117,9 +107,10 @@ for name,probe in (("names",names),("pubchem",compounds),("bioassay",activities)
 (TEMP/"public-source-check.json").write_text(json.dumps(report,indent=2)+"\n","utf8")
 with open(os.environ["GITHUB_STEP_SUMMARY"],"a",encoding="utf8") as stream:
     print("\n### 公开来源兼容性抽查\n\n本表只记录公开目录、版本、清单和文件头。公开文件流的完整性和耗时另记。\n",file=stream)
-    print("| 组件 | 结果 | HTTP | 耗时 ms |\n| --- | --- | --- | ---: |",file=stream)
+    print("| 组件 | 结果 | HTTP | 文件头重试 | 耗时 ms |\n| --- | --- | --- | ---: | ---: |",file=stream)
     for name,item in report["checks"].items():
         print("|",name,"|",("通过" if item["ok"] else item["code"]),"|",item.get("http","—"),
-              "|",item["milliseconds"],"|",file=stream)
-if not all(i["ok"] for i in report["checks"].values()):
-    print("::warning::One or more metadata probes were inconclusive. See the per-source report before distributing.")
+              "|",len(item["header_retries"]),"|",item["milliseconds"],"|",file=stream)
+failed=[name+"="+item["code"] for name,item in report["checks"].items() if not item["ok"]]
+if failed:
+    raise SystemExit("Public metadata check failed: "+", ".join(failed))

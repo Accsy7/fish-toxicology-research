@@ -18,6 +18,9 @@ assert re.search(r"^OK\s*$",log,re.M) and int(summary[0])>0
 # Save only public test identifiers and fixed metrics, never the raw log.
 checks=sorted(re.findall(r"^(test_[a-z0-9_]+) \(test_[\w.]+\)",log,re.M))
 required={
+    "test_metadata_timeout_retries_only_the_same_header",
+    "test_metadata_rejects_denial_tls_and_changed_inputs",
+    "test_metadata_retry_respects_limits_and_does_not_hide_failure",
     "test_file_pages_resolve_visible_files_only_and_keep_exact_global_filters",
     "test_tied_sort_order_and_native_paging_match_streamed_export",
     "test_refuse_cross_library_binding_even_when_all_foreign_keys_exist",
