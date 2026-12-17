@@ -11,6 +11,8 @@ import zipfile
 
 # title, action, whether an unassisted network retry is appropriate
 MESSAGES = {
+    "handoff": ("交接清单与备份不匹配", "请选择这次完整备份对应的交接清单，或改用导出时单独保存的 SHA-256。", False),
+    "backup_changed": ("备份在预览后发生变化", "请重新选择原始 ZIP 并核对恢复范围。原有资料和版本已保留。", False),
     "archive_format": ("不能恢复此资料库归档", "请使用正式资料库「导出当前库」生成的完整 ZIP。示例、文件选集和个人文档备份需分开处理。", False),
     "document": ("无法处理个人文档", "请核对原件类型、大小和完整性，或重新选择有效备份。已有资料会保留。", False),
     "model": ("本机语义检索不可用", "核对本机模型服务和索引。关键词检索仍可用。", False),

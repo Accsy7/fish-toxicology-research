@@ -181,12 +181,55 @@ def install_prior():
 def query_prior(api,key,version):
     state=api("state")
     assert state["library"]==key and state["version"]==version and state["connections"]==3
-    assert state["jobs"]["total"]==1 and state["jobs"]["items"][0]["status"]=="complete"
+    assert state["jobs"]["total"]>=1 and all(j["status"]=="complete" for j in state["jobs"]["items"])
     names=next(c for c in state["versions"] if c["component"]=="names" and c["active"])
     result=api("query",library=key,args=dict(kind="names",generation=names["id"],limit=25,
                                           term="Historical Name",offset=0))
     assert len(result["rows"])==1 and int(result["rows"][0]["cid"])==37143
     return names["id"]
+
+
+def installed_job(api,key,kind,**args):
+    job=api("task",library=key,kind=kind,args=args,request_id=uuid.uuid4().hex)["job"]
+    end=time.monotonic()+60
+    while time.monotonic()<end:
+        row=next(j for j in api("state")["jobs"]["items"] if j["id"]==job)
+        if row["status"]=="complete":
+            return row["receipt"]
+        assert row["status"] in ("queued","running"),(kind,row.get("error"))
+        time.sleep(.12)
+    raise AssertionError("Installed job timeout: "+kind)
+
+
+def installed_backup(api,key,version):
+    state=api("state")
+    assert state["version"]==version
+    location=next(lib["location"] for lib in state["libraries"] if lib["id"]==key)
+    token=api("inventory",library=key,args=dict(limit=1))["token"]
+    saved=installed_job(api,key,"export_library",format="zip",scope="all",token=token,tables=[],query={})
+    archive=Path(location)/".fish-v2"/"exports"/saved["file"]
+    assert hashof(archive)==saved["sha256"]
+    with zipfile.ZipFile(archive) as z:
+        info=json.loads(z.read("library-manifest.json"))
+        assert info["software"]==version and set(info["receipts"])=={"personal","names"}
+        assert len(info["files"])>25 and z.testzip() is None
+    return archive,saved,len(info["files"])
+
+
+def restore_as_new(api,directory,source,saved,version):
+    # Use the single digest supported by older releases, never fixtures
+    # injected into the manager or a re-packaged legacy binary.
+    folder=TEMP/directory
+    folder.mkdir()
+    dest=api("connect",kind="new",path=str(folder))["library"]
+    args=dict(path=str(source),sha256=saved["sha256"])
+    plan=api("restore-plan",library=dest,args=args)
+    if version==VERSION:
+        assert plan["review"]["via"]=="digest"
+        args["review"]=plan["review"]
+    installed_job(api,dest,"restore_library",token=plan["token"],**args)
+    query_prior(api,dest,version)
+    return dest
 
 
 def verify_rollback(key):
@@ -207,6 +250,12 @@ def verify_rollback(key):
             assert time.monotonic()<end
             time.sleep(.12)
         generation=query_prior(api,history,HISTORY)
+        notes=[root/f"合成笔记 {i}.txt" for i in range(30)]
+        for i,note in enumerate(notes):
+            note.write_text(f"Synthetic cross-version document {i}","utf8")
+        installed_job(api,history,"personal_import",paths=[str(n) for n in notes])
+        prior_zip,prior_saved,file_count=installed_backup(api,history,HISTORY)
+        assert "handoff" not in prior_saved
     before={p:hashof(p) for p in root.rglob("*") if p.is_file() and not p.name.endswith(".lock")}
     config={p:hashof(p) for p in (STATE/"manager").glob("*.sqlite")}
     wizard("setup",SETUP,"/LANG=en","/SP-","/NORESTART")
@@ -216,6 +265,24 @@ def verify_rollback(key):
     assert all(hashof(p)==sha for p,sha in before.items())
     with launch() as (_,api):
         assert query_prior(api,history,VERSION)==generation
+        restored=restore_as_new(api,"接收旧备份",prior_zip,prior_saved,VERSION)
+        first=installed_job(api,restored,"verify_library")["verification"]
+        assert first["archive_matches"] and not first["restarted"] and not first["verified_recovery"]
+    # Reopen the real installed process without its source disk.
+    detached=root.with_name("历史资料已移开")
+    root.rename(detached)
+    try:
+        with launch() as (_,api):
+            query_prior(api,restored,VERSION)
+            proof=installed_job(api,restored,"verify_library")["verification"]
+            assert proof["verified_recovery"] and proof["restarted"] and proof["files"]==file_count
+            assert proof["inventory_compared"] and not proof["handoff_checked"]
+            assert {c["kind"] for c in proof["checks"]}=={"names","personal"}
+            current_zip,current_saved,again=installed_backup(api,restored,VERSION)
+            assert again==file_count and current_saved["handoff"]["inventory_sha256"]==proof["inventory_sha256"]
+            api("select",library=history)
+    finally:
+        detached.rename(root)
     wizard("desktop-cancel",REMOVE)
     assert read_key()==MAINT
     inspect_files()
@@ -224,10 +291,21 @@ def verify_rollback(key):
     assert all(hashof(p)==sha for p,sha in before.items())
     with launch(OLDER) as (_,api):
         assert query_prior(api,history,HISTORY)==generation
+        previous=restore_as_new(api,"旧版回读新备份",current_zip,current_saved,HISTORY)
+        api("select",library=history)
+    with launch(OLDER) as (_,api):
+        api("select",library=previous)
+        proof_back=installed_job(api,previous,"verify_library")["verification"]
+        assert proof_back["verified_recovery"] and proof_back["files"]==file_count and proof_back["readback_ok"]
+        api("select",library=history)
     subprocess.run([PRIOR/"maintenance/unins000.exe","/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART"],
                    timeout=100,check=True)
     assert not OLDER.exists() and all(hashof(p)==sha for p,sha in before.items())
     print("PASS: rc.8 to current and back, historic generation and query, interactive setup, cancel and uninstall")
+    print("PASS: installed cross-version ZIP restore in both directions, including cold read after detaching source")
+    return dict(files=file_count,prior_to_current=True,prior_media_detached=True,current_to_prior=True,
+                prior_sha256=prior_saved["sha256"],current_sha256=current_saved["sha256"],
+                inventory_sha256=proof["inventory_sha256"],cold_readback=True)
 
 
 def main():
@@ -330,7 +408,7 @@ def main():
     uninstall()
     assert all(hashof(p)==sha for p,sha in after.items())
     print("PASS: silent uninstall removed registered program and retained source bytes, state, custom files")
-    verify_rollback(key)
+    compatibility=verify_rollback(key)
     digest=hashof(SETUP)
     metrics=json.loads((VENUE/"ui.json").read_bytes())
     history=metrics["historical"]
@@ -371,7 +449,7 @@ def main():
     record=dict(schema=1,commit=os.environ["GITHUB_SHA"],run=os.environ["GITHUB_RUN_ID"],
                 version=VERSION,synthetic=True,private_library_accepted=False,setup_sha256=digest,
                 prior_version=HISTORY,prior_setup=hashof(PRIOR_SETUP),published_prior=hashof(PRIOR_SETUP)==PRIOR_HASH,
-                prior_reopened=True,prior_query_preserved=True,in_place_reinstall=True,
+                prior_reopened=True,prior_query_preserved=True,in_place_reinstall=True,compatibility=compatibility,
                 cross_volume=True,management_recovery=True,selector_loss_blocked=True,uninstall_retained_data=True,
                 components=components,screenshots=files,metrics=metrics,gallery_sha256=hashof(gallery))
     (proofs/"desktop.json").write_text(json.dumps(record,sort_keys=True)+"\n",encoding="utf-8")

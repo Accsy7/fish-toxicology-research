@@ -18,6 +18,7 @@ assert re.search(r"^OK\s*$",log,re.M) and int(summary[0])>0
 # Save only public test identifiers and fixed metrics, never the raw log.
 checks=sorted(re.findall(r"^(test_[a-z0-9_]+) \(test_[\w.]+\)",log,re.M))
 required={
+    "test_file_pages_resolve_visible_files_only_and_keep_exact_global_filters",
     "test_tied_sort_order_and_native_paging_match_streamed_export",
     "test_refuse_cross_library_binding_even_when_all_foreign_keys_exist",
     "test_lost_restore_selector_never_falls_back_to_the_old_database",
@@ -25,6 +26,8 @@ required={
     "test_transient_management_locks_do_not_repeat_worker_effects",
     "test_validator_only_first_download_rejects_a_changed_block_before_pinning",
     "test_restoration_rechecks_early_members_after_last_binding",
+    "test_handoff_is_optional_private_and_bound_to_the_selected_backup",
+    "test_handoff_preserves_multiplicity_coverage_and_component_boundaries",
     "test_unplugged_backup_before_queue_and_before_first_write",
     "test_historical_file_export_keeps_the_selected_copy_and_does_not_activate_it",
     "test_maximum_compact_selection_fits_without_relaxing_unrelated_input_limits",

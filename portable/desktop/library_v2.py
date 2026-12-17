@@ -635,6 +635,8 @@ class LibraryService:
                 "personal_embed":{"generation","port","model","local_consent"},
                 "ecotox_local":{"path","sha256"},"names_local":{"path"},"verify":{"generation","expected"},"rollback":{"generation","expected"},
                 "archive":{"urls","sha256"}}
+        if kind in ("restore_library","repair_library") and isinstance(args,dict) and "review" in args:
+            fields[kind].add("review")
         if kind in PUBLIC and args:
             validate_quote(args)
         elif not isinstance(args,dict) or set(args)!=fields.get(kind,set()):
@@ -664,6 +666,10 @@ class LibraryService:
                     # Non-interactive callers may enqueue without opening the
                     # preview. Pin the directory now, before the worker runs.
                     args=dict(args,query=dict(query,backup_id=backup_id(folder)))
+        if kind in ("restore_library","repair_library") and "review" in args:
+            from restore_v2 import confirm_review
+            from store_v2 import identity
+            confirm_review(key,args,identity(args["path"]))
         if kind=="migrate_library" and (not all(isinstance(x,str) for x in args.values()) or
                 not re.fullmatch("[0-9a-f]{64}",args["quote"]) or not 1<=len(args["path"])<=2048):
             raise Fault("invalid_request")

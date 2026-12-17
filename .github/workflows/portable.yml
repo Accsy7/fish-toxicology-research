@@ -602,6 +602,7 @@ jobs:
       media: ${{ steps.artifact.outputs.artifact-id }}
       hash: ${{ steps.artifact.outputs.artifact-digest }}
       library: ${{ steps.generate.outputs.library_digest }}
+      handoff: ${{ steps.generate.outputs.handoff }}
       inventory: ${{ steps.generate.outputs.inventory }}
       anchor: ${{ steps.generate.outputs.anchor }}
       count: ${{ steps.generate.outputs.files }}
@@ -651,6 +652,7 @@ jobs:
       FISH_SCALE: ${{ needs.sender.outputs.tier }}
       VERIFIED_EXE: ${{ needs.desktop.outputs.setup }}
       INVENTORY: ${{ needs.sender.outputs.inventory }}
+      HANDOFF: ${{ needs.sender.outputs.handoff }}
       FILE_COUNT: ${{ needs.sender.outputs.count }}
       BASE_HASH: ${{ needs.sender.outputs.anchor }}
       LIBRARY_HASH: ${{ needs.sender.outputs.library }}
@@ -780,6 +782,9 @@ jobs:
           require(received['media_detached'] and data['restored']['wrong_digest_rejected'])
           report = data['verification']['report']
           require(report['verified_recovery'] and report['archive_sha256']==sent['sha256'])
+          require(report['handoff_checked'] and report['inventory_compared'] and data['restored']['wrong_handoff_rejected'])
+          require(all(sent['handoff'][k]==report[k] for k in ('files','bytes','inventory_sha256','components')))
+          require(sent['handoff']['archive_sha256']==sent['sha256'] and sent['handoff']['archive_bytes']==sent['bytes'])
           require(report['files']==sent['files'] and report['bytes']==received['verified_bytes'])
           require(transfer['damaged_block_refetched'] and transfer['verified_reuse_bytes']>0)
           require(data['interruption']['abrupt_process_exit'] and data['interruption']['manager_integrity'])
@@ -787,7 +792,10 @@ jobs:
           require(bench['passed'] and bench['rows']>=1000000 and bench['offset']>999000)
           require(bench['count_reused'] and bench['changed_device_blocked'] and bench['removal_blocked'] and bench['reconnected'])
           require(0<bench['receiver_process_peak_bytes']<2*1024**3)
-          for key, limit in [('indexed',5000),('deep_page',8000),('warm',2000)]:
+          listing = bench['inventory_page']
+          require(listing['files']==sent['files'] and listing['matched'] and listing['paths_per_page']==25)
+          require(listing['offset']==sent['files']-25 and listing['full_scan_ms']>0)
+          for key, limit in [('indexed',5000),('deep_page',8000),('warm',2000),('inventory_page',3000)]:
               sample = bench[key]
               require(sample['samples']>=25 and 0<sample['p50_ms']<=sample['p95_ms']<limit)
           suite = data['regression']
@@ -821,6 +829,13 @@ jobs:
                   'cross_volume','management_recovery','selector_loss_blocked','uninstall_retained_data')))
           require(len(desktop['screenshots'])==13 and all(re.fullmatch('[a-f0-9]{64}',s) for s in desktop['screenshots'].values()))
           require(re.fullmatch('[a-f0-9]{64}',desktop['gallery_sha256']))
+          compatibility = desktop['compatibility']
+          require(compatibility['files']>25 and all(compatibility[k] for k in
+                  ('prior_to_current','prior_media_detached','current_to_prior','cold_readback')))
+          require(all(re.fullmatch('[a-f0-9]{64}',compatibility[k]) for k in
+                  ('prior_sha256','current_sha256','inventory_sha256')))
+          handoff = desktop['metrics']['handoff']
+          require(handoff['saved'] and handoff['invalid_rejected'] and handoff['retained_digest_input'])
           historical = desktop['metrics']['historical']
           require(historical['files']==1 and historical['selection_retained'] and historical['active_unchanged'])
           require(historical['query_after'] and historical['zip_readback'] and re.fullmatch('[a-f0-9]{64}',historical['revision']))

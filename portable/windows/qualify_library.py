@@ -170,7 +170,13 @@ def sender():
             assert len(z.infolist())==stats["files"]+1
             assert z.getinfo("library/data/item-00001.dat").file_size==(513 if FULL else 8)*4*MIB
         source.rename(ARCHIVE)
-        save("sender",**stats,bytes=ARCHIVE.stat().st_size,sha256=receipt["sha256"],
+        ticket=receipt["handoff"]
+        assert ticket["files"]==stats["files"] and ticket["archive_sha256"]==receipt["sha256"]
+        assert len(ticket["components"])==len(COMPONENTS) and len(pack(ticket))<16384
+        assert not any(s in pack(ticket) for s in (str(snap.root),"item-00001","cross-machine","Norfloxacin"))
+        with open(os.environ["GITHUB_OUTPUT"],"a",encoding="utf8") as file:
+            print("handoff="+pack(ticket),file=file)
+        save("sender",**stats,bytes=ARCHIVE.stat().st_size,sha256=receipt["sha256"],handoff=ticket,
              inventory=token,seconds=round(time.monotonic()-started,2))
         for key,value in (("files",stats["files"]),("library_digest",receipt["sha256"]),
                           ("anchor",anchor),("inventory",token),("size",ARCHIVE.stat().st_size)):
@@ -238,6 +244,32 @@ def exercise_reader(q,snap):
     with patch("research_v2.bounded",side_effect=AssertionError("duplicate count scan")):
         assert page(offset=25,with_total=True,sort="record_id",desc=True)["total"]==count
     cache=timed(cached)
+    # Compare the same immutable last page with and without a full size scan.
+    # Count actual path resolutions. Timing alone cannot catch a warmed cache.
+    import catalogue_v2
+    original_member=catalogue_v2.member
+    visits=0
+    def counted(*args):
+        nonlocal visits
+        visits+=1
+        return original_member(*args)
+    total_files=sum(1 for _ in snap.files())
+    last=total_files-25
+    assert last>0
+    with patch.object(catalogue_v2,"member",counted):
+        started=time.perf_counter()
+        exhaustive=Snapshot(q.app,q.key,snap.token).inventory(dict(limit=25,offset=last))
+        scan_ms=round((time.perf_counter()-started)*1000,3)
+        assert visits==total_files==exhaustive["total"] and exhaustive["bytes"]>0
+        visits=0
+        def file_page(i):
+            result=Snapshot(q.app,q.key,snap.token).inventory(dict(page_only=True,limit=25,offset=last))
+            assert result["items"]==exhaustive["items"] and result["total"]==total_files
+            assert result["selection_key"]==exhaustive["selection_key"] and result["bytes"] is None
+        inventory_page=timed(file_page)
+        assert visits==rounds*25
+        inventory_page.update(full_scan_ms=scan_ms,files=total_files,paths_per_page=visits//rounds,
+                              offset=last,matched=True)
     # An unplugged disk and a different library presented at its old location
     # must never receive a previously cached answer. Only fixture files move.
     original=snap.root
@@ -267,10 +299,10 @@ def exercise_reader(q,snap):
     peak=peak_working_set()
     # Broad limits detect a stalled path or a full materialization. These
     # are CI tripwires, not a performance promise on a user's own computer.
-    limits=dict(indexed=5000,deep_page=8000,warm=2000,working_set=2*1024**3)
+    limits=dict(indexed=5000,deep_page=8000,warm=2000,inventory_page=3000,working_set=2*1024**3)
     passed=0<peak<limits["working_set"] and all(m["p95_ms"]<limits[k] for k,m in
-        (("indexed",indexed),("deep_page",pages),("warm",cache)))
-    save("performance",rows=count,offset=deep,indexed=indexed,deep_page=pages,warm=cache,
+        (("indexed",indexed),("deep_page",pages),("warm",cache),("inventory_page",inventory_page)))
+    save("performance",rows=count,offset=deep,indexed=indexed,deep_page=pages,warm=cache,inventory_page=inventory_page,
          first_lookup_ms=cold_ms,receiver_process_peak_bytes=peak,limits=limits,passed=passed,
          count_reused=True,changed_device_blocked=True,removal_blocked=True,reconnected=True)
     assert passed
@@ -296,13 +328,23 @@ def receive(stage):
             # Substitute only the generated database anchor in this isolated process.
             # The application on disk and every per-member validation stay unchanged.
             with patch.object(restore_v2,"BASE_SHA",anchor):
-                plan=restore_v2.plan(q.app,q.key,dict(path=str(ARCHIVE)))
+                raw=os.environ["HANDOFF"]
+                ticket=json.loads(raw)
+                altered=pack(dict(ticket,files=ticket["files"]-1))
+                try:
+                    restore_v2.plan(q.app,q.key,dict(path=str(ARCHIVE),handoff=altered))
+                except Fault as exc:
+                    assert exc.code=="handoff"
+                else:
+                    raise AssertionError("Modified handoff was accepted")
+                plan=restore_v2.plan(q.app,q.key,dict(path=str(ARCHIVE),handoff=raw))
+                assert plan["sha256"]==expected and plan["review"]["via"]=="handoff" and not plan["partial"]
                 assert plan["files"]==int(os.environ["FILE_COUNT"]) and not plan["retained"]
                 args=dict(path=str(ARCHIVE),token=plan["token"],sha256="0"*64)
                 job=q.wait(q.app.enqueue(q.key,"restore_library",args,uid()),"failed")
                 assert json.loads(job["error"])["code"]=="hash_mismatch"
                 assert not Snapshot(q.app,q.key).ids
-                args["sha256"]=expected
+                args.update(sha256=expected,review=plan["review"])
                 run("restore_library",**args)
             snap=Snapshot(q.app,q.key)
             token,counts=inventory(snap)
@@ -314,7 +356,8 @@ def receive(stage):
             # No access to the producer's profile. Move the received media out of
             # the way before a different process opens the restored profile.
             ARCHIVE.rename(TEMP/"detached-receiver-media.zip")
-            save("restored",**counts,inventory=token,wrong_digest_rejected=True,seconds=round(time.monotonic()-started,2))
+            save("restored",**counts,inventory=token,wrong_digest_rejected=True,wrong_handoff_rejected=True,
+                 seconds=round(time.monotonic()-started,2))
             return
         assert stage=="restart" and not ARCHIVE.exists()
         q.key=q.app.store.selected()
@@ -334,6 +377,9 @@ def receive(stage):
         proof=run("verify_library")["verification"]
         assert proof["verified_recovery"] and proof["restarted"] and proof["archive_matches"],proof
         assert proof["files"]==i and proof["bytes"]==verified and proof["archive_sha256"]==expected
+        handoff=json.loads(os.environ["HANDOFF"])
+        assert proof["handoff_checked"] and proof["inventory_compared"]
+        assert all(proof[k]==handoff[k] for k in ("inventory_sha256","components","files","bytes"))
         assert all(c["ok"] for c in proof["checks"])
         assert proof["schema"]==2 and proof["file_integrity"] and proof["readback_ok"]
         assert proof["coverage_complete"] and proof["has_baseline"] and not proof["inactive"]

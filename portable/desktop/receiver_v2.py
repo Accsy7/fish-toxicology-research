@@ -3,11 +3,39 @@ from datetime import datetime, timezone
 import hashlib
 import json
 
-from assets_v2 import member
+from assets_v2 import member, signature
 from catalogue_v2 import Snapshot
 from diagnostics import Fault, classify
 from queries_v2 import Queries, probe_term
 from store_v2 import COMPONENTS, VERSION, identity
+
+
+def inventory(receipts):
+    """Compare content across machines without retaining any names or paths.
+
+    Restoration rebases every path, so revision IDs alone cannot be compared
+    across machines. Preserve duplicates, component ownership and coverage.
+    """
+    groups=[]
+    digests={}
+    for key in COMPONENTS:
+        if key not in receipts:
+            continue
+        info=receipts[key]
+        files=info["files"]
+        missing=max(0,int(info.get("required",0))-int(info.get("count",0)))
+        groups.append(dict(component=key,files=len(files),missing=missing,skipped=int(info.get("skipped",0))))
+        digests[key]=sorted(files.values())
+    return groups,signature([groups,digests])
+
+
+def handoff(doc,archive_bytes,sha):
+    """Small companion to a complete ZIP. No user paths, terms or individual digests."""
+    groups,digest=inventory(doc["receipts"])
+    return dict(format="FishToxicology.handoff",schema=1,version=doc["software"],
+                scope="active_files",files=len(doc["files"]),bytes=sum(r["bytes"] for r in doc["files"]),
+                archive_bytes=archive_bytes,archive_sha256=sha,inventory_sha256=digest,
+                versions_sha256=signature(doc["versions"]),components=groups)
 
 
 def baseline(ctx):
@@ -112,16 +140,13 @@ def verify_library(ctx):
     expected=transfer["versions"] if transfer else {}
     changed=sorted(name for name,v in expected.items() if current.get(name)!=v)
     extra=sorted(set(current)-set(expected)) if transfer else []
-    aligned=bool(transfer and not changed and not extra and files==transfer["files"])
+    groups,digest=inventory({k:p.data for k,p in snap.pins.items()})
+    # Earlier receipts have only version IDs and file count. A new restore
+    # also binds the expected data size and the path-independent inventory.
+    compared=bool(transfer and "inventory_sha256" in transfer)
+    aligned=bool(transfer and not changed and not extra and files==transfer["files"]
+                 and (not compared or (digest==transfer["inventory_sha256"] and size==transfer["bytes"])))
     restarted=bool(transfer and transfer["session"]!=ctx.service.session)
-    groups=[]
-    for key in COMPONENTS:
-        if key not in snap.pins:
-            continue
-        info=snap.pins[key].data
-        required=int(info.get("required",0))
-        missing=max(0,required-int(info["count"]))
-        groups.append(dict(component=key,files=len(info["files"]),missing=missing,skipped=int(info.get("skipped",0))))
     partial=any(r["missing"] or r["skipped"] for r in groups)
     readable=all(c["ok"] for c in checks) if checks else None
     notes=[]
@@ -143,6 +168,8 @@ def verify_library(ctx):
                            if k not in current],version=VERSION,utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
                  verified_recovery=passed,scope="active_files",files=files,bytes=size,tables=tables,
                  archive_sha256=transfer["sha256"] if transfer else None,archive_matches=aligned,
+                 inventory_sha256=digest,inventory_compared=compared,
+                 handoff_checked=bool(transfer and transfer.get("handoff_checked")),
                  restarted=restarted,changed=changed,additional=extra,components=groups,checks=checks,notes=notes)
     summary=("恢复核验通过。" if passed else notes[0] if notes else
              "本次仅核对文件，未做查询抽查。" if not checks else "查询与导出抽查通过，未比较备份。" if any(c.get("formats") for c in checks)

@@ -579,13 +579,31 @@ class Snapshot:
         # Positions belong to the entire immutable selection, not a filtered
         # page. The same canonical order is used when reading the ZIP request.
         files=sorted(view.files(),key=lambda row:row[1])
-        with self.service.store.connection() as con:
+        reverse=params.get("desc") is True
+        page_only=(params.get("page_only") is True and order in ("path","component")
+                   and not status and not minimum and maximum==10**16)
+        # Paths and component names come from the pinned receipt. Resolve only
+        # visible paths on ordinary pages. Never cache sizes or on-disk status
+        # across requests, even if the selection and library token are stable.
+        def matches():
             for number,(component,rel,sha) in enumerate(files):
                 self.cancel()
                 if params.get("databases") is True and not rel.lower().endswith((".sqlite3",".sqlite",".db")):
                     continue
-                if term not in rel.lower() or (params.get("component") and component!=params["component"]):
-                    continue
+                if term in rel.lower() and (not params.get("component") or component==params["component"]):
+                    yield number,component,rel,sha
+        rows=matches()
+        if page_only:
+            rows=list(rows)
+            total=len(rows)
+            if order=="component":
+                rows.sort(key=lambda r:(r[1],r[2]),reverse=reverse)
+            elif reverse:
+                rows.reverse()
+            rows=rows[begin:begin+limit]
+        with self.service.store.connection() as con:
+            for number,component,rel,sha in rows:
+                self.cancel()
                 path=member(self.root,rel)
                 size=0
                 state="missing"
@@ -598,7 +616,12 @@ class Snapshot:
                 if (status and status!=state) or not minimum<=size<=maximum:
                     continue
                 result.append(dict(component=component,path=rel,location=str(path),size=size,status=state,sha=sha,number=number))
-        result.sort(key=lambda r:(r[order],r["path"]),reverse=params.get("desc") is True)
+        if not page_only:
+            total=len(result)
+            result.sort(key=lambda r:(r[order],r["path"]),reverse=reverse)
+        items=result if page_only else result[begin:begin+limit]
         view.ensure()
-        return dict(items=result[begin:begin+limit],offset=begin,limit=limit,total=len(result),
-                    bytes=sum(x["size"] for x in result),token=self.token,selection_key=view.file_selection_key())
+        return dict(items=items,offset=begin,limit=limit,total=total,
+                    bytes=sum(x["size"] for x in result) if len(result)==total else None,
+                    page_bytes=sum(x["size"] for x in items),
+                    token=self.token,selection_key=view.file_selection_key())

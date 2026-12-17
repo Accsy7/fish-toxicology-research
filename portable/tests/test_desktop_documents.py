@@ -107,6 +107,69 @@ class Documents(unittest.TestCase):
         self.job("rollback",generation=current["id"],expected=latest["id"])
         self.assertEqual(self.app.store.current(self.key,"personal")["receipt"]["count"],2)
 
+    def test_handoff_is_optional_private_and_bound_to_the_selected_backup(self):
+        from restore_v2 import plan
+        from receiver_v2 import inventory
+        note=self.folder/"private-title.txt"
+        note.write_bytes(b"private passage")
+        self.job("personal_import",paths=[str(note)])
+        snap=Snapshot(self.app,self.key)
+        def save():
+            return self.job("export_library",format="zip",scope="all",query={},tables=[],token=snap.token)
+        saved=save()
+        archive=snap.root/".fish-v2"/"exports"/saved["file"]
+        data=saved["handoff"]
+        raw=json.dumps(data)
+        self.assertEqual(data["archive_sha256"],saved["sha256"])
+        self.assertEqual(data["archive_bytes"],archive.stat().st_size)
+        self.assertEqual(data["files"],len(list(snap.files())))
+        for private in [str(self.folder),saved["file"],note.name,"private passage",*(sha for _,_,sha in snap.files())]:
+            self.assertNotIn(private,raw)
+        self.assertEqual(data["inventory_sha256"],inventory({"personal":snap.pins["personal"].data})[1])
+        self.assertLess(len(raw),16384)
+        scope=dict(path=str(archive),sha256=saved["sha256"])
+        self.assertEqual(plan(self.app,self.key,scope)["review"]["via"],"digest")
+        review=plan(self.app,self.key,dict(scope,handoff=raw))
+        self.assertEqual(review["review"]["via"],"handoff")
+        self.assertFalse(review["partial"])
+        bad=[dict(files=data["files"]+1),dict(schema=True),dict(bytes=-1),dict(components=[]),
+             dict(archive_sha256="0"*64),dict(inventory_sha256="0"*64),
+             dict(archive_bytes=data["archive_bytes"]+1),dict(extra="field")]
+        for other in ["{",raw[:-1]+',"schema":1}'," "*32769]+[json.dumps(dict(data,**m)) for m in bad]:
+            with self.assertRaises(Fault) as ex:
+                plan(self.app,self.key,dict(scope,handoff=other))
+            self.assertEqual(ex.exception.code,"handoff")
+        self.assertEqual(snap.ids,Snapshot(self.app,self.key).ids)
+        # Substitution with identical bytes after preview still needs consent again.
+        old=archive.with_name("original.zip")
+        archive.rename(old)
+        archive.write_bytes(old.read_bytes())
+        with self.assertRaises(Fault) as ex:
+            self.app.enqueue(self.key,"restore_library",dict(scope,token=snap.token,review=review["review"]),uid())
+        self.assertEqual(ex.exception.code,"backup_changed")
+        self.assertEqual(snap.ids,Snapshot(self.app,self.key).ids)
+        review=plan(self.app,self.key,dict(scope,handoff=raw))
+        self.job("restore_library",token=snap.token,review=review["review"],**scope)
+        record=self.job("verify_library")["verification"]
+        self.assertTrue(record["handoff_checked"] and record["archive_matches"] and record["inventory_compared"])
+        self.assertEqual(record["inventory_sha256"],data["inventory_sha256"])
+        self.assertFalse(record["verified_recovery"])
+        self.assertNotIn(note.name,json.dumps(record))
+
+    def test_handoff_preserves_multiplicity_coverage_and_component_boundaries(self):
+        from receiver_v2 import inventory
+        sha="a"*64
+        def one(names,**settings):
+            return dict(files=dict.fromkeys(names,sha),**settings)
+        groups,expected=inventory({"personal":one(["a","b"])})
+        self.assertEqual(groups[0]["files"],2)
+        self.assertEqual(expected,inventory({"personal":one(["c","d"])})[1])
+        self.assertNotEqual(expected,inventory({"personal":one(["a"])})[1])
+        self.assertNotEqual(expected,inventory({"documents":one(["a","b"])})[1])
+        partial,changed=inventory({"personal":one(["a","b"],count=2,required=3,skipped=1)})
+        self.assertEqual(partial[0]["missing"],1)
+        self.assertNotEqual(expected,changed)
+
     def test_whole_archive_relocation_and_boundaries(self):
         import gzip
         from restore_v2 import plan,data_path
@@ -137,6 +200,7 @@ class Documents(unittest.TestCase):
                 data_path(test)
         selected=self.job("export_library",format="zip",scope="files",query=dict(files=[next(restored.files())[1]]),
                           tables=[],token=restored.token)
+        self.assertNotIn("handoff",selected)
         with self.assertRaises(Fault):
             plan(self.app,self.key,dict(path=str(restored.root/".fish-v2"/"exports"/selected["file"])))
 

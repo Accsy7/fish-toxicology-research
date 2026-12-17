@@ -336,6 +336,8 @@ function showReceipt(j){
     <details><summary>本次核验范围</summary><p>已启用　${names(r.components.map(c=>c.component))}</p>
       ${r.file_only?.length?`<p>仅核对文件　${names(r.file_only)}</p>`:""}
       ${r.inactive?.length?`<p>未接入，未计作失败　${names(r.inactive)}</p>`:""}
+      ${r.handoff_checked?"<p>恢复前已比对交接清单。</p>":""}
+      ${r.inventory_compared?`<p class="path">组件及文件摘要　SHA-256　${esc(r.inventory_sha256)}</p>`:""}
       ${r.archive_sha256?`<p class="path">上次恢复的备份摘要　SHA-256　${esc(r.archive_sha256)}</p>`:""}
     </details>
     <p class="hint">仅核验已启用的资料。回执不含文件名、路径或原文。</p></div>`,
@@ -396,7 +398,7 @@ function taskRow(j){
     ${checks?`<ul class="checks">${checks}</ul>`:""}
     ${available.length?`<details class="optional-checks"><summary>可按需接入 · ${available.length} 类</summary><ul class="checks">${available.map(checkRow).join("")}</ul></details>`:""}
     <div class="task-footer"><small>${esc(j.id.slice(0,8))} ${j.parent_id?" · 接续任务":""}</small>
-    ${actions(ok&&r.file&&j.kind==="export_library"?btn("ws-digest","复制摘要","link",j.id,"copy"):"",ok&&r.file&&j.kind==="export_library"?r.backup_folder?btn("open-backup","打开备份目录","secondary",j.id,"library"):btn("open","打开导出目录","secondary","exports","library"):"",!offset&&ok&&["restore_library","repair_library"].includes(j.kind)&&state.jobs.items.find(t=>["restore_library","repair_library"].includes(t.kind)&&t.status==="complete")?.id===j.id?btn("verify-library","核验当前库","secondary"):"",ok&&r.verification?btn("receipt","核验回执","secondary",j.id):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
+    ${actions(ok&&r.file&&j.kind==="export_library"?btn("ws-digest","复制摘要","link",j.id,"copy"):"",ok&&r.handoff?btn("ws-handoff-save","保存交接清单","link",j.id):"",ok&&r.file&&j.kind==="export_library"?r.backup_folder?btn("open-backup","打开备份目录","secondary",j.id,"library"):btn("open","打开导出目录","secondary","exports","library"):"",!offset&&ok&&["restore_library","repair_library"].includes(j.kind)&&state.jobs.items.find(t=>["restore_library","repair_library"].includes(t.kind)&&t.status==="complete")?.id===j.id?btn("verify-library","核验当前库","secondary"):"",ok&&r.verification?btn("receipt","核验回执","secondary",j.id):"",btn("events","处理记录","link",j.id),b&&j.status!=="cancelling"?btn("stop","停止","secondary",j.id):"",
         b&&j.batch&&j.status!=="cancelling"?btn("ws-end-group","停止整批","link",j.batch):"",
         issues&&!sample()&&j.kind!=="verify_library"?btn("goto","前往资料库","secondary","library"):"",
         ready?btn("look","打开查询","secondary",r.lookup):"",

@@ -207,6 +207,19 @@ class Desktop(unittest.TestCase):
         check=json.loads(self.wait(self.service.enqueue(self.key,"verify_library",{},uid()))["receipt"])
         self.assertFalse(check["verification"]["has_baseline"])
         self.assertTrue(check["verification"]["file_integrity"])
+        # An abandoned, damaged member used to make every later attempt fail.
+        damaged=altered[0].read_bytes()
+        with patch("restore_v2.check_room",side_effect=Fault("space")):
+            self.wait(self.service.enqueue(self.key,"restore_library",args,uid()),"blocked")
+        self.assertEqual(Snapshot(self.service,self.key).ids,snap.ids)
+        restored=self.wait(self.service.enqueue(self.key,"restore_library",args,uid()))
+        self.assertTrue(json.loads(restored["receipt"])["preserved_damaged_copy"])
+        self.assertEqual(altered[0].read_bytes(),damaged)
+        clean=Snapshot(self.service,self.key)
+        again=self.wait(self.service.enqueue(self.key,"restore_library",dict(args,token=clean.token),uid()))
+        self.assertEqual(json.loads(again["receipt"])["reused"],len(list(clean.files())))
+        self.assertEqual(Snapshot(self.service,self.key).ids,clean.ids)
+        self.assertEqual(altered[0].read_bytes(),damaged)
 
     def test_migration_loses_target_after_space_check_before_creation(self):
         import migration_v2 as migrate
@@ -516,6 +529,34 @@ class Desktop(unittest.TestCase):
         self.service.store.select(self.key)
         self.assertFalse(self.service.state()["versions"])
         self.assertNotIn(str(self.root),json.dumps(self.service.summary(),ensure_ascii=False))
+
+    def test_file_pages_resolve_visible_files_only_and_keep_exact_global_filters(self):
+        from catalogue_v2 import Snapshot
+        path=self.root/"terms.gz"
+        path.write_bytes(gzip.compress(b"381\tName-a\n392\tName-b\n"))
+        self.wait(self.service.enqueue(self.key,"names_local",dict(path=str(path)),uid()))
+        snap=Snapshot(self.service,self.key)
+        for order in ("path","component"):
+            for desc in (False,True):
+                args=dict(sort=order,desc=desc,limit=1,offset=1)
+                all_files=snap.inventory(args)
+                with patch("catalogue_v2.member",wraps=member) as visit:
+                    page=snap.inventory(dict(args,page_only=True))
+                    self.assertEqual(visit.call_count,1)
+                self.assertGreater(page["total"],2)
+                self.assertIsNone(page["bytes"])
+                self.assertEqual(page["page_bytes"],page["items"][0]["size"])
+                for field in ("total","items","selection_key","token"):
+                    self.assertEqual(page[field],all_files[field])
+        for filters in (dict(sort="size"),dict(sort="status"),dict(minimum=1),dict(maximum=12345),
+                        dict(status="verified"),dict(term="synonym-binding")):
+            self.assertEqual(snap.inventory(dict(filters,page_only=True)),snap.inventory(filters))
+        last=Path(page["items"][0]["location"])
+        last.rename(last.with_name(last.name+".detached"))
+        changed=snap.inventory(dict(args,page_only=True))
+        self.assertEqual(changed["items"][0]["status"],"missing")
+        self.assertEqual(changed["page_bytes"],0)
+        self.assertEqual(snap.inventory(dict(status="missing",page_only=True))["total"],1)
 
     def test_historical_file_export_keeps_the_selected_copy_and_does_not_activate_it(self):
         import base64

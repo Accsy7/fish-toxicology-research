@@ -257,6 +257,8 @@ def save_archive(ctx,snap,path):
                     digest.update(block)
                 if digest.hexdigest()!=f["sha256"]:
                     raise Fault("export","归档回读摘要不一致。")
+    if doc["scope"]=="all" and not snap.example:
+        return actual
 
 
 def save_reference(ctx,snap,fmt,path):
@@ -698,8 +700,9 @@ def run(ctx):
     details={}
     with tempfile.TemporaryDirectory(prefix="preparing-",dir=root) as scratch:
         path=safe(Path(scratch)/label)
+        archive=None
         if fmt=="zip":
-            save_archive(ctx,snap,path)
+            archive=save_archive(ctx,snap,path)
         elif fmt=="documents":
             from documents_v2 import backup
             backup(ctx,snap,path)
@@ -721,6 +724,9 @@ def run(ctx):
             os.fsync(completed.fileno())
         digest=digests(path,ctx.cancel)[0]
         size=path.stat().st_size
+        if archive:
+            from receiver_v2 import handoff
+            details["handoff"]=handoff(archive,size,digest)
         guard()
         publish(path,target)
     amount=f' · {details["rows"]:,} 条' if "rows" in details else ""

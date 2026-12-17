@@ -12,7 +12,7 @@ from assets_v2 import generation,member,relative,signature,verify,BASE_SHA
 from catalogue_v2 import Snapshot,stamp
 from diagnostics import Fault
 from documents_v2 import unique
-from store_v2 import COMPONENTS,safe,identity
+from store_v2 import COMPONENTS,safe,identity,pack
 from transport import check_room,MIB,publish
 
 HEADER="library-manifest.json"
@@ -101,17 +101,67 @@ def matching(snap,doc):
     return links
 
 
+def check_handoff(raw,doc,size):
+    from receiver_v2 import handoff
+    if not isinstance(raw,str) or not 0<len(raw)<=32768:
+        raise Fault("handoff")
+    try:
+        record=json.loads(raw,object_pairs_hook=unique)
+        sha=record["archive_sha256"]
+        # Compare canonical JSON, not Python values (True == 1). Reject
+        # additional keys, duplicate keys, and altered or incomplete totals.
+        if not SHA.fullmatch(sha) or pack(record)!=pack(handoff(doc,size,sha)):
+            raise Fault("handoff")
+        return sha
+    except (ValueError,TypeError,KeyError,AttributeError,RecursionError,Fault) as exc:
+        raise Fault("handoff") from exc
+
+
+def review_stamp(key,token,sha,source_id,method):
+    return signature(["restore-preview-v1",key,token,sha,source_id,method])
+
+
+def confirm_review(key,args,source_id):
+    # Previously queued jobs had no preview stamp. They still require the
+    # original SHA-256 and the full member-by-member readback.
+    if "review" not in args:
+        return
+    r=args["review"]
+    if not isinstance(r,dict) or set(r)!={"stamp","via"} or r["via"] not in ("handoff","digest"):
+        raise Fault("invalid_request")
+    if r["stamp"]!=review_stamp(key,args["token"],args["sha256"],source_id,r["via"]):
+        raise Fault("backup_changed")
+
+
 def plan(service,key,args):
     source=safe(args["path"],file=True)
     snap=Snapshot(service,key)
     if snap.example:
         raise Fault("invalid_request","请在个人资料库恢复。")
+    before=identity(source)
     try:
         with zipfile.ZipFile(source) as z:
             doc=header(z)
     except zipfile.BadZipFile as exc:
         raise Fault("archive_format") from exc
-    return dict(token=snap.token,files=len(doc["files"]),total=sum(r["bytes"] for r in doc["files"]),
+    sha=args.get("sha256")
+    via="digest"
+    if "handoff" in args:
+        via="handoff"
+        supplied=check_handoff(args["handoff"],doc,source.stat().st_size)
+        if sha and supplied!=sha:
+            raise Fault("handoff")
+        sha=supplied
+    if sha is not None and (not isinstance(sha,str) or not SHA.fullmatch(sha)):
+        raise Fault("invalid_request","请提供导出时生成的 SHA-256。")
+    if identity(source)!=before:
+        raise Fault("backup_changed")
+    review=dict(via=via,stamp=review_stamp(key,snap.token,sha,before,via)) if sha else None
+    from receiver_v2 import inventory
+    groups,_=inventory(doc["receipts"])
+    return dict(token=snap.token,sha256=sha,review=review,
+        partial=[g for g in groups if g["missing"] or g["skipped"]],
+        files=len(doc["files"]),total=sum(r["bytes"] for r in doc["files"]),
         can_repair=bool(matching(snap,doc)),retained=sorted(set(snap.ids)-set(doc["receipts"])),
         sources=[dict(component=k,count=len(v["files"]),active=k in snap.ids,
                       current=snap.pins[k].g["revision"] if k in snap.pins else None,
@@ -294,42 +344,63 @@ def repair(ctx,z,source,before,sha):
     return receipt,changes
 
 
+def prepare_restore(ctx,doc,sha):
+    # A previous interrupted restore may have left both good and damaged
+    # members. Never overwrite a member. Keep coupled indexes together when
+    # an existing byte mismatch requires a separate set of files.
+    names=[sha[:24],signature(["alternate",sha])[:24],signature([sha,ctx.family])[:24]]
+    if ctx.job!=ctx.family:
+        names.append(signature([sha,ctx.job])[:24])
+    for attempt,name in enumerate(names):
+        root=member(ctx.private,"restored/"+name)
+        destinations={}
+        observed={}
+        needed=0
+        try:
+            for row in doc["files"]:
+                ctx.cancel()
+                rel=row["path"]
+                path=member(root,short_name(rel))
+                if path.exists():
+                    expected=identity(path)
+                    verify(ctx,path,row["sha256"],row["bytes"],force=True)
+                    observed[path]=expected
+                else:
+                    needed+=row["bytes"]
+                destinations[rel]=path
+        except Fault as exc:
+            if exc.code!="hash_mismatch" or attempt+1==len(names):
+                raise
+            ctx.report("保留异常副本，准备另存完整备份")
+            continue
+        if len(set(destinations.values()))!=len(destinations):
+            raise Fault("archive_format","还原相对路径冲突。")
+        check_room(ctx.root,needed,floor=128*MIB)
+        root.mkdir(parents=True,exist_ok=True)
+        return root,destinations,observed,attempt>0
+
+
 def restore(ctx):
     args=ctx.args
     source=safe(args["path"],file=True)
     sha=args["sha256"]
-    if not SHA.fullmatch(sha):
+    if not isinstance(sha,str) or not SHA.fullmatch(sha):
         raise Fault("invalid_request","请提供导出时生成的 SHA-256。")
     if stamp(ctx.service,ctx.key)[0]!=args["token"]:
         raise Fault("version_conflict")
     before=identity(source)
+    confirm_review(ctx.key,args,before)
     ctx.report("核对整库 ZIP 的 SHA-256")
     verify(ctx,source,sha,force=True)
+    if before!=identity(source):
+        raise Fault("backup_changed")
     if ctx.kind=="repair_library":
         with zipfile.ZipFile(source) as z:
             return repair(ctx,z,source,before,sha)
-    root=member(ctx.private,"restored/"+sha[:24])
-    root.mkdir(parents=True,exist_ok=True)
-    destinations={}
-    observed={}
     with zipfile.ZipFile(source) as z:
         doc=header(z)
-        needed=0
-        for row in doc["files"]:
-            rel=row["path"]
-            # Avoid repeatedly nesting prior restore prefixes on successive moves.
-            short=short_name(rel)
-            path=member(root,short)
-            if path.exists():
-                expected=identity(path)
-                verify(ctx,path,row["sha256"],row["bytes"],force=True)
-                observed[path]=expected
-            else:
-                needed+=row["bytes"]
-            destinations[rel]=path
-        if len(set(destinations.values()))!=len(destinations):
-            raise Fault("archive_format","还原相对路径冲突。")
-        check_room(root,needed,floor=128*MIB)
+        root,destinations,observed,separate=prepare_restore(ctx,doc,sha)
+        reused=len(observed)
         with tempfile.TemporaryDirectory(dir=root,prefix="preparing-") as td:
             for i,row in enumerate(doc["files"]):
                 ctx.report("恢复并核验归档资料",done=i,total=len(doc["files"]),unit="files",label=row["component"])
@@ -357,7 +428,14 @@ def restore(ctx):
         raise Fault("version_conflict")
     # Save the baseline atomically with activation. A failed restore cannot
     # supersede the previous baseline and receipts contain no file locations.
+    from receiver_v2 import inventory
+    _,digest=inventory(doc["receipts"])
+    if inventory({c["component"]:c["receipt"] for c in changes})[1]!=digest:
+        raise Fault("archive_format","恢复后的组件或文件摘要与备份清单不符。")
     transfer=dict(session=ctx.service.session,sha256=sha,files=len(destinations),
+                  bytes=sum(r["bytes"] for r in doc["files"]),inventory_sha256=digest,
+                  handoff_checked=args.get("review",{}).get("via")=="handoff",
                   versions={c["component"]:c["revision"] for c in changes})
-    return dict(message=f"核对并恢复 {len(changes)} 组资料，共 {len(destinations):,} 个文件。原有版本已保留。",
-                transfer=transfer),changes
+    note="检测到异常副本，已单独恢复，异常文件和原有版本均已保留。" if separate else "原有版本已保留。"
+    return dict(message=f"核对并恢复 {len(changes)} 组资料，共 {len(destinations):,} 个文件。{note}",
+                reused=reused,preserved_damaged_copy=separate,transfer=transfer),changes

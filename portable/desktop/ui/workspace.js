@@ -138,7 +138,7 @@ async function exportPlan(input,updated=false){
     <label class="export-name">文件名<span>${label?`<span>${label}</span>`:""}<input type="text" id="export-filename" data-ext="${esc(data.extension)}" data-sample="${label}" maxlength="100" value="${esc(stem)}" required autocomplete="off"><span>.${esc(data.extension)}</span></span></label>
     ${rows&&scope!=="page"?`<div class="range-fields">${data.tables===1?'<label>从第几条开始<input type="number" id="export-start" min="1" max="1000000000000" value="1" step="1"></label>':""}
       <label>最多导出条数<input type="number" id="export-take" min="1" max="1000000000000" placeholder="全部" step="1"></label></div>`:""}
-    <p>${data.historical_files?"导出不会切换当前查询版本。":""}${esc(details)}${backup?" 请将任务记录中的 SHA-256 单独保管。":""}</p>
+    <p>${data.historical_files?"导出不会切换当前查询版本。":""}${esc(details)}${backup?" 请单独保存任务中的交接清单或 SHA-256。":""}</p>
     <p class="export-hint">原件大小不代表最终占用。遇到同名文件会追加编号，保留原文件。</p>
     ${data.personal?'<p class="notice amber">含个人资料，请妥善保管。</p>':""}</div>`,
     btn("close","取消")+btn("ws-start-export",backup?"开始备份":"开始导出","primary","","download"));
@@ -161,7 +161,7 @@ async function downloadScope(fmt,scope){
   }
   if(!["zip","manifest","documents"].includes(fmt))await catalogue();
   else if(!work.cat&&!work.files){
-    const f=await api("inventory",{args:{limit:1}});
+    const f=await api("inventory",{args:{limit:1,page_only:true}});
     if(w!==work)return;
     work.fileToken=f.token
   }
@@ -346,13 +346,13 @@ async function showInventory(panel){
     <div id="file-list"></div>`;
   await runInventory(q)
 }
-async function runInventory(q){
+async function runInventory(q,measureAll=false){
   const dst=$("#file-list"),w=work;
   if(!dst)return;
   const run=dst.dataset.run=crypto.randomUUID();
   dst.innerHTML=staging("正在核对文件…")+btn("ws-files-stop","停止读取","secondary");
   try{
-    const r=await readData(w.pageRead,"inventory",q);
+    const r=await readData(w.pageRead,"inventory",{...q,page_only:!measureAll});
     if(!dst.isConnected||dst.dataset.run!==run||w!==work)return;
     if(w.files&&w.files.selection_key!==r.selection_key)w.selection.clear();
     w.files=r;w.fileQuery={...q,token:r.token};
@@ -362,7 +362,7 @@ async function runInventory(q){
       <td><input type="checkbox" name="files" aria-label="选择 ${esc(item.path)}" value="${i}" ${w.selection.has(item.number)?"checked":""}></td>
       <td>${inventoryName(item.path,i)}</td><td>${esc(labels[item.component])}</td><td>${bytes(item.size)}</td>
       <td>${badge(fileStates[item.status],item.status==="verified"?"green":"amber")}</td></tr>`).join("");
-    dst.innerHTML=`<div class="result-line"><h3>${nfmt(r.total)} 份文件 <small>${bytes(r.bytes)}</small> <small id="selection-elsewhere" role="status"></small></h3>
+    dst.innerHTML=`<div class="result-line"><h3>${nfmt(r.total)} 份文件 <small>${r.bytes==null?`本页 ${bytes(r.page_bytes)} ${btn("ws-files-measure","统计总大小","link")}`:bytes(r.bytes)}</small> <small id="selection-elsewhere" role="status"></small></h3>
       ${actions(btn("ws-files-clear","清空选择","link"),btn("ws-files-zip","导出所选 ("+w.selection.size+")","secondary","","download"))}</div>
       <div class="tablewrap inventory-table"><table><thead><tr><th><input type="checkbox" id="all-files" aria-label="选择本页"></th>${head}</tr></thead>
       <tbody>${body}</tbody></table></div>
@@ -567,25 +567,68 @@ async function workspaceAction(a,id,b){
       btn("ws-base-media","重新选择","secondary")+btn("close","关闭")+(!data.missing.length&&data.budget<=state.space.free?btn("ws-media-start","核对并恢复","primary"):""),true);return
   }
   if(a==="media-start")return task("base_media",work.media);
+  if(a==="handoff-save"){
+    const data=state.jobs.items.find(j=>j.id===id)?.receipt?.handoff;
+    if(!data)throw new Error("请重新打开备份任务。");
+    file(new Blob([JSON.stringify(data,null,2)],{type:"application/json"}),`FishToxicology-交接-${data.archive_sha256.slice(0,12)}.json`);
+    return
+  }
+  if(a==="handoff-load"){
+    $("#restore-handoff").click();return
+  }
+  if(a==="handoff-clear"){
+    $("#restore-handoff").value="";
+    $("#restore-handoff").dispatchEvent(new Event("change"));$("#restore-sha").focus();return
+  }
   if(a==="digest"){
     const digest=state.jobs.items.find(j=>j.id===id)?.receipt?.sha256;
     if(digest){try{await navigator.clipboard.writeText(digest);message("已复制 SHA-256。")}catch{show("SHA-256",`<input readonly id="copy-digest" value="${esc(digest)}">`,btn("close","关闭"));$("#copy-digest").select()}}
     return
   }
   if(a==="restore-library"){
-    show("恢复整库 ZIP",`<p>选择从个人资料库导出的完整归档。请从导出时的任务记录取得 SHA-256。文件选集和示例包不能恢复成个人资料库。</p>
+    show("恢复整库 ZIP",`<p>选择个人资料库的完整备份。文件选集和示例包不能用于恢复。</p>
       ${pathField("restore-path","资料库归档","选择完整 ZIP","restore")}
-      <label>导出时的 SHA-256<input id="restore-sha" maxlength="64" placeholder="64 位十六进制摘要" autocomplete="off"></label>
-      <p>请只使用本人可信备份。先核对归档和每份原件，再切换相应版本。原件和旧版仍会保留。</p>`,
-      btn("close","取消")+btn("ws-restore-plan","查看范围","primary"));return
+      <div class="group"><label for="restore-sha">导出时的 SHA-256</label>
+        <span id="handoff-control">${btn("ws-handoff-load","使用交接清单","link")}</span></div>
+      <input type="file" id="restore-handoff" accept=".json,application/json" hidden aria-label="交接清单">
+      <input id="restore-sha" maxlength="64" placeholder="粘贴 64 位摘要，或从交接清单填入" autocomplete="off">
+      <p class="hint">请使用备份时单独保存的可信清单或摘要。恢复时逐份核对，保留原件和旧版。</p>`,
+      btn("close","取消")+btn("ws-restore-plan","查看范围","primary"));
+    const picker=$("#restore-handoff"),field=$("#restore-sha"),control=$("#handoff-control");
+    picker.onchange=async()=>{
+      const selected=picker.files[0];
+      picker.handoff=null;
+      field.value="";field.readOnly=false;$("#issue").replaceChildren();
+      control.innerHTML=btn("ws-handoff-load","使用交接清单","link");
+      if(!selected)return;
+      try{
+        if(selected.size>16384)throw new Error();
+        const raw=await selected.text(),record=JSON.parse(raw);
+        if(record?.format!=="FishToxicology.handoff"||record.schema!==1||
+           typeof record.archive_sha256!=="string"||!/^[a-f0-9]{64}$/.test(record.archive_sha256))throw new Error();
+        if(!picker.isConnected||picker.files[0]!==selected||!modal.open)return;
+        picker.handoff=raw;
+        field.value=record.archive_sha256;field.readOnly=true;
+        control.innerHTML=btn("ws-handoff-clear","移除交接清单","link");
+      }catch{
+        if(!picker.isConnected||picker.files[0]!==selected||!modal.open)return;
+        picker.value="";failure(new Error("无法读取交接清单。请在原备份任务中重新保存，或粘贴单独保管的 SHA-256。"));
+      }
+    };
+    return
   }
   if(a==="restore-plan"){
     const path=$("#restore-path").value.trim().replace(/^"(.*)"$/,"$1"),sha256=$("#restore-sha").value.trim().toLowerCase(),w=work;
     if(!/^[a-f0-9]{64}$/.test(sha256))throw new Error("请输入导出时记录的完整 SHA-256。");
-    const plan=await api("restore-plan",{args:{path}});
-    if(!$("#restore-path")||!modal.open||w!==work)return;
-    w.restore={path,sha256,token:plan.token};
+    const picker=$("#restore-handoff"),args={path,sha256},selected=picker.handoff,requested=$("#restore-path").value;
+    if(selected)args.handoff=selected;
+    const plan=await api("restore-plan",{args});
+    if(!picker.isConnected||!modal.open||w!==work||picker.handoff!==selected||$("#restore-path").value!==requested||
+       $("#restore-sha").value.trim().toLowerCase()!==sha256)return;
+    w.restore={path,sha256,token:plan.token,review:plan.review};
     show("核对恢复范围",`<div data-workspace-confirm><p>${nfmt(plan.files)} 个文件　·　原件 ${bytes(plan.total)}　·　可用 ${bytes(state.space.free)}</p>
+      ${selected?"<p class=\"muted\">交接清单与归档目录一致。开始后再核对整个 ZIP 的摘要。</p>":""}
+      ${plan.partial.length?`<p class="notice amber">备份时有缺项或跳过的文件　${esc(plan.partial.map(c=>labels[c.component]||c.component).join("、"))}。仅恢复已收录内容。</p>`:""}
       <ul class="picker restore-versions">${plan.sources.map(c=>`<li><span>${esc(labels[c.component]||c.component)}　·　${nfmt(c.count)} 份
         <small>当前 ${revisionText(c.current)}　归档 ${revisionText(c.incoming)}</small></span>${badge(c.current===c.incoming?"同版另存":c.active?"切换并保留旧版":"新增版本",c.current===c.incoming?"":c.active?"amber":"green")}</li>`).join("")}</ul>
       ${plan.retained.length?`<p>以下资料保持不变　${esc(plan.retained.map(k=>labels[k]||k).join("、"))}</p>`:""}
@@ -699,6 +742,7 @@ async function workspaceAction(a,id,b){
     return exportPlan({...exportArgs("zip","files",query),token:work.files.token})
   }
   if(a==="file-sort")return runInventory({...work.fileQuery,sort:id,desc:(work.fileQuery.sort||"path")===id&&!work.fileQuery.desc,offset:0});
+  if(a==="files-measure")return runInventory(work.fileQuery,true);
   if(a==="files-page")return runInventory({...work.fileQuery,offset:Number(id)});
   return personalAction(a,id,b)
 }
