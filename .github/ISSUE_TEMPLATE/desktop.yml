@@ -12,7 +12,7 @@ body:
     id: version
     attributes:
       label: 桌面版和 Windows 版本 · Desktop and Windows versions
-      placeholder: 例如 2.0.0-rc.7，Windows 11 x64
+      placeholder: 例如 2.0.0-rc.8，Windows 11 x64
     validations:
       required: true
   - type: dropdown

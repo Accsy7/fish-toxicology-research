@@ -4,11 +4,11 @@
 
 Search fish toxicity records, compare experimental conditions and follow connections back to their sources. Export tables or back up your active library on your own computer.
 
-**[Download for Windows x64 · 2.0.0-rc.7](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.7/FishToxicology-Setup-2.0.0-rc.7-x64.exe)**　·　[Illustrated guide](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.7/FishToxicology-Guide-2.0.0-rc.7.pdf)　·　[Data and recovery](docs/Desktop.en.md)　·　[Release notes](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.7)
+**[Download for Windows x64 · 2.0.0-rc.8](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.8/FishToxicology-Setup-2.0.0-rc.8-x64.exe)**　·　[Illustrated guide](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.8/FishToxicology-Guide-2.0.0-rc.8.pdf)　·　[Data and recovery](docs/Desktop.en.md)　·　[Release notes](https://github.com/Accsy7/fish-toxicology-research/releases/tag/v2.0.0-rc.8)
 
 This prerelease has a primarily Chinese interface. Download the EXE to try the built-in example. Research data is obtained separately.
 
-The installer and guide have [GitHub build provenance](https://github.com/Accsy7/fish-toxicology-research/attestations/82096907). The installer has no trusted Windows publisher signature yet. Check the [SHA-256](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.7/SHA256SUMS-2.0.0-rc.7.txt) before installation. [Download verification records](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.7/FishToxicology-Verification-2.0.0-rc.7.zip).
+The installer and guide have [GitHub build provenance](https://github.com/Accsy7/fish-toxicology-research/attestations/82373967). The installer has no trusted Windows publisher signature yet. Check the [SHA-256](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.8/SHA256SUMS-2.0.0-rc.8.txt) before installation. [Download verification records](https://github.com/Accsy7/fish-toxicology-research/releases/download/v2.0.0-rc.8/FishToxicology-Verification-2.0.0-rc.8.zip).
 
 ![Network overview of the synthetic example library, with substances, observations, species and pathway records](docs/assets/desktop-network.png)
 
@@ -21,7 +21,7 @@ Open 示例物质 A for a record or select two substances and click Compare. The
 
 </details>
 
-[Desktop source](https://github.com/Accsy7/fish-toxicology-research/tree/v2.0.0-rc.7/portable/desktop) · [Backup and migration](https://github.com/Accsy7/fish-toxicology-research/blob/v2.0.0-rc.7/portable/desktop/README.md) · [Report an issue](https://github.com/Accsy7/fish-toxicology-research/issues/new/choose)
+[Desktop source](https://github.com/Accsy7/fish-toxicology-research/tree/v2.0.0-rc.8/portable/desktop) · [Backup and migration](https://github.com/Accsy7/fish-toxicology-research/blob/v2.0.0-rc.8/portable/desktop/README.md) · [Report an issue](https://github.com/Accsy7/fish-toxicology-research/issues/new/choose)
 
 ---
 
